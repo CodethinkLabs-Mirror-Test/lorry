@@ -15,6 +15,9 @@ mod git_mirror;
 ///Representation of `.lorry` specification files
 mod lorry_specs;
 
+///Handles mirroring random files from upstream that are not checked into some VCS.
+mod raw_file_import;
+
 use command_wrapper::{CommandBuilder, CommandExecutionError};
 use logging::progress;
 use lorry_specs::SingleLorry;
@@ -87,6 +90,10 @@ pub enum MirroringError {
     /// The upstream was a git repo. There was an error pulling from the remote.
     #[error("Failed to mirror git repo")]
     GitMirrorFailed(git_mirror::GitMirrorError),
+
+    /// The upstream was a set of raw files. Some error was encountered tryign to check these into the internal LFS repositories.
+    #[error("Failed to mirror raw files")]
+    RawFileMirrorFailed(raw_file_import::RawFileMirrorError),
 
     /// Failed to set up the A/B switched workspace for this run of lorry.
     #[error("Could not carry out the A/B switching management operations")]
@@ -285,7 +292,11 @@ fn try_mirror(
         .map_err(MirroringError::GitMirrorFailed)
         .map(|_| false),
 
-        LorrySpec::RawFiles(raw_files) => todo!(),
+        LorrySpec::RawFiles(raw_files) => {
+            raw_file_import::mirror_raw_file_into_lfs(raw_files, working_dir, temp_repo, arguments)
+                .map_err(MirroringError::RawFileMirrorFailed)
+                .map(|_| false)
+        }
         LorrySpec::Tarball(SingleLorry {
             url: _,
             check_ssl_certificates: _,
