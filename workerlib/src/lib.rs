@@ -7,6 +7,10 @@ use std::{
 mod a_b_switching;
 ///Command builder that supplies deaults to reduce verbosity of git calls
 mod command_wrapper;
+/// Some common methods that are used in various places but are not tightly bound to any one caller conceptually, like debug.
+mod common;
+///Handles mirroring upstream git repos
+mod git_mirror;
 
 ///Representation of `.lorry` specification files
 mod lorry_specs;
@@ -79,6 +83,10 @@ pub enum MirroringError {
     /// There was a problem trying to create an internal repository inside the working area.
     #[error(transparent)]
     FailedToEnsureRepo(#[from] a_b_switching::EnsureGitRepoError),
+
+    /// The upstream was a git repo. There was an error pulling from the remote.
+    #[error("Failed to mirror git repo")]
+    GitMirrorFailed(git_mirror::GitMirrorError),
 
     /// Failed to set up the A/B switched workspace for this run of lorry.
     #[error("Could not carry out the A/B switching management operations")]
@@ -265,7 +273,17 @@ fn try_mirror(
             url,
             check_ssl_certificates,
             refspecs: _,
-        }) => todo!(),
+        }) => git_mirror::fetch_git_repo(
+            temp_repo,
+            url,
+            arguments,
+            common::should_check_certificates(
+                arguments.check_ssl_certificates,
+                *check_ssl_certificates,
+            ),
+        )
+        .map_err(MirroringError::GitMirrorFailed)
+        .map(|_| false),
 
         LorrySpec::RawFiles(raw_files) => todo!(),
         LorrySpec::Tarball(SingleLorry {
