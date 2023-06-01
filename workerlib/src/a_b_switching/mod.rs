@@ -1,0 +1,174 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+use thiserror::Error;
+
+use logging::{debug, progress};
+
+pub(crate) mod create_workspace;
+
+pub(crate) use create_workspace::prepare_repos;
+
+
+const COUNT_FILE_NAME: &str = "lorry-update-count";
+
+
+/// Handles the internal working directory's A/B switching.
+///
+/// Prevents the caller from accessing the internals of the temporary and active (i.e stable) repo.
+/// To operate on the repositories, the caller must pass in the operation to call on the internal repos.
+/// `Workspace` will then also handle the accompanying management operations like updaing count files and keeping track of which is temporary or active.
+/// Ensures that, should there be some failure during the mirroring process, the active(i.e garuanteed up-to-date) repo will be untouched.
+/// Once the mirroring operation is done, the temporary directory becomes the active as it is more up to date, and should be pushed to the downstream if applicable.
+pub(crate) struct Workspace<'a> {
+    name: &'a str,
+    path: PathBuf,
+    temp_repo: InternalGitDirectory,
+    active_repo: InternalGitDirectory,
+    next_update_count: u32,
+    backup_repo: PathBuf,
+}
+
+
+
+
+
+#[derive(Error, Debug)]
+pub enum EnsureGitRepoError {
+    /// tried to initilaise a `git` repository inside a created folder, but an error occurred. Contains the output of the command that failed.
+    #[error("Could not create the repository")]
+    CouldNotInitializeRepo {
+        source: crate::command_wrapper::CommandExecutionError,
+        location: PathBuf,
+    },
+
+    /// tried to create a folder inside the working directory to hold a git repo but was unable to.
+    #[error("Could not create the folder for the repo to stay in")]
+    CouldNotCreateRepoFolder { source: std::io::Error },
+}
+
+
+//TODO would prefer the path wrappers to be private! But they are included in some errors...
+/// A path that is supposed to point to one of the internal repos of a workspace.
+#[derive(Debug, Clone)]
+pub struct InternalGitDirectory(PathBuf);
+
+
+
+impl InternalGitDirectory {
+    fn objects_folder(&self) -> GitObjectsFolder {
+        GitObjectsFolder(self.0.join("objects"))
+    }
+
+    fn lfs_objects_folder(&self) -> GitObjectsFolder {
+        GitObjectsFolder(self.0.join("lfs").join("objects"))
+    }
+    pub(crate) fn exists(&self) -> bool {
+        self.0.exists()
+    }
+
+    pub(crate) fn get_lfs_object_dir(&self, shasum: &str) -> PathBuf {
+        self.lfs_objects_folder()
+            .0
+            .join(&shasum[0..2])
+            .join(&shasum[2..4])
+    }
+
+    pub(crate) fn parent(&self) -> &Path {
+        self.0
+            .parent()
+            .expect("Git Repository is outside of working area!")
+    }
+
+    fn get_file_inside(&self, relative_path: &str) -> PathBuf {
+        self.0.join(relative_path)
+    }
+
+    pub(crate) fn count_file(&self) -> CountFile {
+        CountFile(self.0.join(COUNT_FILE_NAME))
+    }
+
+    /// Checks if the internal git repository passed in actually exists, and if not, create it.
+    /// Return true if we did create the repo, or false if it already existed.
+    pub fn ensure_exists(&self, verbose_logging: bool) -> Result<bool, EnsureGitRepoError> {
+        if !self.exists() {
+            progress(&format!("creating git repo {}", self), verbose_logging);
+            fs::create_dir_all(self)
+                .map_err(|e| EnsureGitRepoError::CouldNotCreateRepoFolder { source: e })?;
+            crate::command_wrapper::CommandBuilder::new("git")
+                .args(&["init", "--bare"])
+                .execute(self)
+                .map_err(|e| EnsureGitRepoError::CouldNotInitializeRepo {
+                    source: e,
+                    location: std::env::current_dir().unwrap(),
+                })?;
+            Ok(true)
+        } else {
+            progress("updating existing repo", verbose_logging);
+            Ok(false)
+        }
+    }
+}
+
+impl AsRef<Path> for InternalGitDirectory {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+
+//TODO read up more becuase this does not seem efficient
+//only used for debug iirc but even so...
+impl std::fmt::Display for InternalGitDirectory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.display().to_string())
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#[derive(Debug, Clone)]
+/// A path that is supposed to point to one of the workspace's internal repo's `git` `objects` folder.
+pub struct GitObjectsFolder(PathBuf);
+
+impl GitObjectsFolder {
+    fn exists(&self) -> bool {
+        self.0.exists()
+    }
+
+    fn get_file_inside(&self, relative_path: &str) -> PathBuf {
+        self.0.join(relative_path)
+    }
+}
+
+
+
+impl AsRef<Path> for GitObjectsFolder {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+/// Path to what is supposed to be the file that tracks the revision number of one of the workspace's internal repos.
+#[derive(Debug, Clone)]
+pub struct CountFile(PathBuf);
