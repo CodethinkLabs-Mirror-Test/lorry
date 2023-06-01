@@ -10,9 +10,7 @@ pub(crate) mod create_workspace;
 
 pub(crate) use create_workspace::prepare_repos;
 
-
 const COUNT_FILE_NAME: &str = "lorry-update-count";
-
 
 /// Handles the internal working directory's A/B switching.
 ///
@@ -29,8 +27,6 @@ pub(crate) struct Workspace<'a> {
     next_update_count: u32,
     backup_repo: PathBuf,
 }
-
-
 
 impl Workspace<'_> {
     /// Takes some operation that operates on a single internal repo.
@@ -79,13 +75,19 @@ impl Workspace<'_> {
         Ok(())
     }
 
-
-
-
+    /// Runs the given operation on the active repo.
+    ///
+    /// Given that the active repo is supposed to be ***stable***, the operation shouldn't modify the passed repo.
+    ///
+    /// TODO given that this is really just for the pushing function, wouldn't it make sense to just move the pushing function here instead and avoid the promise the caller doesn't modify the active?
+    /// No, becuase pushing is not part of the workspace's logical responsibilities
+    pub(crate) fn with_active<R, F>(&self, operation: F) -> R
+    where
+        F: FnOnce(&InternalGitDirectory, &str) -> R,
+    {
+        operation(&self.active_repo, &self.name)
+    }
 }
-
-
-
 
 #[derive(Error, Debug)]
 pub enum EnsureGitRepoError {
@@ -101,13 +103,10 @@ pub enum EnsureGitRepoError {
     CouldNotCreateRepoFolder { source: std::io::Error },
 }
 
-
 //TODO would prefer the path wrappers to be private! But they are included in some errors...
 /// A path that is supposed to point to one of the internal repos of a workspace.
 #[derive(Debug, Clone)]
 pub struct InternalGitDirectory(PathBuf);
-
-
 
 impl InternalGitDirectory {
     fn objects_folder(&self) -> GitObjectsFolder {
@@ -170,7 +169,6 @@ impl AsRef<Path> for InternalGitDirectory {
     }
 }
 
-
 //TODO read up more becuase this does not seem efficient
 //only used for debug iirc but even so...
 impl std::fmt::Display for InternalGitDirectory {
@@ -178,27 +176,6 @@ impl std::fmt::Display for InternalGitDirectory {
         f.write_str(&self.0.display().to_string())
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[derive(Debug, Clone)]
 /// A path that is supposed to point to one of the workspace's internal repo's `git` `objects` folder.
@@ -214,8 +191,6 @@ impl GitObjectsFolder {
     }
 }
 
-
-
 impl AsRef<Path> for GitObjectsFolder {
     fn as_ref(&self) -> &Path {
         &self.0
@@ -225,7 +200,6 @@ impl AsRef<Path> for GitObjectsFolder {
 /// Path to what is supposed to be the file that tracks the revision number of one of the workspace's internal repos.
 #[derive(Debug, Clone)]
 pub struct CountFile(PathBuf);
-
 
 impl AsRef<Path> for CountFile {
     fn as_ref(&self) -> &Path {

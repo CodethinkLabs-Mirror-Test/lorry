@@ -1,9 +1,7 @@
 use std::{
     path::{Path, PathBuf},
-
+    str::FromStr,
 };
-
-
 
 ///Handles the internal local repos and carries out A/B switching so that there is always a stable copy
 mod a_b_switching;
@@ -13,21 +11,14 @@ mod command_wrapper;
 ///Representation of `.lorry` specification files
 mod lorry_specs;
 
-
-
-
-
 use command_wrapper::{CommandBuilder, CommandExecutionError};
 use logging::progress;
 use lorry_specs::SingleLorry;
 use thiserror::Error;
 
-
 use a_b_switching::InternalGitDirectory;
 pub use lorry_specs::extract_lorry_specs;
 pub use lorry_specs::LorrySpec;
-
-
 
 /// Options specifying how to carry out the mirroring operation
 #[derive(Debug)]
@@ -81,13 +72,6 @@ pub enum WhenToOperate {
     Always,
 }
 
-
-
-
-
-
-
-
 /// Top-level error type containing all possible errors during a mirroring operation.
 #[derive(Error, Debug)]
 #[non_exhaustive]
@@ -96,20 +80,21 @@ pub enum MirroringError {
     #[error(transparent)]
     FailedToEnsureRepo(#[from] a_b_switching::EnsureGitRepoError),
 
-   
-
     /// Failed to set up the A/B switched workspace for this run of lorry.
     #[error("Could not carry out the A/B switching management operations")]
     CouldNotPrepareRepos(a_b_switching::create_workspace::WorkspaceSetupError),
 
-   
- /// lorry was told to repack the git repository after carrying out the mirror, but this operation failed. It was not pushed.
- #[error("Could not repack the repo before pushing as requested")]
- CouldNotRepack {
-     source: CommandExecutionError,
-     repo: InternalGitDirectory,
- },
- 
+    /// There was an error when pushing to the downstream mirror git repo.
+    #[error("Failed to push to remote")]
+    DownstreamPushFailed(PushToMirrorError),
+
+    /// lorry was told to repack the git repository after carrying out the mirror, but this operation failed. It was not pushed.
+    #[error("Could not repack the repo before pushing as requested")]
+    CouldNotRepack {
+        source: CommandExecutionError,
+        repo: InternalGitDirectory,
+    },
+
     /// There was a problem creating a directory to house the working area of this lorry.
     #[error("Could create the dir corresponding to the working area for the given repository")]
     CouldNotCreateWorkingArea {
@@ -117,16 +102,14 @@ pub enum MirroringError {
         path: PathBuf,
     },
 
-     /// The mirror failed. When this occurs, lorry tries to take a backup of the failed run's state, hwoever, that operation failed too. Contains the original error.
-     #[error("Mirror failed. We tried to move the failed repo to a backup location but failed")]
-     CouldNotMoveFailedRepoToBackup {
-         source: std::io::Error,
-         from: InternalGitDirectory,
-         to: PathBuf,
-         mirror_error: Box<MirroringError>,
-     },
-
-   
+    /// The mirror failed. When this occurs, lorry tries to take a backup of the failed run's state, hwoever, that operation failed too. Contains the original error.
+    #[error("Mirror failed. We tried to move the failed repo to a backup location but failed")]
+    CouldNotMoveFailedRepoToBackup {
+        source: std::io::Error,
+        from: InternalGitDirectory,
+        to: PathBuf,
+        mirror_error: Box<MirroringError>,
+    },
 
     /// There was an error updating the update count file of the internal working repo.
     #[error("tried to update the update count file, but failed")]
@@ -139,9 +122,6 @@ pub enum MirroringError {
     #[error("This lorry type (probably tarball) cannot be handled by the executable.")]
     LorryTypeNotImplemented,
 }
-
-
-
 
 /// Mirrors a single lorry specification.
 ///
@@ -169,23 +149,103 @@ pub fn mirror(
     let mut workspace = a_b_switching::prepare_repos(lorry_name, arguments)
         .map_err(MirroringError::CouldNotPrepareRepos)?;
 
-        workspace.run_and_swap(|temp_repo, working_dir, lorry_name| {
-            try_mirror(lorry_details, lorry_name, temp_repo, arguments, working_dir)
-        })?;
-    
-   
+    workspace.run_and_swap(|temp_repo, working_dir, lorry_name| {
+        try_mirror(lorry_details, lorry_name, temp_repo, arguments, working_dir)
+    })?;
+
+    if !arguments.pull_only {
+        //we should push to the mirror server
+        workspace
+            .with_active(|active_repo, lorry_name| {
+                push_to_mirror_server(lorry_details, lorry_name, active_repo, arguments)
+            })
+            .map_err(MirroringError::DownstreamPushFailed)?;
+    }
+
     Ok(())
 }
 
+/// Error thrown if there is a problem updating the external downstream.
+#[derive(Error, Debug)]
+pub enum PushToMirrorError {
+    /// The downstream mirror was specified as one on the local filesystem: however,  an error was encountered trying to create this repository.
+    /// The result of the command used to create the repository are contained.
+    #[error("Could not initialize mirror repo")]
+    CouldNotInitializeRepo { source: CommandExecutionError },
 
+    ///The `git push` to the downstream failed for some reason. The wrapped `CommandExecutionError` should contain the output of the push command,
+    ///which can be examined for the originating error.
+    #[error("Could not push to  mirror repo")]
+    CouldNotPush { source: CommandExecutionError },
 
+    ///Tried to access a repository on the local filesystem as the downstream, but the given path is not a valid one. The offending non-path is contained.
+    #[error(
+        "Downstream is specified as a path on the local filesystem, but the path is malformed."
+    )]
+    InvalidPath(String),
+}
 
+///Once the upstream has been pulled in successfully, we can call this function to push the results up to our downstream
+///takes the path of the new active repo to push, as well as the details of the lorry (to find the remote URL as well as push options).
+fn push_to_mirror_server(
+    lorry_details: &LorrySpec,
+    lorry_name: &str,
+    active_repo: &InternalGitDirectory,
+    arguments: &Arguments,
+) -> Result<(), PushToMirrorError> {
+    let refspecs: Vec<&str> = match lorry_details {
+        LorrySpec::Git(s) => &s.refspecs,
+        LorrySpec::RawFiles(m) => &m.refspecs,
+        LorrySpec::Tarball(s) => &s.refspecs,
+    }
+    .as_ref()
+    .map(|v| v.iter().map(AsRef::as_ref).collect())
+    .unwrap_or(vec!["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]);
+    let url_to_push_to = format!(
+        "{}/{}.git",
+        arguments.mirror_server_base_push_url, lorry_name
+    );
+    if url_to_push_to.starts_with('/') {
+        //this repo is bieng pushed to the local filesystem
+        //make sure it exists first
+        if !PathBuf::from_str(&url_to_push_to)
+            .map_err(|_| PushToMirrorError::InvalidPath(url_to_push_to.clone()))?
+            .exists()
+        {
+            progress(
+                &format!(
+                    "Creating local repo {} so that we can push to it",
+                    &url_to_push_to
+                ),
+                arguments.verbose_logging,
+            );
 
+            CommandBuilder::new("git")
+                .args(&["init", "--bare", &url_to_push_to])
+                .execute(active_repo)
+                .map_err(|e| PushToMirrorError::CouldNotInitializeRepo { source: e })?;
+        }
+    }
 
-
-
-
-
+    progress(
+        &format!("Pushing {} to mirror at{}", lorry_name, &url_to_push_to),
+        arguments.verbose_logging,
+    );
+    CommandBuilder::new("git")
+        .arg("push")
+        .args(
+            &arguments
+                .push_options
+                .iter()
+                .map(|s| (format!("--push-option={}", s)))
+                .collect::<Vec<_>>(),
+        )
+        .arg(&url_to_push_to)
+        .args(&refspecs)
+        .execute(active_repo)
+        .map_err(|e| PushToMirrorError::CouldNotPush { source: e })?;
+    Ok(())
+}
 
 /// Carry out the mirroring opration within a properly set-up workspace.
 ///
@@ -241,8 +301,6 @@ fn try_mirror(
 
     Ok(())
 }
-
-
 
 //TODO this will be depreceated.
 fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
@@ -398,7 +456,6 @@ fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
             }*/
     }
 }
-
 
 ///convert illegal characters in the git URL to path-friendly ones. will be deprecated when `bundle-and-tarball` is likely, becuase only it calls this
 fn quote_url(path: &str) -> String {

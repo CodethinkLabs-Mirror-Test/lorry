@@ -14,10 +14,6 @@ use super::{GitObjectsFolder, Workspace};
 
 mod sync_internals;
 
-
-
-
-
 #[derive(Error, Debug)]
 pub enum WorkspaceSetupError {
     /// There was an error accessing the file storing the update count of one fo the internal repositories.
@@ -98,11 +94,6 @@ pub enum WorkspaceSetupError {
     )]
     CouldNotEnsureTempRepo(EnsureGitRepoError),
 }
-
-
-
-
-
 
 /// Figures out which repos in the directory are the temporary and active directory.
 /// Will then either delete or back up the temporary, and copy the current active directory over it.
@@ -238,8 +229,6 @@ pub(crate) fn prepare_repos<'a>(
     })
 }
 
-
-
 /// Figures out the directory that will be used to hold the temporary repositoyr should this run fail.
 /// Also deletes any previous backups if our backup policy so dictates.
 fn get_backup_dir(local_dir: &Path, arguments: &Arguments) -> Result<PathBuf, WorkspaceSetupError> {
@@ -261,8 +250,6 @@ fn get_backup_dir(local_dir: &Path, arguments: &Arguments) -> Result<PathBuf, Wo
     }
     Ok(post_fail_backup_dir)
 }
-
-
 
 #[derive(Error, Debug)]
 pub enum MigrationError {
