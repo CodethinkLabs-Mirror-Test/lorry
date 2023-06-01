@@ -17,11 +17,13 @@ mod lorry_specs;
 
 
 
+use command_wrapper::{CommandBuilder, CommandExecutionError};
 use logging::progress;
-
+use lorry_specs::SingleLorry;
 use thiserror::Error;
 
 
+use a_b_switching::InternalGitDirectory;
 pub use lorry_specs::extract_lorry_specs;
 pub use lorry_specs::LorrySpec;
 
@@ -101,7 +103,12 @@ pub enum MirroringError {
     CouldNotPrepareRepos(a_b_switching::create_workspace::WorkspaceSetupError),
 
    
-
+ /// lorry was told to repack the git repository after carrying out the mirror, but this operation failed. It was not pushed.
+ #[error("Could not repack the repo before pushing as requested")]
+ CouldNotRepack {
+     source: CommandExecutionError,
+     repo: InternalGitDirectory,
+ },
  
     /// There was a problem creating a directory to house the working area of this lorry.
     #[error("Could create the dir corresponding to the working area for the given repository")]
@@ -109,6 +116,15 @@ pub enum MirroringError {
         source: std::io::Error,
         path: PathBuf,
     },
+
+     /// The mirror failed. When this occurs, lorry tries to take a backup of the failed run's state, hwoever, that operation failed too. Contains the original error.
+     #[error("Mirror failed. We tried to move the failed repo to a backup location but failed")]
+     CouldNotMoveFailedRepoToBackup {
+         source: std::io::Error,
+         from: InternalGitDirectory,
+         to: PathBuf,
+         mirror_error: Box<MirroringError>,
+     },
 
    
 
@@ -153,6 +169,246 @@ pub fn mirror(
     let mut workspace = a_b_switching::prepare_repos(lorry_name, arguments)
         .map_err(MirroringError::CouldNotPrepareRepos)?;
 
+        workspace.run_and_swap(|temp_repo, working_dir, lorry_name| {
+            try_mirror(lorry_details, lorry_name, temp_repo, arguments, working_dir)
+        })?;
+    
    
     Ok(())
+}
+
+
+
+
+
+
+
+
+
+
+
+/// Carry out the mirroring opration within a properly set-up workspace.
+///
+/// Takes in the less up-to-date internal git repo that we are allowed to modify,
+/// and carries out the approprate operations to update the it, depending on the type of repository the upstream takes, indicated by the lorry spec passed.
+/// Also carries out some post-processing (repacking,tarring and bundling) if required by arguments. TODO we're going to drop the latter two!
+/// These can also result in errors, not just the core mirror and update operations!
+fn try_mirror(
+    lorry_details: &LorrySpec,
+    lorry_name: &str,
+    temp_repo: &InternalGitDirectory,
+    arguments: &Arguments,
+    working_dir: &Path,
+) -> Result<(), MirroringError> {
+    let needs_agressive: bool = match lorry_details {
+        LorrySpec::Git(SingleLorry {
+            url,
+            check_ssl_certificates,
+            refspecs: _,
+        }) => todo!(),
+
+        LorrySpec::RawFiles(raw_files) => todo!(),
+        LorrySpec::Tarball(SingleLorry {
+            url: _,
+            check_ssl_certificates: _,
+            refspecs: _,
+        }) => Err(MirroringError::LorryTypeNotImplemented),
+    }?;
+    if arguments.repack {
+        progress(
+            &format!("repacking {} git repo", lorry_name),
+            arguments.verbose_logging,
+        );
+
+        // We believe 128M is a good value, but it might be useful to make it configurable in the future.
+        CommandBuilder::new("git")
+            .args(&["config", "pack.windowMemory", "128M"])
+            .execute(temp_repo)
+            .and_then(|_| {
+                let mut c = CommandBuilder::new("git").arg("gc");
+                if needs_agressive {
+                    c = c.args(&["--aggressive"]);
+                }
+                c.execute(temp_repo)
+            })
+            .map_err(|e| MirroringError::CouldNotRepack {
+                source: e,
+                repo: temp_repo.clone(),
+            })?;
+    }
+
+    bundle_and_tarball(arguments, lorry_name);
+
+    Ok(())
+}
+
+
+
+//TODO this will be depreceated.
+fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
+    //bundle the temporary repo
+    let bundle_name = format!("{}/{}", arguments.mirror_server_base_fetch_url, lorry_name);
+    let bundle_path = arguments
+        .bundle_destination
+        .join(quote_url(&bundle_name))
+        .with_extension("bndl");
+    //bundle the temp repo
+    let ok_to_bundle = match (
+        arguments.should_we_bundle,
+        arguments.mirror_server_base_fetch_url.is_empty(),
+    ) {
+        (_, true) => false,
+        (WhenToOperate::Never, _) => false,
+        (WhenToOperate::First, false) => !bundle_path.exists(),
+        (WhenToOperate::Always, false) => true,
+    };
+
+    if ok_to_bundle {
+        progress(
+            "Bundle functionality has been deprecated!",
+            arguments.verbose_logging,
+        );
+        /*
+        progress(
+            &format!("Building bundle {}", bundle_name),
+            arguments.verbose_logging,
+        );
+        execute_cmd(
+            "git",
+            &[
+                "bundle",
+                "create",
+                bundle_path.to_str().unwrap(), //TODO verify that it is not possible for this to return None. Docs suggest this is when the string is not UTF-8 valid
+                "--branches",
+                "--tags",
+            ],
+            temp_repo,
+            &[],
+            arguments,
+        )
+        .and_then(|_|
+
+        //this sed program is intended to avoid the bundle having an unrecognisedd error.
+        //This was present in the old `lorry` with comment:
+        /*# FIXME this is a hack to avoid unrecognized headers in bundles,
+        # which happens with some repositories. See
+        #
+        #   http://marc.info/?l=git&m=132992959317420&w=2
+        #
+        # for more information. From the bundle's header section, the
+        # expression below will remove all garbage lines that appear
+        # between the first line (the bundle format meta comment) and
+        # the list of refs. */
+
+        execute_cmd(
+            "sed",
+            &[
+                "-i",
+                "-e",
+                r"1,/^[0-9a-f]\{40\}/{ /^[0-9a-f]\{40\}/!{/^[^#]/d}}",
+                bundle_path.to_str().unwrap(), //This should never fail; docs say failure only occurs if the underlying path was non UTF-8. I don't think this is the case on the systems this is intended to run on
+            ],
+            temp_repo,
+            &[],
+            arguments,
+        ))
+        .map_err(MirroringError::CouldNotBundle)?;*/
+    }
+
+    //TODO the above is similair to the below. try to compress them
+    //TODO or not since Ben Brown suggests removing these features
+
+    //make tarball
+    let tarball_name = format!("{}/{}", arguments.mirror_server_base_fetch_url, lorry_name);
+    let tarball_path = arguments
+        .tarball_destination
+        .join(quote_url(&tarball_name))
+        .with_extension("tar");
+    let ok_to_tar = match (
+        arguments.should_we_tarball,
+        arguments.mirror_server_base_fetch_url.is_empty(),
+    ) {
+        (_, true) => false,
+        (WhenToOperate::Never, _) => false,
+        (WhenToOperate::First, false) => !tarball_path.exists(),
+        (WhenToOperate::Always, false) => true,
+    };
+
+    if ok_to_tar {
+        progress(
+            "Tar functionality has been deprecated",
+            arguments.verbose_logging,
+        );
+        /*
+            progress(
+                &format!("Building tarball {}", tarball_name),
+                arguments.verbose_logging,
+            );
+            let git_repo_dir = temp_repo.join(".git");
+
+            if git_repo_dir.join("config").exists() {
+                helpers::rename(
+                    git_repo_dir.join("config"),
+                    git_repo_dir.join("config.lorrytmp"),
+                )?;
+                write!(
+                    File::create(git_repo_dir.join("config")).map_err(|e| {
+                        MirroringError::CouldNotCreate {
+                            source: e,
+                            target: git_repo_dir.join("config"),
+                        }
+                    })?,
+                    "[core]
+        repositoryformatversion = 0
+        filemode = true
+        bare = true"
+                )
+                .map_err(|e| MirroringError::CouldNotWrite {
+                    source: e,
+                    target: git_repo_dir.join("config"),
+                })?;
+            }
+            //TODO again, this unwrap shouldn't ever panic, but would rather eliminate the unwrap call...
+            let args = ["cf", tarball_path.to_str().unwrap()]
+                .into_iter()
+                .chain(
+                    [
+                        "HEAD",
+                        "objects",
+                        "refs",
+                        "info",
+                        "packed-refs",
+                        "config",
+                        "branches",
+                        "description",
+                    ]
+                    .into_iter()
+                    .filter(|e| git_repo_dir.join(e).exists()),
+                )
+                .collect::<Vec<&str>>();
+
+            execute_cmd("tar", &args, &git_repo_dir, &[], arguments)
+                .map_err(MirroringError::CouldNotTar)?;
+
+            if git_repo_dir.join("config").join("config.lorrytmp").exists() {
+                helpers::rename(
+                    git_repo_dir.join("config.lorrytmp"),
+                    git_repo_dir.join("config"),
+                )?
+            }*/
+    }
+}
+
+
+///convert illegal characters in the git URL to path-friendly ones. will be deprecated when `bundle-and-tarball` is likely, becuase only it calls this
+fn quote_url(path: &str) -> String {
+    path.chars()
+        .map(|c| {
+            if c.is_ascii_digit() || c.is_ascii_alphabetic() || c == '%' || c == '_' {
+                c.to_string()
+            } else {
+                "_".to_string()
+            }
+        })
+        .collect()
 }

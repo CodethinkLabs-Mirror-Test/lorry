@@ -32,6 +32,59 @@ pub(crate) struct Workspace<'a> {
 
 
 
+impl Workspace<'_> {
+    /// Takes some operation that operates on a single internal repo.
+    /// Executes this operation on the repository currently marked as temporary.
+    /// Then, updates the count files and swaps which is counted as tempoary and which as active.
+    /// Should a failure occur in the passed-in operation, will take a backup.
+    ///
+    ///  Should updating the count, or taking a backup, fail, it will return the appropriate error.
+    pub fn run_and_swap<F>(&mut self, operation: F) -> Result<(), crate::MirroringError>
+    where
+        F: FnOnce(&InternalGitDirectory, &Path, &str) -> Result<(), crate::MirroringError>,
+    {
+        operation(&self.temp_repo,&self.path,&self.name).and_then(|_| {
+            //update update count file with new count
+            fs::write(
+                self.temp_repo.count_file(),
+                format!("{}\n", self.next_update_count),
+            )
+            .map_err(|e| crate::MirroringError::CouldNotUpdateCountFile {
+                source: e,
+                file_path: self.temp_repo.count_file(),
+            })
+        }).map_err(|mirror_e| {
+            //report if an error occured and copy the active to a backup, if possible     
+            let error_msg = if self.active_repo.exists() {
+                if let Err(e) = fs::rename(&self.temp_repo, &self.backup_repo){
+                    return crate::MirroringError::CouldNotMoveFailedRepoToBackup{source:e,from:self.temp_repo.clone(),to: self.backup_repo.to_path_buf(),mirror_error:Box::new(mirror_e)};
+                }else{
+                format!("Mirror of {} failed. The state before the mirror is at {}, and the state after the mirror is at {}.",
+                    &self.name, &self.active_repo,& self.backup_repo.display())
+                }
+            }else{
+                 format!("Mirror of {} failed. The state after the mirror is at {}; but there is no backup of the state before the mirror.",
+                &self.name, & self.backup_repo.display())
+            };
+
+            debug(&error_msg);
+            println!("{}",error_msg);  
+            mirror_e
+        })?;
+
+        //switch repos
+        std::mem::swap(&mut self.temp_repo, &mut self.active_repo);
+        self.next_update_count += 1;
+
+        Ok(())
+    }
+
+
+
+
+}
+
+
 
 
 #[derive(Error, Debug)]
@@ -172,3 +225,10 @@ impl AsRef<Path> for GitObjectsFolder {
 /// Path to what is supposed to be the file that tracks the revision number of one of the workspace's internal repos.
 #[derive(Debug, Clone)]
 pub struct CountFile(PathBuf);
+
+
+impl AsRef<Path> for CountFile {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
