@@ -130,7 +130,7 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
 
         let repo_subdir: &RelativePath = pair.destination.as_relative_path();
         let repo_destination: RelativePathBuf = repo_subdir.join_normalized(base_filename);
-        
+
         progress(
             &format!("Checking to see if we need to fetch {}", base_filename),
             arguments.verbose_logging,
