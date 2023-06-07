@@ -1,3 +1,4 @@
+use futures::TryFutureExt;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -9,6 +10,8 @@ use logging::{debug, progress};
 pub(crate) mod create_workspace;
 
 pub(crate) use create_workspace::prepare_repos;
+
+use crate::{Arguments, LorrySpec, PushToMirrorError};
 
 const COUNT_FILE_NAME: &str = "lorry-update-count";
 
@@ -35,11 +38,13 @@ impl Workspace<'_> {
     /// Should a failure occur in the passed-in operation, will take a backup.
     ///
     ///  Should updating the count, or taking a backup, fail, it will return the appropriate error.
-    pub fn run_and_swap<F>(&mut self, operation: F) -> Result<(), crate::MirroringError>
-    where
-        F: FnOnce(&InternalGitDirectory, &Path, &str) -> Result<(), crate::MirroringError>,
-    {
-        operation(&self.temp_repo,&self.path,&self.name).and_then(|_| {
+    pub async fn run_and_swap(
+        &mut self,
+        lorry_spec: &LorrySpec,
+        arguments: &Arguments,
+    ) -> Result<(), crate::MirroringError> {
+        crate::try_mirror(lorry_spec, &self.name, &self.temp_repo, arguments, &self.path)
+        .and_then(|_| async{
             //update update count file with new count
             fs::write(
                 self.temp_repo.count_file(),
@@ -49,11 +54,11 @@ impl Workspace<'_> {
                 source: e,
                 file_path: self.temp_repo.count_file(),
             })
-        }).map_err(|mirror_e| {
+        }).or_else(|mirror_e|async {
             //report if an error occured and copy the active to a backup, if possible     
             let error_msg = if self.active_repo.exists() {
                 if let Err(e) = fs::rename(&self.temp_repo, &self.backup_repo){
-                    return crate::MirroringError::CouldNotMoveFailedRepoToBackup{source:e,from:self.temp_repo.clone(),to: self.backup_repo.to_path_buf(),mirror_error:Box::new(mirror_e)};
+                    return Err(crate::MirroringError::CouldNotMoveFailedRepoToBackup{source:e,from:self.temp_repo.clone(),to: self.backup_repo.to_path_buf(),mirror_error:Box::new(mirror_e)});
                 }else{
                 format!("Mirror of {} failed. The state before the mirror is at {}, and the state after the mirror is at {}.",
                     &self.name, &self.active_repo,& self.backup_repo.display())
@@ -63,10 +68,10 @@ impl Workspace<'_> {
                 &self.name, )
             };
 
-            debug(&error_msg);
-            println!("{}",error_msg);  
-            mirror_e
-        })?;
+            debug(&error_msg,&arguments.transmitter).await;
+            Err(mirror_e)
+        }).await?
+        ;
 
         //switch repos
         std::mem::swap(&mut self.temp_repo, &mut self.active_repo);
@@ -81,11 +86,12 @@ impl Workspace<'_> {
     ///
     /// TODO given that this is really just for the pushing function, wouldn't it make sense to just move the pushing function here instead and avoid the promise the caller doesn't modify the active?
     /// No, becuase pushing is not part of the workspace's logical responsibilities
-    pub(crate) fn with_active<R, F>(&self, operation: F) -> R
-    where
-        F: FnOnce(&InternalGitDirectory, &str) -> R,
-    {
-        operation(&self.active_repo, &self.name)
+    pub(crate) async fn with_active(
+        &self,
+        lorry_spec: &LorrySpec,
+        arguments: &Arguments,
+    ) -> Result<(), PushToMirrorError> {
+        crate::push_to_mirror_server(lorry_spec, &self.name, &self.active_repo, arguments).await
     }
 }
 
@@ -94,7 +100,7 @@ pub enum EnsureGitRepoError {
     /// tried to initilaise a `git` repository inside a created folder, but an error occurred. Contains the output of the command that failed.
     #[error("Could not create the repository")]
     CouldNotInitializeRepo {
-        source: crate::command_wrapper::CommandExecutionError,
+        source: utils::command_wrapper::CommandExecutionError,
         location: PathBuf,
     },
 
@@ -143,21 +149,35 @@ impl InternalGitDirectory {
 
     /// Checks if the internal git repository passed in actually exists, and if not, create it.
     /// Return true if we did create the repo, or false if it already existed.
-    pub fn ensure_exists(&self, verbose_logging: bool) -> Result<bool, EnsureGitRepoError> {
+    pub async fn ensure_exists(
+        &self,
+        verbose_logging: bool,
+        transmitter: &logging::Sender,
+    ) -> Result<bool, EnsureGitRepoError> {
+        //TODO given the only use of transmitter is for this fn copied all over the place, what if we move it up so that it is held by Arguments?
+        let debug = |s: String| async move { logging::debug(&s, &transmitter).await };
+
         if !self.exists() {
-            progress(&format!("creating git repo {}", self), verbose_logging);
+            progress(
+                format!("creating git repo {}", self),
+                verbose_logging,
+                transmitter,
+            )
+            .await;
             fs::create_dir_all(self)
                 .map_err(|e| EnsureGitRepoError::CouldNotCreateRepoFolder { source: e })?;
-            crate::command_wrapper::CommandBuilder::new("git")
+
+            utils::command_wrapper::CommandBuilder::new("git")
                 .args(&["init", "--bare", "-b", crate::DEFAULT_BRANCH_NAME])
-                .execute(self)
+                .execute(self, debug)
+                .await
                 .map_err(|e| EnsureGitRepoError::CouldNotInitializeRepo {
                     source: e,
                     location: std::env::current_dir().unwrap(),
                 })?;
             Ok(true)
         } else {
-            progress("updating existing repo", verbose_logging);
+            progress("updating existing repo", verbose_logging, transmitter).await;
             Ok(false)
         }
     }
@@ -180,7 +200,6 @@ impl std::fmt::Display for InternalGitDirectory {
 #[derive(Debug, Clone)]
 /// A path that is supposed to point to one of the workspace's internal repo's `git` `objects` folder.
 pub struct GitObjectsFolder(PathBuf);
-
 impl GitObjectsFolder {
     fn exists(&self) -> bool {
         self.0.exists()

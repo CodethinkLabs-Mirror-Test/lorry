@@ -4,9 +4,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{command_wrapper::CommandBuilder, Arguments};
+use crate::Arguments;
 use logging::progress;
 use thiserror::Error;
+
+use utils::command_wrapper::CommandBuilder;
 
 use super::{EnsureGitRepoError, InternalGitDirectory, COUNT_FILE_NAME};
 
@@ -100,7 +102,7 @@ pub enum WorkspaceSetupError {
 /// Now that the workspace has been set up, returns the corresponding `Workspace` object representing the workspace state.
 /// Should there be some failure during the mirroring process, the active(i.e garuanteed up-to-date) repo will be untouched.
 /// Once operations are done, the "temporary" becomes the active as it is more up to date, and will be pushed to the downstream if applicable.
-pub(crate) fn prepare_repos<'a>(
+pub(crate) async fn prepare_repos<'a>(
     lorry_name: &'a str,
     arguments: &Arguments,
 ) -> Result<Workspace<'a>, WorkspaceSetupError> {
@@ -114,7 +116,9 @@ pub(crate) fn prepare_repos<'a>(
     })?;
 
     //migrate repo if it does not have A/B switching set up yet
-    migrate_repos(&local_dir, arguments).map_err(WorkspaceSetupError::MigrationFailed)?;
+    migrate_repos(&local_dir, arguments)
+        .await
+        .map_err(WorkspaceSetupError::MigrationFailed)?;
 
     let extract_repo_data = |p: PathBuf| -> Result<
         (Option<(u32, std::time::SystemTime)>, PathBuf),
@@ -193,7 +197,8 @@ pub(crate) fn prepare_repos<'a>(
                     //create the temp repo so that there will be something to work on
                     let temp_repo_path = InternalGitDirectory(temp_repo_path);
                     temp_repo_path
-                        .ensure_exists(arguments.verbose_logging)
+                        .ensure_exists(arguments.verbose_logging, &arguments.transmitter)
+                        .await
                         .map_err(WorkspaceSetupError::CouldNotEnsureTempRepo)?;
                     return Ok(Workspace {
                         name: lorry_name,
@@ -217,7 +222,8 @@ pub(crate) fn prepare_repos<'a>(
 
     let post_fail_backup_dir = get_backup_dir(&local_dir, arguments)?;
     temp_repo_path
-        .ensure_exists(arguments.verbose_logging)
+        .ensure_exists(arguments.verbose_logging, &arguments.transmitter)
+        .await
         .map_err(WorkspaceSetupError::CouldNotEnsureTempRepo)?;
     Ok(Workspace {
         name: lorry_name,
@@ -260,7 +266,7 @@ pub enum MigrationError {
     },
     #[error("Could not set config options for the migrated git repo")]
     CouldNotWriteConfig {
-        source: crate::command_wrapper::CommandExecutionError,
+        source: utils::command_wrapper::CommandExecutionError,
         path: PathBuf,
     },
     #[error("Could not remove the old repository")]
@@ -272,17 +278,19 @@ pub enum MigrationError {
 
 /// Check that the repo at this path is not in A/B switched form; if not, convert it to that form and delete the old repo.
 /// This is important for users who are swithing to lorry from another system (or a *very* old version of lorry...)
-pub(crate) fn migrate_repos(
+pub(crate) async fn migrate_repos(
     local_dirname: &Path,
     arguments: &Arguments,
 ) -> Result<(), MigrationError> {
+    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
+
     let old_repo = local_dirname.join("git");
     if old_repo.exists() {
         //migrate this repo to A/B form
         let new_repo = local_dirname.join("git-a");
         if new_repo.exists() {
             //this repo is already migrated, but the old version still exists.
-            progress(&format!("You have an old-style and a A/B switched copy of the repository  at {}, consider deleting the non-switching version.",local_dirname.to_str().unwrap()), arguments.verbose_logging)
+            progress(format!("You have an old-style and a A/B switched copy of the repository  at {}, consider deleting the non-switching version.",local_dirname.to_str().unwrap()), arguments.verbose_logging,&arguments.transmitter).await
         } else {
             let old_git_dir = {
                 let candidate = old_repo.join(".git");
@@ -294,7 +302,8 @@ pub(crate) fn migrate_repos(
             };
             CommandBuilder::new("git")
                 .args(&["config", "core.bare", "true"])
-                .execute(&old_git_dir)
+                .execute(&old_git_dir, debug)
+                .await
                 .map_err(|e| MigrationError::CouldNotWriteConfig {
                     source: e,
                     path: old_git_dir.clone(),
@@ -302,7 +311,8 @@ pub(crate) fn migrate_repos(
 
             CommandBuilder::new("git")
                 .args(&["config", "core.logallrefupdates", "false"])
-                .execute(&old_git_dir)
+                .execute(&old_git_dir, debug)
+                .await
                 .map_err(|e| MigrationError::CouldNotWriteConfig {
                     source: e,
                     path: old_git_dir.clone(),

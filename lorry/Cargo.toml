@@ -1,7 +1,9 @@
 [package]
-name = "binary_worker"
+name = "lorry"
 version = "0.1.0"
 edition = "2021"
+
+
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -10,7 +12,9 @@ workerlib = {path = "../workerlib"}
 clap = { version = "4.1.8", features = ["derive"] }
 anyhow = "1.0.69"
 tracing = "0.1.37"
-serde = {version = "1.0.152", features = ["derive"]}
+serde = {version = "1.0.160", features = ["derive"]}
 serde_ini = "0.2.0"
-tracing-subscriber = "0.3.16"
 logging = {path = "../logging"}
+tokio = {version="1.27.0",features= ["sync","io-std","io-util"]}
+futures = "0.3.28"
+

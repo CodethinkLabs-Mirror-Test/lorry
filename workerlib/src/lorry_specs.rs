@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
 use relative_path::RelativePathBuf;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use thiserror::Error;
 
 /// Represents the contents of a single `.lorry` file. Is passed to the `mirror` function to specify the upstream, the form it takes, as well as other information like the namepace to place the mirror under.
-#[derive(Deserialize, Debug, PartialEq)]
+//TODO hoist the refspecs field up, given it's shared by all variants?
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(tag = "type")]
 pub enum LorrySpec {
     #[serde(rename = "git")]
@@ -19,7 +20,7 @@ pub enum LorrySpec {
     Tarball(SingleLorry),
 }
 
-#[derive(Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct SingleLorry {
     pub url: String,
 
@@ -28,7 +29,7 @@ pub struct SingleLorry {
     pub refspecs: Option<Vec<String>>,
 }
 
-#[derive(Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct MultipleRawFiles {
     pub urls: Vec<RawFileURLMapping>,
 
@@ -43,7 +44,7 @@ fn trivially_true() -> bool {
     true
 }
 
-#[derive(Deserialize, Debug, PartialEq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct RawFileURLMapping {
     #[serde(default = "empty_relative_path")]
     pub destination: RelativePathBuf,

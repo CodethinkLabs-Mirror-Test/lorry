@@ -4,7 +4,6 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
-
 use thiserror::Error;
 
 use crate::Arguments;
@@ -39,7 +38,7 @@ pub enum FileDownloadError {
 }
 
 ///download the file from `url` to `file_destination`.
-pub(crate) fn download_file(
+pub(crate) async fn download_file(
     file_destination: &Path,
     url: &url::Url,
     check_certs: bool,
@@ -54,7 +53,7 @@ pub(crate) fn download_file(
             target: file_destination.to_path_buf(),
         })?;
 
-    let mut handle = curl::easy::Easy::new();
+    let mut handle = curl::easy::Easy::new(); //TODO look into making this async
     let mut send_headers = curl::easy::List::new();
     let mut last_modified_recv_header = None;
     handle
@@ -117,26 +116,43 @@ pub(crate) fn download_file(
     let file_destination_as_string = file_destination.to_string_lossy();
     //get the last modified time as UTC
 
-    let url_date = last_modified_recv_header.and_then(|s|{
-                    match chrono::DateTime::parse_from_rfc2822(s.trim()) {
-                        Ok(dt) => Some(dt),
-                        Err(e) => {
-                            debug(&format!(
-                            "Was unable to parse the Last-Modified header from {url} into a timestamp. This is not a critical error but will result in incorrect access time metadata for {file_destination_as_string}. Error: {e}
-                            the header was : {s}"
-                        ));
-                        None
-                    },
-                    }
-                }).map(chrono::DateTime::<chrono::Utc>::from);
+    let url_date = match last_modified_recv_header{
+        Some(s) => async{
+            match chrono::DateTime::parse_from_rfc2822(s.trim()) {
+                Ok(dt) => Some(dt),
+                Err(e) => {async {
+                    debug(&format!(
+                    "Was unable to parse the Last-Modified header from {url} into a timestamp. This is not a critical error but will result in incorrect access time metadata for {file_destination_as_string}. Error: {e}
+                    the header was : {s}"
+                ),
+                &arguments.transmitter).await;
+                None
+            }.await
+            }
+        }
+        }.await,
+        None => None,
+    }.map(chrono::DateTime::<chrono::Utc>::from);
 
     //if we could extract the remote file's last modified date, apply it to the local file
-    url_date.map_or(Ok(()), |dt| {
-        let t = filetime::FileTime::from_unix_time(dt.timestamp(), dt.timestamp_subsec_nanos());
-        filetime::set_file_times(file_destination, t, t).or_else(|e|{
-            debug(&format!(
-                "Was unable to set the last modified time from {url} to to file at {file_destination_as_string}. This is not a critical error but will result in incorrect access time metadata. Error: {e}"
-            ));
-            Ok(())}) //discard an error here; it doesn't matter.
-    })
+    match url_date {
+        None => Ok(()),
+        Some(dt) => {
+            async {
+                let t =
+                    filetime::FileTime::from_unix_time(dt.timestamp(), dt.timestamp_subsec_nanos());
+                match filetime::set_file_times(file_destination, t, t) {
+                    Err(e) => {
+                        debug(&format!(
+                    "Was unable to set the last modified time from {url} to to file at {file_destination_as_string}. This is not a critical error but will result in incorrect access time metadata. Error: {e}"
+                ),
+                &arguments.transmitter).await;
+                        Ok(())
+                    } //discard an error here; it doesn't matter.
+
+                    Ok(()) => Ok(()),
+                }
+            }.await
+        }
+    }
 }
