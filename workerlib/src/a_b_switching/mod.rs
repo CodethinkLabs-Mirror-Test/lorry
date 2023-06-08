@@ -59,8 +59,8 @@ impl Workspace<'_> {
                     &self.name, &self.active_repo,& self.backup_repo.display())
                 }
             }else{
-                 format!("Mirror of {} failed. The state after the mirror is at {}; but there is no backup of the state before the mirror.",
-                &self.name, & self.backup_repo.display())
+                 format!("Mirror of {} failed. There is no backup of the state before or after the mirror.",
+                &self.name, )
             };
 
             debug(&error_msg);
