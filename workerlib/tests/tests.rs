@@ -1164,7 +1164,6 @@ async fn raw_files() {
         res
     {
         eprintln!("'success': {:?}", source);
-        assert!(true);
     } else {
         eprintln!("{:?}", res);
         // retain the lorry dir for debugging
@@ -1263,7 +1262,6 @@ async fn raw_files() {
         res
     {
         eprintln!("'success': {:?}", source);
-        assert!(true);
     } else {
         eprintln!("{:?}", res);
         assert!(false);
@@ -1274,7 +1272,6 @@ async fn raw_files() {
         res
     {
         eprintln!("'success': {:?}", source);
-        assert!(true);
     } else {
         eprintln!("{:?}", res);
         assert!(false);
@@ -1336,7 +1333,6 @@ async fn raw_files() {
         res
     {
         eprintln!("'success': {:?}", source);
-        assert!(true);
     } else {
         eprintln!("{:?}", res);
         assert!(false);
@@ -1347,7 +1343,6 @@ async fn raw_files() {
         res
     {
         eprintln!("'success': {:?}", source);
-        assert!(true);
     } else {
         eprintln!("{:?}", res);
         assert!(false);

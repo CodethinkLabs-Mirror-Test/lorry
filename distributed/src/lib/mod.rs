@@ -12,6 +12,7 @@ mod update_lorry_status;
 pub mod comms;
 pub mod downstream;
 pub(crate) mod hosts;
+pub mod list_lorries;
 pub mod minion;
 pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
 pub(crate) mod upstream;
@@ -38,7 +39,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
         )
         .route(comms::JobRequest::PATH, post(give_job::give_job_to_worker))
         .route("/1.0/read-configuration", post(read_config::read_config))
-        
+        .route("/1.0/list-lorries", post(list_lorries::list_all_lorries))
         .with_state((pool, app_settings))
 
 
