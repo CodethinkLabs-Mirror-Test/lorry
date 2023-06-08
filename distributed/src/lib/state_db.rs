@@ -572,6 +572,22 @@ impl StateDatabase {
                 e
             })
     }
+
+    #[tracing::instrument]
+    pub(crate) async fn set_repo_to_purge(
+        &self,
+        path: &str,
+    ) -> Result<SqliteQueryResult, sqlx::Error> {
+        let now = self.get_current_time().await;
+
+        sqlx::query!("UPDATE lorries SET purge_from_before = ?", now)
+            .execute(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+    }
 }
 
 #[derive(PartialEq, Eq)]

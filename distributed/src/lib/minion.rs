@@ -44,15 +44,54 @@ pub async fn work(args: &MinionArguments) {
                     "Got no job from the controller, sleeping for {}s",
                     args.sleep.as_secs()
                 );
-                sleep(args.sleep).await; //TODO from_secs call copuld be done outside of the loop instead
+                sleep(args.sleep).await; //TODO from_secs call could be done outside of the loop instead
                                          //TODO could use TimerFuture, which works better woth the async
             }
         }
     }
 }
 
-#[tracing::instrument(skip(j))]
 async fn run_job(j: comms::Job, args: &MinionArguments) {
+    {
+        //Test if we need to remove the internal repos becuase the controller believes they are corrupt
+        let lorry_working_area = args
+            .lorry_working_area
+            .join(&j.lorry_name.replace('/', "_"));
+        for repo in ["git-a", "git-b"] {
+            //TODO should this functionality be placed into the worker library instead perhaps?
+            let repo_path = lorry_working_area.join(repo);
+
+            if !repo_path.exists() {
+                break;
+            }
+            let fetch_head = repo_path.join("FETCH_HEAD");
+            let delete_this_internal = fetch_head
+                .metadata()
+                .and_then(|m| m.modified())
+                .map(|system_time| {
+                    comms::TimeStamp::new(
+                        chrono::DateTime::<chrono::Utc>::from(system_time).timestamp(),
+                    )
+                })
+                .map(|last_modified| last_modified < j.purge_cutoff)
+                .unwrap_or(false); //err on the side of not doing anything
+
+            if delete_this_internal {
+                match std::fs::remove_dir_all(repo_path) {
+                    Ok(_) => {}
+                    Err(e) => {
+                        update_controller_about_job(
+                            j.id,
+                           format!( "Tried and failed to delete internal repo: we must not have the correct permsissions. Error was: {e}"),
+                            comms::JobExitStatus::failure(get_lorry_disk_usage(&j.lorry_name, args).await),
+                            args,
+                        ).await;
+                    }
+                }
+            }
+        }
+    }
+
     let (mut process_handle, mut tx, mut rx, v) =
         create_mirroring_process(j.lorry_name.clone(), j.lorry_spec, args).await;
     //TODO try to get around this clone; it exists almost entirely becuase kill_job takes the lorry name too - and that's not a commonly used path, while polling is going to happen all the time!
@@ -342,24 +381,26 @@ async fn create_mirroring_process(
                     r.ok()
                 })
                 .map(|c| c.config)
-                .chain(std::iter::once(workerlib::combine_configs::PartialArguments {
-                    working_area: Some(args.lorry_working_area.clone()), // given we know the usage of the partialArguments will not outlive `mirror`, could we try to avoid this clone?
-                    mirror_server_base_push_url: None,
-                    mirror_server_base_fetch_url: None,
-                    pull_only: None,
-                    verbose: None,
-                    repack: None,
-                    bundle: None,
-                    bundle_dest: None,
-                    tarball: None,
-                    tarball_destination: None,
-                    keep_multiple_backups: None,
-                    push_options: None,
-                    check_certs: None,
-                    test_parsing_only: None,
-                    log: None,
-                    log_level: None,
-                })),
+                .chain(std::iter::once(
+                    workerlib::combine_configs::PartialArguments {
+                        working_area: Some(args.lorry_working_area.clone()), // given we know the usage of the partialArguments will not outlive `mirror`, could we try to avoid this clone?
+                        mirror_server_base_push_url: None,
+                        mirror_server_base_fetch_url: None,
+                        pull_only: None,
+                        verbose: None,
+                        repack: None,
+                        bundle: None,
+                        bundle_dest: None,
+                        tarball: None,
+                        tarball_destination: None,
+                        keep_multiple_backups: None,
+                        push_options: None,
+                        check_certs: None,
+                        test_parsing_only: None,
+                        log: None,
+                        log_level: None,
+                    },
+                )),
         )
     };
 
@@ -371,7 +412,9 @@ async fn create_mirroring_process(
     //TODO but that means code duplication, wouldn't it?
     //TODO perhaps make verbose = false? Anytime it's used, we're getting data logged *anyway*
     let mirror_process_handle =
-        tokio::spawn(async move { workerlib::mirror(&lorry_name, &lorry_spec, &worker_args).await });
+        tokio::spawn(
+            async move { workerlib::mirror(&lorry_name, &lorry_spec, &worker_args).await },
+        );
 
     (mirror_process_handle, tx, rx, v)
 }
