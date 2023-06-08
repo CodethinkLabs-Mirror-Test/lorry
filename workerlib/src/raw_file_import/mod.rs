@@ -18,7 +18,6 @@ mod remove_unwanted;
 
 const COMMITTER_NAME: &str = "Lorry Raw File Importer";
 const COMMITTER_EMAIL: &str = "lorry-raw-file-importer@lorry";
-const BRANCH_REF: &str = "refs/heads/master";
 
 //TODO should I pass URLs instead of RawFileULRMappings? They arent public so the caller gets less info.
 #[derive(Error, Debug)]
@@ -92,7 +91,6 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
     arguments: &Arguments,
 ) -> Result<(), RawFileMirrorError> {
     //fetch the upstream and figure out which files are present there
-    let raw_file_branch = "master";
 
     //make sure LFS is installed for the local repo
     CommandBuilder::new("git")
@@ -225,7 +223,7 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
 
     remove_unwanted::remove_unwanted_files(
         local_git_repo,
-        raw_file_branch,
+        crate::DEFAULT_BRANCH_NAME,
         old_files,
         desired_files,
         arguments,
