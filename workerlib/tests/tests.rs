@@ -81,9 +81,9 @@ fn create_upstream(bare: bool) -> TempDir {
         &upstream_dir.path(),
         "git",
         if !bare {
-            &["init"]
+            &["init", "-b", workerlib::DEFAULT_BRANCH_NAME]
         } else {
-            &["init", "--bare"]
+            &["init", "--bare", "-b", workerlib::DEFAULT_BRANCH_NAME]
         },
     );
     upstream_dir
@@ -1036,7 +1036,17 @@ fn raw_files() {
     // if I don't create a repo here, then it fails. Is this the intended behaviour? is it expected that a git repo be created at the destination before creating a lorry pointing to it?
     //yes, yes it is. lorry-controller handles this (I think, not 100%. Seems ot happen in lorrycontroller/local.py|gitlab.py|...)
     let repo_name = "test";
-    run_cmd(&mirror_dir, "git", &["init", "--bare", repo_name]);
+    run_cmd(
+        &mirror_dir,
+        "git",
+        &[
+            "init",
+            "--bare",
+            "-b",
+            workerlib::DEFAULT_BRANCH_NAME,
+            repo_name,
+        ],
+    );
 
     let upstream_dir = prep_temp_folder("upstream");
 
@@ -1052,14 +1062,7 @@ fn raw_files() {
     )
     .unwrap();
 
-
-
-    write_to_file(
-        &upstream_dir.path().join("atroot"),
-        "VFASFSFSDF".as_bytes(),
-    )
-    .unwrap();
-
+    write_to_file(&upstream_dir.path().join("atroot"), "VFASFSFSDF".as_bytes()).unwrap();
 
     let lorry = &extract_lorry_specs(&format!(
         "test:
@@ -1114,7 +1117,9 @@ fn raw_files() {
         assert!(true);
     } else {
         eprintln!("{:?}", res);
-        assert!(false);
+        // retain the lorry dir for debugging
+        drop(lorry_dir.into_path());
+        unreachable!();
     }
     //}
     //test the internal repos. They should be OK,even if the downstream isn't
@@ -1168,11 +1173,7 @@ fn raw_files() {
     );
 
     assert_eq!(
-        fs::read(
-            client_git_dir
-                .join("atroot")
-        )
-        .unwrap(),
+        fs::read(client_git_dir.join("atroot")).unwrap(),
         fs::read(upstream_dir.path().join("atroot")).unwrap()
     );
 
@@ -1259,11 +1260,7 @@ fn raw_files() {
     );
 
     assert_eq!(
-        fs::read(
-            client_git_dir
-                .join("atroot")
-        )
-        .unwrap(),
+        fs::read(client_git_dir.join("atroot")).unwrap(),
         fs::read(upstream_dir.path().join("atroot")).unwrap()
     );
 

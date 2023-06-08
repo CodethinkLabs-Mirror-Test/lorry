@@ -27,6 +27,9 @@ use a_b_switching::InternalGitDirectory;
 pub use lorry_specs::extract_lorry_specs;
 pub use lorry_specs::LorrySpec;
 
+pub const DEFAULT_BRANCH_NAME: &str = "main";
+pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
+
 /// Options specifying how to carry out the mirroring operation
 #[derive(Debug)]
 pub struct Arguments {
@@ -236,7 +239,13 @@ fn push_to_mirror_server(
             );
 
             CommandBuilder::new("git")
-                .args(&["init", "--bare", &url_to_push_to])
+                .args(&[
+                    "init",
+                    "--bare",
+                    "-b",
+                    crate::DEFAULT_BRANCH_NAME,
+                    &url_to_push_to,
+                ])
                 .execute(active_repo)
                 .map_err(|e| PushToMirrorError::CouldNotInitializeRepo { source: e })?;
         }

@@ -5,7 +5,9 @@ use thiserror::Error;
 
 use crate::command_wrapper::{CommandBuilder, CommandExecutionError};
 
-use super::{BRANCH_REF, COMMITTER_EMAIL, COMMITTER_NAME};
+use super::{COMMITTER_EMAIL, COMMITTER_NAME};
+
+use crate::DEFAULT_REF_NAME as BRANCH_REF;
 
 #[derive(Debug, Error)]
 pub enum CheckInError {

@@ -149,7 +149,7 @@ impl InternalGitDirectory {
             fs::create_dir_all(self)
                 .map_err(|e| EnsureGitRepoError::CouldNotCreateRepoFolder { source: e })?;
             crate::command_wrapper::CommandBuilder::new("git")
-                .args(&["init", "--bare"])
+                .args(&["init", "--bare", "-b", crate::DEFAULT_BRANCH_NAME])
                 .execute(self)
                 .map_err(|e| EnsureGitRepoError::CouldNotInitializeRepo {
                     source: e,
