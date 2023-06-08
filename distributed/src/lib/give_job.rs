@@ -223,8 +223,7 @@ fn ready_to_run(lorry_row: &state_db::LorryEntry, now: super::comms::TimeStamp) 
         due,
         now
     );
-    due <= now //TODO AND check that lorry_row.running_job IS NOT NONE????? Is this a defenisve null check or can it actually be None?
-               //I think it is defensive....
+    due <= now && lorry_row.running_job.is_none()
 }
 
 #[derive(thiserror::Error, Debug)]
