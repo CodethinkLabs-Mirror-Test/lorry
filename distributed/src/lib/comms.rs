@@ -1,0 +1,218 @@
+use std::fmt::Display;
+
+use serde::{Deserialize, Serialize};
+
+pub trait Communication: serde::de::DeserializeOwned + serde::Serialize + std::fmt::Debug {
+    type Response: serde::de::DeserializeOwned + serde::Serialize;
+    const PATH: &'static str;
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+/// Sent by the worker to the controller to inform on the status of its current job
+pub struct StatusUpdate {
+    pub job_id: JobId,
+    pub exit_status: JobExitStatus,
+    pub stdout: String,
+}
+
+impl Communication for StatusUpdate {
+    type Response = JobInfo;
+
+    const PATH: &'static str = "/1.0/job-update";
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Copy, Clone, Debug)]
+pub enum JobExitStatus {
+    Finished(JobFinishedResults), //TODO perhaps this could further be broken into a Success and Failure tuple
+    Running,
+}
+
+#[derive(Copy, Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct JobFinishedResults {
+    pub exit_code: i64,
+    pub disk_usage: DiskUsage,
+}
+
+impl JobExitStatus {
+    pub fn is_success(&self) -> bool {
+        matches!(
+            self,
+            JobExitStatus::Finished(JobFinishedResults {
+                exit_code: 0,
+                disk_usage: _
+            })
+        )
+    }
+
+    pub fn is_finished(&self) -> bool {
+        match self {
+            JobExitStatus::Finished(_) => true,
+            JobExitStatus::Running => false,
+        }
+    }
+
+    pub fn success(usage: DiskUsage) -> Self {
+        JobExitStatus::Finished(JobFinishedResults {
+            exit_code: 0,
+            disk_usage: usage,
+        })
+    }
+
+    pub fn failure(usage: DiskUsage) -> Self {
+        JobExitStatus::Finished(JobFinishedResults {
+            exit_code: 1,
+            disk_usage: usage,
+        }) //TODO perhaps exit code should be related to the reason we're passing this object up?
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct JobInfo {
+    pub kill: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct DiskUsage(i64);
+impl DiskUsage {
+    pub(crate) fn new(usage: i64) -> Self {
+        Self(usage)
+    }
+}
+
+/// Sent by the worker to the controller to request a new job, if one exists
+#[derive(Serialize, Deserialize, Debug)]
+pub struct JobRequest {
+    pub host: String, //TODO not sure if this should be OsString or what...
+    pub pid: u32,
+}
+
+//TODO this does not account for an error response. What does the original do if it recieves an error reponse... It throws an error, lovely. Could we maybe integrate the error type into the Response type?
+impl Communication for JobRequest {
+    type Response = Option<Job>;
+
+    const PATH: &'static str = "/1.0/give-me-job";
+}
+
+/// Sent by the controller to the worker to specify the job the worker should work on
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Job {
+    //The text of the job, this would be the contents of the .lorry file
+    pub lorry_name: String,
+    pub lorry_spec: workerlib::LorrySpec,
+    pub id: JobId,
+    pub path: String, //TODO not sure if this is a file path or a URL path or what
+    pub purge_cutoff: TimeStamp, //If the working copies were mirrored before this date, delete them
+}
+
+#[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug)]
+#[serde(transparent)]
+#[sqlx(transparent)]
+pub struct JobId(i64);
+
+impl JobId {
+    pub fn new(v: i64) -> Self {
+        Self(v)
+    }
+}
+
+impl Display for JobId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0) //TODO maybe format this a bit?
+    }
+}
+
+#[derive(
+    Serialize,
+    Deserialize,
+    Copy,
+    Clone,
+    sqlx::Type,
+    Debug,
+    sqlx::FromRow,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+)]
+#[sqlx(transparent)]
+pub struct TimeStamp(i64);
+
+impl std::ops::Sub for TimeStamp {
+    type Output = Interval;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        Interval(self.0 - rhs.0)
+    }
+}
+
+#[derive(
+    Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug, sqlx::FromRow, PartialEq, PartialOrd,
+)]
+#[sqlx(transparent)]
+pub struct Interval(i64);
+impl Interval {
+    pub fn new(now: i64) -> Self {
+        Self(now)
+    }
+}
+
+impl std::ops::Add<Interval> for TimeStamp {
+    type Output = TimeStamp;
+
+    fn add(self, rhs: Interval) -> Self::Output {
+        TimeStamp(self.0 + rhs.0)
+    }
+}
+
+impl Display for Interval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0) //TODO maybe format this a bit?
+    }
+}
+
+impl Display for TimeStamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0) //TODO maybe format this a bit?
+    }
+}
+
+impl TimeStamp {
+    pub fn new(now: i64) -> Self {
+        Self(now)
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ProxyConfig {
+    pub hostname: String,
+    pub port: u16,
+    pub username: Option<String>,
+    pub password: Option<String>,
+}
+pub fn setup_proxy(proxy_config: ProxyConfig) -> () {
+    let build_proxy_url = |protocol: &str, proxy_config: &ProxyConfig| -> String {
+        let host_name = url_quote(&proxy_config.hostname);
+        let url = format!("{}:{}", host_name, proxy_config.port);
+        match (&proxy_config.username, &proxy_config.password) {
+            (None, _) => format!("{protocol}://{url}/"),
+            (Some(username), None) => format!("{protocol}://{username}@{url}/"),
+            (Some(username), Some(password)) => {
+                format!("{protocol}://{username}:{password}@{url}/")
+            }
+        }
+    };
+
+    let http_proxy_url = build_proxy_url("http", &proxy_config);
+    let https_proxy_url = build_proxy_url("https", &proxy_config);
+
+    std::env::set_var("http_proxy", http_proxy_url);
+    std::env::set_var("http_proxys", https_proxy_url);
+}
+
+/// quotes the input string so it can be used as the host in a proxy URL
+pub fn url_quote(hostname: &str) -> String {
+    let mut hostname_clean = String::with_capacity(hostname.len());
+    url_escape::encode_path_to_string(hostname, &mut hostname_clean);
+    hostname_clean
+}

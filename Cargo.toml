@@ -4,6 +4,7 @@ members = [
     "workerlib",
     "lorry",
 
+    "distributed",
     
     "logging"
 ]

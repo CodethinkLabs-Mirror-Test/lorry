@@ -197,7 +197,7 @@ pub struct PartialArguments {
     #[serde(rename = "log-level")]
     pub log_level: Option<logging::LogLevel>,
 }
-//TODO I hate these custom deserializers, I quite frankly don't completely understand them. This would be solved if we didn't agree to take "yes" and "no" instead of true/false
+//TODO I do not like these custom deserializers, I quite frankly don't completely understand them. This would be solved if we didn't agree to take "yes" and "no" instead of true/false
 
 fn deserialize_fancy_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
