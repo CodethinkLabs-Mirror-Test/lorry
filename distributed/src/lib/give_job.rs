@@ -203,7 +203,7 @@ async fn get_upstream_host_repo_metadata(
     }
 }
 
-//TODO woudl like to move this out intoa  different file; this functionality is not specific to give-me-a-job
+//TODO would like to move this out into a  different file; I don't think this functionality is specific to give_job
 impl From<state_db::HostRow> for upstream::Upstream {
     fn from(value: state_db::HostRow) -> Self {
         match value.host_type {

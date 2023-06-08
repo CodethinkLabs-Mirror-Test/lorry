@@ -12,12 +12,13 @@ mod update_lorry_status;
 pub mod comms;
 pub mod downstream;
 pub(crate) mod hosts;
+pub mod list_jobs;
 pub mod list_lorries;
 pub mod minion;
 pub mod purge_repo;
 pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
 pub(crate) mod upstream;
-//pub(crate) mod controller_status;
+
 
 use comms::Communication;
 

@@ -588,6 +588,26 @@ impl StateDatabase {
                 e
             })
     }
+
+    #[tracing::instrument]
+    pub(crate) async fn get_individual_job_records(
+        &self,
+    ) -> Result<Vec<super::list_jobs::JobResult>, sqlx::Error> {
+        sqlx::query!("SELECT job_id, path, exit,host ,disk_usage FROM jobs")
+            .map(|r| super::list_jobs::JobResult {
+                id: comms::JobId::new(r.job_id),
+                path: r.path,
+                exit_status: r.exit.map_or(comms::JobExitStatus::Running, |c| {
+                    comms::JobExitStatus::Finished(comms::JobFinishedResults {
+                        exit_code: c,
+                        disk_usage: comms::DiskUsage::new(r.disk_usage.unwrap_or(0)),
+                    })
+                }),
+                host: r.host,
+            })
+            .fetch_all(&self.0)
+            .await
+    }
 }
 
 #[derive(PartialEq, Eq)]
