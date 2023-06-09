@@ -5,6 +5,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU16, Ordering},
 };
 
 use tempfile::{Builder, TempDir};
@@ -159,7 +160,11 @@ fn create_config(
     let confgit_dir = temp_dir.path().join("CONFGIT");
 
     std::fs::create_dir(&confgit_dir).unwrap();
-    run_cmd(&confgit_dir, "git", &["init", "-b",workerlib::DEFAULT_BRANCH_NAME]);
+    run_cmd(
+        &confgit_dir,
+        "git",
+        &["init", "-b", workerlib::DEFAULT_BRANCH_NAME],
+    );
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -374,6 +379,13 @@ fn set_up_tracing_subscriber() {
         .ok();
 }
 
+fn get_controller_base_address() -> reqwest::Url {
+    static PORT: AtomicU16 = AtomicU16::new(8080);
+    let this_port = PORT.fetch_add(1, Ordering::AcqRel);
+
+    format!("http://127.0.0.1:{this_port}").parse().unwrap()
+}
+
 #[tokio::test]
 async fn one_mirror_one_job() {
     const TEST_LORRY_NAME: &str = "mrorr";
@@ -381,7 +393,7 @@ async fn one_mirror_one_job() {
     const TEST_LORRY_PATH: &str = "prefix/mrorr";
     set_up_tracing_subscriber();
 
-    let controller_addr: reqwest::Url = "HTTP://127.0.0.1:8080".parse::<reqwest::Url>().unwrap();
+    let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("1m1j");
 
     //Set up the controller area
@@ -393,7 +405,11 @@ async fn one_mirror_one_job() {
     let upstream = temp_dir.path().join("upstream");
     {
         std::fs::create_dir(&upstream).unwrap();
-        run_cmd(&upstream, "git", &["init", "-b", workerlib::DEFAULT_BRANCH_NAME]);
+        run_cmd(
+            &upstream,
+            "git",
+            &["init", "-b", workerlib::DEFAULT_BRANCH_NAME],
+        );
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
@@ -495,7 +511,7 @@ async fn purge() {
     const TEST_LORRY_PREFIX: &str = "upstream";
     const TEST_LORRY_PATH: &str = "prefix/mrorr";
     set_up_tracing_subscriber();
-    let controller_addr: reqwest::Url = "HTTP://127.0.0.1:8080".parse::<reqwest::Url>().unwrap();
+    let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("purge");
 
     //Set up the controller area
@@ -507,7 +523,11 @@ async fn purge() {
     let upstream = temp_dir.path().join("upstream");
     {
         std::fs::create_dir(&upstream).unwrap();
-        run_cmd(&upstream, "git", &["init","-b",workerlib::DEFAULT_BRANCH_NAME]);
+        run_cmd(
+            &upstream,
+            "git",
+            &["init", "-b", workerlib::DEFAULT_BRANCH_NAME],
+        );
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
