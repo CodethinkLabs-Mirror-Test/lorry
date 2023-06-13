@@ -4,10 +4,8 @@ use logging::progress;
 use relative_path::RelativePath;
 use thiserror::Error;
 
-use crate::{
-    command_wrapper::{CommandBuilder, CommandExecutionError},
-    Arguments, InternalGitDirectory,
-};
+use crate::{Arguments, InternalGitDirectory};
+use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
 #[derive(Debug, Error)]
 pub enum RemoveUnwantedFilesError {
@@ -57,18 +55,30 @@ pub enum RemoveUnwantedFilesError {
 
 /// Remove files from the repo that are no longer needed in the `lorry` config, and then commit the resulting worktree to the git repo `local-git-repo` at branch `raw_file_branch`
 /// "no longer needed" is defined as those files in `old-files` that are not present in`desired-files`; i.e files that were present in the previous commit but not specified in the currently used `lorry` file
-pub(crate) fn remove_unwanted_files<T: AsRef<RelativePath>>(
+pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
     local_git_repo: &InternalGitDirectory,
     raw_file_branch: &str,
     old_files: Vec<T>,
     desired_files: Vec<T>,
     arguments: &Arguments,
 ) -> Result<(), RemoveUnwantedFilesError> {
-    progress("committing worktree changes", arguments.verbose_logging);
+    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
+
+    progress(
+        "committing worktree changes",
+        arguments.verbose_logging,
+        &arguments.transmitter,
+    )
+    .await;
     let git_dir_prefix = local_git_repo.parent();
     let worktree: PathBuf = git_dir_prefix.join("raw-file-worktree");
     if worktree.exists() {
-        progress("Deleting old worktree...", arguments.verbose_logging);
+        progress(
+            "Deleting old worktree...",
+            arguments.verbose_logging,
+            &arguments.transmitter,
+        )
+        .await;
         fs::remove_dir_all(&worktree).map_err(|e| {
             RemoveUnwantedFilesError::CouldNotDeleteOldWorktree {
                 source: e,
@@ -79,7 +89,8 @@ pub(crate) fn remove_unwanted_files<T: AsRef<RelativePath>>(
 
     CommandBuilder::new("git")
         .args(&["worktree", "prune"])
-        .execute(local_git_repo)
+        .execute(local_git_repo, debug)
+        .await
         .map_err(|e| RemoveUnwantedFilesError::CouldNotCleanUpOldWorktree {
             source: e,
             worktree: worktree.clone(),
@@ -89,7 +100,8 @@ pub(crate) fn remove_unwanted_files<T: AsRef<RelativePath>>(
         .args(&["worktree", "add"])
         .arg(&worktree)
         .args(&["--checkout", raw_file_branch])
-        .execute(local_git_repo)
+        .execute(local_git_repo, debug)
+        .await
         .map_err(|e| RemoveUnwantedFilesError::CouldNotCreateNewWorktree {
             source: e,
             worktree: worktree.clone(),
@@ -103,14 +115,17 @@ pub(crate) fn remove_unwanted_files<T: AsRef<RelativePath>>(
     for file_path in unexpected_files {
         let file_path = file_path.as_ref();
         progress(
-            &format!("Found unexpected file: {}", file_path.as_str()),
+            format!("Found unexpected file: {}", file_path.as_str()),
             arguments.verbose_logging,
-        );
+            &arguments.transmitter,
+        )
+        .await;
 
         CommandBuilder::new("git")
             .args(&["rm", "-f"])
             .arg(file_path.as_str())
-            .execute(&worktree)
+            .execute(&worktree, debug)
+            .await
             .map_err(|e| RemoveUnwantedFilesError::CouldNotRemoveFromRepo {
                 source: e,
                 file: file_path.as_str().to_string(),
@@ -132,18 +147,23 @@ pub(crate) fn remove_unwanted_files<T: AsRef<RelativePath>>(
                 }
             })?;
             progress(
-                &format!("Removed unwanted local file {}", file_name),
+                format!("Removed unwanted local file {}", file_name),
                 arguments.verbose_logging,
-            );
+                &arguments.transmitter,
+            )
+            .await;
         }
     }
     progress(
         "Committing deletions of unwanted files.",
         arguments.verbose_logging,
-    );
+        &arguments.transmitter,
+    )
+    .await;
     match CommandBuilder::new("git")
         .args(&["commit", "-m", "Remove redundant file paths."])
-        .execute(&worktree)
+        .execute(&worktree, debug)
+        .await
     {
         Ok(_) => {}
         //TODO couldn't we just track the number of deletions we make in the loop above and then we can treat this as a real error unstead of this uncertainty?
@@ -151,8 +171,15 @@ pub(crate) fn remove_unwanted_files<T: AsRef<RelativePath>>(
             progress(
                 "Couldn't commit deletions. Perhaps there weren't any?",
                 arguments.verbose_logging,
-            );
-            progress(&format!("{:?}", e), arguments.verbose_logging);
+                &arguments.transmitter,
+            )
+            .await;
+            progress(
+                format!("{:?}", e),
+                arguments.verbose_logging,
+                &arguments.transmitter,
+            )
+            .await;
         }
     }
     fs::remove_dir_all(&worktree).map_err(|e| {
@@ -164,7 +191,8 @@ pub(crate) fn remove_unwanted_files<T: AsRef<RelativePath>>(
 
     CommandBuilder::new("git")
         .args(&["worktree", "prune"])
-        .execute(local_git_repo)
+        .execute(local_git_repo, debug)
+        .await
         .map_err(|e| RemoveUnwantedFilesError::CouldNotCleanUpNewWorktree {
             source: e,
             worktree: worktree.clone(),

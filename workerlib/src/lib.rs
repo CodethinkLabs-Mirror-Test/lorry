@@ -1,3 +1,5 @@
+//TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
+//TODO there are a pile of uses of printign paths that could use `.display()` instead of messy to_str
 use std::{
     path::{Path, PathBuf},
     str::FromStr,
@@ -5,23 +7,28 @@ use std::{
 
 ///Handles the internal local repos and carries out A/B switching so that there is always a stable copy
 mod a_b_switching;
-///Command builder that supplies deaults to reduce verbosity of git calls
-mod command_wrapper;
 /// Some common methods that are used in various places but are not tightly bound to any one caller conceptually, like debug.
 mod common;
 ///Handles mirroring upstream git repos
 mod git_mirror;
 
 ///Representation of `.lorry` specification files
-mod lorry_specs;
+pub mod lorry_specs;
 
 ///Handles mirroring random files from upstream that are not checked into some VCS.
 mod raw_file_import;
 
-use command_wrapper::{CommandBuilder, CommandExecutionError};
+/// The various errors that can be thrown during a mirroring operation
+pub mod errors;
+
+/// Combine cascading configuration files (TODO drop this functionality)
+pub mod combine_configs;
+
+use futures::TryFutureExt;
 use logging::progress;
 use lorry_specs::SingleLorry;
 use thiserror::Error;
+use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
 use a_b_switching::InternalGitDirectory;
 pub use lorry_specs::extract_lorry_specs;
@@ -71,14 +78,22 @@ pub struct Arguments {
 
     /// Validate SSL/TLS server certifications. Some upstreams may not have set thiers up correctly so we should disable this if we trust them until they fix thier certificates.
     pub check_ssl_certificates: bool,
+
+    /// The transmitter to which we send our logging to
+    pub transmitter: logging::Sender,
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(
+    Copy, Clone, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, Debug, serde::Deserialize,
+)]
 pub enum WhenToOperate {
+    #[serde(rename = "first")]
     First,
 
+    #[serde(rename = "never")]
     Never,
 
+    #[serde(rename = "always")]
     Always,
 }
 
@@ -112,6 +127,10 @@ pub enum MirroringError {
         source: CommandExecutionError,
         repo: InternalGitDirectory,
     },
+    #[error("Could not bundle the repo as requested - THIS WILL BE DEPRECATED SOON")]
+    CouldNotBundle(CommandExecutionError),
+    #[error("Could not tarball the repo as requested - THIS WILL BE DEPRECATED SOON")]
+    CouldNotTar(CommandExecutionError),
 
     /// There was a problem creating a directory to house the working area of this lorry.
     #[error("Could create the dir corresponding to the working area for the given repository")]
@@ -154,32 +173,32 @@ pub enum MirroringError {
 /// * `lorry_details` - The specifications of the mirror, such as its remote location, and what form it takes.
 ///
 /// * `arguments` - Specifications for how to carry out the mirror, such as the location of the downstream or the logging level.
-pub fn mirror(
+pub async fn mirror(
     lorry_name: &str,
     lorry_details: &LorrySpec,
     arguments: &Arguments,
 ) -> Result<(), MirroringError> {
     progress(
-        &format!("Getting {}", lorry_name),
+        format!("Getting {}", lorry_name),
         arguments.verbose_logging,
-    );
+        &arguments.transmitter,
+    )
+    .await;
 
     let mut workspace = a_b_switching::prepare_repos(lorry_name, arguments)
+        .await
         .map_err(MirroringError::CouldNotPrepareRepos)?;
 
-    workspace.run_and_swap(|temp_repo, working_dir, lorry_name| {
-        try_mirror(lorry_details, lorry_name, temp_repo, arguments, working_dir)
-    })?;
+    //TODO break the closure out
+    workspace.run_and_swap(lorry_details, arguments).await?; //I think the lifetime error that arises if we try to pass in a closure is because the error can be passed out of the function...
 
     if !arguments.pull_only {
         //we should push to the mirror server
         workspace
-            .with_active(|active_repo, lorry_name| {
-                push_to_mirror_server(lorry_details, lorry_name, active_repo, arguments)
-            })
+            .with_active(lorry_details, arguments)
+            .await
             .map_err(MirroringError::DownstreamPushFailed)?;
     }
-
     Ok(())
 }
 
@@ -205,12 +224,14 @@ pub enum PushToMirrorError {
 
 ///Once the upstream has been pulled in successfully, we can call this function to push the results up to our downstream
 ///takes the path of the new active repo to push, as well as the details of the lorry (to find the remote URL as well as push options).
-fn push_to_mirror_server(
+async fn push_to_mirror_server(
     lorry_details: &LorrySpec,
     lorry_name: &str,
     active_repo: &InternalGitDirectory,
     arguments: &Arguments,
 ) -> Result<(), PushToMirrorError> {
+    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
+
     let refspecs: Vec<&str> = match lorry_details {
         LorrySpec::Git(s) => &s.refspecs,
         LorrySpec::RawFiles(m) => &m.refspecs,
@@ -231,12 +252,14 @@ fn push_to_mirror_server(
             .exists()
         {
             progress(
-                &format!(
+              format!(
                     "Creating local repo {} so that we can push to it",
                     &url_to_push_to
                 ),
                 arguments.verbose_logging,
-            );
+                &arguments.transmitter,
+            )
+            .await;
 
             CommandBuilder::new("git")
                 .args(&[
@@ -246,15 +269,18 @@ fn push_to_mirror_server(
                     crate::DEFAULT_BRANCH_NAME,
                     &url_to_push_to,
                 ])
-                .execute(active_repo)
+                .execute(active_repo, debug)
+                .await
                 .map_err(|e| PushToMirrorError::CouldNotInitializeRepo { source: e })?;
         }
     }
 
     progress(
-        &format!("Pushing {} to mirror at{}", lorry_name, &url_to_push_to),
+        format!("Pushing {} to mirror at{}", lorry_name, &url_to_push_to),
         arguments.verbose_logging,
-    );
+        &arguments.transmitter,
+    )
+    .await;
     CommandBuilder::new("git")
         .arg("push")
         .args(
@@ -266,7 +292,8 @@ fn push_to_mirror_server(
         )
         .arg(&url_to_push_to)
         .args(&refspecs)
-        .execute(active_repo)
+        .execute(active_repo, debug)
+        .await
         .map_err(|e| PushToMirrorError::CouldNotPush { source: e })?;
     Ok(())
 }
@@ -277,13 +304,15 @@ fn push_to_mirror_server(
 /// and carries out the approprate operations to update the it, depending on the type of repository the upstream takes, indicated by the lorry spec passed.
 /// Also carries out some post-processing (repacking,tarring and bundling) if required by arguments. TODO we're going to drop the latter two!
 /// These can also result in errors, not just the core mirror and update operations!
-fn try_mirror(
+async fn try_mirror(
     lorry_details: &LorrySpec,
     lorry_name: &str,
     temp_repo: &InternalGitDirectory,
     arguments: &Arguments,
     working_dir: &Path,
 ) -> Result<(), MirroringError> {
+    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
+
     let needs_agressive: bool = match lorry_details {
         LorrySpec::Git(SingleLorry {
             url,
@@ -298,11 +327,13 @@ fn try_mirror(
                 *check_ssl_certificates,
             ),
         )
+        .await
         .map_err(MirroringError::GitMirrorFailed)
         .map(|_| false),
 
         LorrySpec::RawFiles(raw_files) => {
             raw_file_import::mirror_raw_file_into_lfs(raw_files, working_dir, temp_repo, arguments)
+                .await
                 .map_err(MirroringError::RawFileMirrorFailed)
                 .map(|_| false)
         }
@@ -314,34 +345,37 @@ fn try_mirror(
     }?;
     if arguments.repack {
         progress(
-            &format!("repacking {} git repo", lorry_name),
+            format!("repacking {} git repo", lorry_name),
             arguments.verbose_logging,
-        );
+            &arguments.transmitter,
+        )
+        .await;
 
         // We believe 128M is a good value, but it might be useful to make it configurable in the future.
         CommandBuilder::new("git")
             .args(&["config", "pack.windowMemory", "128M"])
-            .execute(temp_repo)
-            .and_then(|_| {
+            .execute(temp_repo, debug)
+            .and_then(|_| async {
                 let mut c = CommandBuilder::new("git").arg("gc");
                 if needs_agressive {
                     c = c.args(&["--aggressive"]);
                 }
-                c.execute(temp_repo)
+                c.execute(temp_repo, debug).await
             })
+            .await
             .map_err(|e| MirroringError::CouldNotRepack {
                 source: e,
                 repo: temp_repo.clone(),
             })?;
     }
 
-    bundle_and_tarball(arguments, lorry_name);
+    bundle_and_tarball(arguments, lorry_name).await;
 
     Ok(())
 }
 
 //TODO this will be depreceated.
-fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
+async fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
     //bundle the temporary repo
     let bundle_name = format!("{}/{}", arguments.mirror_server_base_fetch_url, lorry_name);
     let bundle_path = arguments
@@ -363,7 +397,9 @@ fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
         progress(
             "Bundle functionality has been deprecated!",
             arguments.verbose_logging,
-        );
+            &arguments.transmitter,
+        )
+        .await;
         /*
         progress(
             &format!("Building bundle {}", bundle_name),
@@ -434,7 +470,9 @@ fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
         progress(
             "Tar functionality has been deprecated",
             arguments.verbose_logging,
-        );
+            &arguments.transmitter,
+        )
+        .await;
         /*
             progress(
                 &format!("Building tarball {}", tarball_name),
@@ -506,4 +544,22 @@ fn quote_url(path: &str) -> String {
             }
         })
         .collect()
+}
+
+//Returns a vector of all the results of the mirroring operations
+pub async fn mirror_many(
+    lorry_specification_files: Vec<std::collections::BTreeMap<String, LorrySpec>>,
+    mirroring_args: &Arguments,
+) -> Vec<(String, Result<(), MirroringError>)> {
+    let lorry_results = lorry_specification_files.into_iter().flat_map(|lorries| {
+        lorries
+            .into_iter()
+            .map(|(repo_name, lorry)| async move {
+                let res = mirror(&repo_name, &lorry, mirroring_args).await;
+                (repo_name, res)
+            })
+            .collect::<Vec<_>>()
+    });
+
+    futures::future::join_all(lorry_results).await
 }

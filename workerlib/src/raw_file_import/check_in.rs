@@ -3,7 +3,7 @@ use std::{fmt::Debug, fs, io::Write, path::PathBuf, process::Stdio};
 use relative_path::{RelativePath, RelativePathBuf};
 use thiserror::Error;
 
-use crate::command_wrapper::{CommandBuilder, CommandExecutionError};
+use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
 use super::{COMMITTER_EMAIL, COMMITTER_NAME};
 
@@ -48,16 +48,20 @@ pub enum CheckInError {
 /// This should have been specified as `destination` in the raw-file lorry entry.
 ///
 /// * `gitdir` - the internal repository we are currently operating in.
-pub(crate) fn check_file_into_lfs(
+pub(crate) async fn check_file_into_lfs(
     raw_file: &PathBuf,
     destination: &RelativePath,
     gitdir: &crate::InternalGitDirectory,
+    transmitter: &logging::Sender,
 ) -> Result<(), CheckInError> {
+    let debug = |s: String| async move { logging::debug(&s, &transmitter).await };
+
     //get the hash of the last commit
     let parsed_revisions = CommandBuilder::new("git")
         .arg("rev-parse")
         .arg(BRANCH_REF)
-        .execute(gitdir);
+        .execute(gitdir, debug)
+        .await;
 
     let latest_commit = if let Ok((out, _err)) = parsed_revisions {
         let out = out.trim();
@@ -102,8 +106,9 @@ pub(crate) fn check_file_into_lfs(
         CommandBuilder::new("git")
             .args(&["lfs", "pointer", "--file"])
             .arg(raw_file)
-            .execute(gitdir)
+            .execute(gitdir, debug)
     }
+    .await
     .map_err(|e| CheckInError::CouldNotGetPointerToFile { source: e })?
     .0; //TODO sometimes we get errors that are not errors, like "not updating refs/heads/master"
     let datasize = pointer_digest.len();

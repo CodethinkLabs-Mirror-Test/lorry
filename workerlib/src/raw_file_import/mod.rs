@@ -1,16 +1,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use std::rc::Rc;
+use std::sync::Arc;
 
-use crate::command_wrapper::CommandBuilder;
 use crate::common::{download_file, missing_or_empty};
 use crate::lorry_specs::{MultipleRawFiles, RawFileURLMapping};
 use crate::{Arguments, CommandExecutionError, InternalGitDirectory};
+use futures::TryFutureExt;
 use logging::progress;
 use relative_path::RelativePath;
 use relative_path::RelativePathBuf;
 use thiserror::Error;
+use utils::command_wrapper::CommandBuilder;
 
 mod check_in;
 
@@ -84,25 +85,29 @@ pub enum RawFileMirrorError {
 /// * `local_git_repo` - the intenral repository that is being modified to become the next up-to-date version
 ///
 /// * `arguments` - the arguments passed to lorry, used to pass around options about logging and the file downloads.
-pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
+pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
     specs: &MultipleRawFiles,
     working_dir: P,
     local_git_repo: &InternalGitDirectory,
     arguments: &Arguments,
 ) -> Result<(), RawFileMirrorError> {
+    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
+
     //fetch the upstream and figure out which files are present there
 
     //make sure LFS is installed for the local repo
     CommandBuilder::new("git")
         .args(&["lfs", "install", "--local"])
-        .execute(local_git_repo)
+        .execute(local_git_repo, debug)
+        .await
         .map_err(RawFileMirrorError::CouldNotInstallLFS)?;
     //go though each destination/url pair, and move the file at the URL to the desitination if required, recording which ones were copied
     //TODO this is a nightmare that's basically just copied directly from the python version. Condense it.
     //list of all files in downstream from the beginning
     let old_files = CommandBuilder::new("git")
         .args(&["ls-tree", "-r", "HEAD", "--name-only"])
-        .execute(local_git_repo)
+        .execute(local_git_repo, debug)
+        .await
         .map(|(out, _err)| {
             out.trim()
                 .split('\n')
@@ -111,7 +116,8 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         })
         .unwrap_or(vec![]);
 
-    let mut new_files = Vec::<(&RelativePath, Rc<PathBuf>)>::new();
+    //TODO the Rcs have becoem Arcs now, which are a bit expsnive. Figure out a way aroundd this!
+    let mut new_files = Vec::<(&RelativePath, Arc<PathBuf>)>::new();
     let mut desired_files = vec![RelativePathBuf::from(".gitattributes")];
     let urls = &specs.urls;
     for pair in urls {
@@ -124,15 +130,16 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
             .and_then(|spl| spl.last())
             .ok_or_else(|| RawFileMirrorError::UrlHasNoFilenameComponent { url: url.clone() })?;
 
-        let file_destination = Rc::new(working_dir.as_ref().join(base_filename));
+        let file_destination = Arc::new(working_dir.as_ref().join(base_filename));
 
         let repo_subdir: &RelativePath = pair.destination.as_relative_path();
-        let repo_destination: RelativePathBuf = repo_subdir.join_normalized(base_filename);
-
+        let repo_destination: RelativePathBuf = repo_subdir.join_normalized(base_filename); //Given these are relative paths, I assume I don't need to do the equivalent of the os.path.relpath call
         progress(
-            &format!("Checking to see if we need to fetch {}", base_filename),
+            format!("Checking to see if we need to fetch {}", base_filename),
             arguments.verbose_logging,
-        );
+            &arguments.transmitter,
+        )
+        .await;
 
         if missing_or_empty(&file_destination).map_err(|e| {
             RawFileMirrorError::CouldNotReadMetaData {
@@ -141,23 +148,29 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
                 url: url.clone(),
             }
         })? {
-            new_files.push((repo_subdir, Rc::clone(&file_destination)));
+            new_files.push((repo_subdir, Arc::clone(&file_destination)));
             progress(
-                &format!("Attempting to fetch {}", base_filename),
+                format!("Attempting to fetch {}", base_filename),
                 arguments.verbose_logging,
-            );
+                &arguments.transmitter,
+            )
+            .await;
 
             if let Err(e) = download_file(
                 &file_destination,
                 url,
                 specs.check_ssl_certificates,
                 arguments,
-            ) {
+            )
+            .await
+            {
                 //we could not fetch the file.
                 progress(
-                    &format!("Could not fetch {}", base_filename),
+                    format!("Could not fetch {}", base_filename),
                     arguments.verbose_logging,
-                );
+                    &arguments.transmitter,
+                )
+                .await;
 
                 if file_destination.exists() {
                     fs::remove_file(file_destination.as_ref()).map_err(|e| {
@@ -174,16 +187,20 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
                 });
             };
         } else if !old_files.contains(&repo_destination) {
-            new_files.push((repo_subdir, Rc::clone(&file_destination)));
+            new_files.push((repo_subdir, Arc::clone(&file_destination)));
             progress(
-                &format!("Path changed for {}", base_filename),
+                format!("Path changed for {}", base_filename),
                 arguments.verbose_logging,
-            );
+                &arguments.transmitter,
+            )
+            .await;
         } else {
             progress(
-                &format!("No need to import {}", base_filename),
+                format!("No need to import {}", base_filename),
                 arguments.verbose_logging,
-            );
+                &arguments.transmitter,
+            )
+            .await;
         }
         desired_files.push(repo_destination);
     }
@@ -193,32 +210,38 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         progress(
             "No need to run the raw file importer.",
             arguments.verbose_logging,
-        );
+            &arguments.transmitter,
+        )
+        .await;
     }
 
+    //TODO we could move this up into the loop above instead an eliminate the need for (A)Rcs. However, this would change the oder of downloads, checking in, and debugs.
     for (sub_path, raw_file) in new_files {
         progress(
-            &format!("Checking in file {}", raw_file.to_string_lossy()),
+            format!("Checking in file {}", raw_file.to_string_lossy()),
             arguments.verbose_logging,
-        );
-        check_in::check_file_into_lfs(&raw_file, sub_path, local_git_repo).map_err(|e| {
-            RawFileMirrorError::CheckInFailed {
+            &arguments.transmitter,
+        )
+        .await;
+        check_in::check_file_into_lfs(&raw_file, sub_path, local_git_repo, &arguments.transmitter)
+            .await
+            .map_err(|e| RawFileMirrorError::CheckInFailed {
                 source: Box::new(e),
                 repo: local_git_repo.to_owned(),
                 file: raw_file.to_path_buf(),
-            }
-        })?;
+            })?;
     }
 
     //create new worktree
     CommandBuilder::new("git")
         .args(&["config", "user.name", COMMITTER_NAME])
-        .execute(local_git_repo)
+        .execute(local_git_repo, debug)
         .and_then(|_| {
             CommandBuilder::new("git")
                 .args(&["config", "user.email", COMMITTER_EMAIL])
-                .execute(local_git_repo)
+                .execute(local_git_repo, debug)
         })
+        .await
         .map_err(|e| RawFileMirrorError::CouldNotWriteConfig { source: e })?;
 
     remove_unwanted::remove_unwanted_files(
@@ -228,6 +251,7 @@ pub(crate) fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         desired_files,
         arguments,
     )
+    .await
     .map_err(|e| RawFileMirrorError::CouldNotRemoveUnneededFiles { source: e })?;
 
     Ok(())

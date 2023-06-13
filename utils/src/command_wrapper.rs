@@ -1,6 +1,6 @@
-use std::{ffi::OsStr, path::Path, process::Command};
+use std::{ffi::OsStr, future::Future, path::Path, process::Command};
 
-use logging::debug;
+//use logging::debug; //TODO instead, pass the debug function in: somtimes, we'd like the trasmitter version, sometimes, the tracing version. Bu this means learning async clsurtes!
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -57,10 +57,15 @@ impl CommandBuilder {
 
     ///Executes the built process in the given directory. Takes no STDIN and runs to completion. If the command succeeds, returns the programs STDIN and STDOUT.
     /// Also logs that the command was run and the results to debug.
-    pub fn execute<P: AsRef<Path>>(
+    pub async fn execute<P: AsRef<Path>, C, F>(
         mut self,
         cwd: P,
-    ) -> Result<(String, String), CommandExecutionError> {
+        debug: C,
+    ) -> Result<(String, String), CommandExecutionError>
+    where
+        C: Fn(String) -> F,
+        F: Future<Output = ()>,
+    {
         self.internal.current_dir(cwd);
 
         self.internal.stdin(std::process::Stdio::null());
@@ -76,21 +81,23 @@ impl CommandBuilder {
         let out = String::from_utf8_lossy(&child_process_output.stdout);
         let err = String::from_utf8_lossy(&child_process_output.stderr);
 
-        debug(&format!(
+        debug(format!(
             "Command:{:?} \n Exit code:{:?} \n Stdout: {}, Stderr: {} \n",
             &self.internal,
             child_process_output.status.code(),
             out,
             err,
-        ));
+        ))
+        .await;
         if !succeeded {
-            debug(&format!(
+            debug(format!(
                 "Failed to run {:?}, Status was: {:?}, Stdout was:\n{:?},Stderr was:\n{:?}",
                 &self.internal,
                 child_process_output.status.code(),
                 out,
                 err
-            ));
+            ))
+            .await;
             Err(CommandExecutionError::CommandError {
                 status: child_process_output.status,
                 stderr: err.to_string(),

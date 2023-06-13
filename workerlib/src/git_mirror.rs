@@ -1,9 +1,7 @@
 use thiserror::Error;
 
-use crate::{
-    command_wrapper::{CommandBuilder, CommandExecutionError},
-    Arguments, InternalGitDirectory,
-};
+use crate::{Arguments, InternalGitDirectory};
+use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
 #[derive(Error, Debug)]
 pub enum GitMirrorError {
@@ -15,13 +13,15 @@ pub enum GitMirrorError {
     },
 }
 /// mirrors a git repo by pulling down the upstream.
-pub(crate) fn fetch_git_repo(
+pub(crate) async fn fetch_git_repo(
     git_repo: &InternalGitDirectory,
     upstream_url: &str,
     args: &Arguments,
     check_certificates: bool,
 ) -> Result<(), GitMirrorError> {
     {
+        let debug = |s: String| async move { logging::debug(&s, &args.transmitter).await };
+
         let mut c = CommandBuilder::new("git").args(&[
             "-c",
             "gc.autodetach=false",
@@ -36,8 +36,9 @@ pub(crate) fn fetch_git_repo(
             c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
         }
 
-        c.execute(git_repo)
+        c.execute(git_repo, debug)
     }
+    .await
     .map_err(|e| GitMirrorError::CouldNotFetch {
         source: e,
         upstream: upstream_url.to_owned(),

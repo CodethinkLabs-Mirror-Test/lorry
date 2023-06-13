@@ -10,14 +10,17 @@ chrono = "0.4.23"
 curl = "0.4.44"
 filetime = "0.2.20"
 relative-path = {version="1.8.0",features = ["serde"]}
-serde = {version = "1.0.152", features = ["derive"]}
+serde = {version = "1.0.160", features = ["derive"]}
 serde_json = "1.0.93"
 serde_yaml = "0.9.17"
 thiserror = "1.0.38"
-tracing = "0.1"
 url = { version= "2.3.1", features = ["serde"] }
 walkdir = "2.3.3"
 logging = {path = "../logging"}
+tokio = {version = "1.27.0", features = ["rt","macros","time"]}
+futures = "0.3.28"
+utils = {path="../utils"}
+clap = { version = "4.1.8", features = ["derive"] }
 
 
 [dev-dependencies]
