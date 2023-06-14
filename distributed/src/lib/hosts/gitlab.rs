@@ -1,8 +1,12 @@
 use gitlab::api::Query;
 
-pub(crate) struct GitLabDownstream {
-    downstream_visibility: gitlab::api::common::VisibilityLevel,
-    gitlab_instance: gitlab::Gitlab, //TODO try to move to AsyncGitLab type? it wasn't rypechecking earlier but should be a better fit for our async. On the other hand, the docuemntation for the gitlab crate is rather opaque
+#[derive(Clone, Debug)]
+pub struct GitLabDownstream {
+    pub downstream_visibility: gitlab::api::common::VisibilityLevel,
+    pub gitlab_instance: gitlab::Gitlab, 
+    //TODO try to move to AsyncGitLab type? it wasn't typechecking earlier but should be a better fit for our async.
+    //I noted a .query_async function, perhaps we could swap out the calls fro .query to those and AsyncGitlab will work then
+    //TODO file this as an issue when we merge this commit
 }
 
 impl GitLabDownstream {

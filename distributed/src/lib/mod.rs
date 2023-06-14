@@ -50,9 +50,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
 
 #[derive(Clone, Debug)]
 pub struct ControllerSettings {
-    pub git_server_type: downstream::DownstreamType, //TODO what if we held the connection to the downstream itself, do we need to keep reopening it and closing it?
-
-    pub local_base_directory: std::path::PathBuf, //TODO is this an Optional?
+    pub downstream: downstream::Downstream, //TODO as it stands, we open a session (say, of a gitlab connection) and hold it while the program runs, rather than only opening and closing when needed. Is this the best practice to follow?
 
     ///if true, do real git operations n the config dir. Otherwise, don't do any git operations and just what is there (??????)
     pub debug_real_confgit: bool,
@@ -64,4 +62,5 @@ pub struct ControllerSettings {
 
     ///brnahc of the repo containng the config
     pub confgit_branch: String,
+
 }

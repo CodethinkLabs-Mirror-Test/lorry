@@ -24,8 +24,7 @@ pub(crate) async fn give_job_to_worker(
                     .map_err(JobGivingError::FailedToGetUpstreamMetadata)?;
 
                 app_settings
-                    .git_server_type
-                    .get_downstream_host(&app_settings)
+                    .downstream
                     .prepare_repo(&lorry_row.path, metadata)
                     .await
                     .map_err(JobGivingError::PreparingDownstreamError)?;

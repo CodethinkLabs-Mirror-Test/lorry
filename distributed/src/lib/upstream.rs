@@ -47,7 +47,7 @@ impl Upstream {
 }
 
 //TODO this was a string-indexed dict in the original so god knows if this type signature is correct
-pub(crate) struct UpstreamRepoMetadata {
+pub struct UpstreamRepoMetadata {
     pub head: Option<String>,
     pub description: Option<String>,
 }

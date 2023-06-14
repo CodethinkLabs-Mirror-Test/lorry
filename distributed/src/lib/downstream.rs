@@ -1,31 +1,7 @@
 //TODO the way this is implemnted, it might make more sense to use a Trait Object instead of an enum?
 
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
-pub enum DownstreamType {
-    Gerrit,
-    Gitea,
-    GitLab,
-    #[value(skip)]
-    Local,
-}
-
-impl DownstreamType {
-    pub(crate) fn get_downstream_host(
-        &self,
-        app_settings: &super::ControllerSettings,
-    ) -> Downstream {
-        match self {
-            DownstreamType::Gerrit => todo!(),
-            DownstreamType::Gitea => todo!(),
-            DownstreamType::GitLab => Downstream::GitLab(todo!()),
-            DownstreamType::Local => Downstream::Local(super::hosts::local::LocalDownstream {
-                base_dir: app_settings.local_base_directory.clone(), //TODO try to avoid this clone!
-            }),
-        }
-    }
-}
-
-pub(crate) enum Downstream {
+#[derive(Clone, Debug)]
+pub enum Downstream {
     Gerrit,
     Gitea,
     GitLab(super::hosts::gitlab::GitLabDownstream),
@@ -43,6 +19,62 @@ impl Downstream {
             Downstream::Gitea => todo!(),
             Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata).await,
             Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await,
+        }
+    }
+}
+
+#[derive(clap::Subcommand, Debug)]
+pub enum DownstreamSetup {
+    #[command(skip)]
+    Local {
+        #[arg(long = "base_directory")]
+        base_dir: std::path::PathBuf,
+    },
+    #[command(name = "gitlab")]
+    Gitlab {
+        #[arg(long = "host-url")]
+        host_url: url::Url,
+        #[arg(long = "visibility", value_enum)]
+        downstream_visibility: Visibility,
+        #[arg(long = "gitlab-private-token")]
+        private_token: String,
+    },
+}
+
+#[derive(clap::ValueEnum, Copy, Clone, Debug)]
+pub enum Visibility {
+    Public,
+    Internal,
+    Private,
+}
+impl TryFrom<DownstreamSetup> for Downstream {
+    type Error = gitlab::GitlabError;
+
+    fn try_from(value: DownstreamSetup) -> Result<Self, Self::Error> {
+        match value {
+            DownstreamSetup::Local { base_dir } => {
+                Ok(Downstream::Local(super::hosts::local::LocalDownstream {
+                    base_dir: base_dir,
+                }))
+            }
+            DownstreamSetup::Gitlab {
+                host_url,
+                downstream_visibility,
+                private_token,
+            } => Ok(Downstream::GitLab(super::hosts::gitlab::GitLabDownstream {
+                downstream_visibility: downstream_visibility.into(),
+                gitlab_instance: gitlab::Gitlab::new(host_url, private_token)?,
+            })),
+        }
+    }
+}
+
+impl From<Visibility> for gitlab::api::common::VisibilityLevel {
+    fn from(value: Visibility) -> Self {
+        match value {
+            Visibility::Public => gitlab::api::common::VisibilityLevel::Public,
+            Visibility::Internal => gitlab::api::common::VisibilityLevel::Internal,
+            Visibility::Private => gitlab::api::common::VisibilityLevel::Private,
         }
     }
 }

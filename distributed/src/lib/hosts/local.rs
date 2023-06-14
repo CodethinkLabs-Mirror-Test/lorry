@@ -1,11 +1,12 @@
 use std::{io::Write, path::PathBuf};
 
-pub(crate) struct LocalDownstream {
-    pub(crate) base_dir: PathBuf,
+#[derive(Clone, Debug)]
+pub struct LocalDownstream {
+    pub base_dir: PathBuf,
 }
 
-///THIS IS ONLY EVER USED IN TESTING, NOT FOR REAL WORLD USE
-/// TODO PREVENT IT FROM BEING SELECTED BY USERS AND IF POSSIBLE FROM EVEN BEING IN THE FINAL BINARY
+/// This is only used for testing purposes, and should not be used by real users
+/// This is prevented by having `clap` skip the command that would go down this codepath, so it should be inaccessible
 impl LocalDownstream {
     pub(crate) async fn prepare_repo(
         &self,

@@ -28,9 +28,12 @@ struct ControllerArguments {
     #[arg(long = "local-base-directory")]
     local_base_directory: PathBuf,
 
-    #[arg(long = "git-server-type")] //TODO can also be called downstream-host-type
-    git_server_type: distributed::downstream::DownstreamType,
+    /// Specify the URL for the downstream GitLab instance
+    #[command(subcommand)]
+    downstream: distributed::downstream::DownstreamSetup,
 }
+
+
 
 #[tokio::main]
 async fn main() {
@@ -48,8 +51,7 @@ pub(crate) async fn work(args: ControllerArguments) {
     set_up_proxy(&args).ok();
 
     let settings: distributed::ControllerSettings = distributed::ControllerSettings {
-        git_server_type: args.git_server_type,
-        local_base_directory: args.local_base_directory,
+        downstream: args.downstream.try_into().expect("Could not connect to downstream"),
         debug_real_confgit: args.debug_real_confgit,
         configuration_directory: args.configuration_directory,
         confgit_url: args.confgit_url,
