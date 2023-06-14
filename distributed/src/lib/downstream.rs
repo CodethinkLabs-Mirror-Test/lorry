@@ -17,7 +17,7 @@ impl DownstreamType {
         match self {
             DownstreamType::Gerrit => todo!(),
             DownstreamType::Gitea => todo!(),
-            DownstreamType::GitLab => todo!(),
+            DownstreamType::GitLab => Downstream::GitLab(todo!()),
             DownstreamType::Local => Downstream::Local(super::hosts::local::LocalDownstream {
                 base_dir: app_settings.local_base_directory.clone(), //TODO try to avoid this clone!
             }),
@@ -28,15 +28,11 @@ impl DownstreamType {
 pub(crate) enum Downstream {
     Gerrit,
     Gitea,
-    GitLab,
+    GitLab(super::hosts::gitlab::GitLabDownstream),
     Local(super::hosts::local::LocalDownstream),
 }
 
 impl Downstream {
-    ///Add any application settings that are specific to this Downstream Host type
-    fn add_app_settings(&self, app_settings: &super::ControllerSettings) {}
-    ///Validate any fields in the application settings that are specific to this Downstream Host type.
-    fn check_app_settings(&self, app_settings: &super::ControllerSettings) {}
     pub async fn prepare_repo(
         &self,
         repo_path: &str,
@@ -45,7 +41,7 @@ impl Downstream {
         match self {
             Downstream::Gerrit => todo!(),
             Downstream::Gitea => todo!(),
-            Downstream::GitLab => todo!(),
+            Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata).await,
             Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await,
         }
     }

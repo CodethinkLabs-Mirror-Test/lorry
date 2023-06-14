@@ -1,4 +1,6 @@
 pub mod local;
+pub mod gitlab;
+
 
 #[derive(Copy, Clone, Debug)]
 pub enum Protocol {
