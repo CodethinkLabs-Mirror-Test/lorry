@@ -6,7 +6,7 @@ use distributed::minion::MinionArguments;
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct MinionCommandLineArgs {
-    #[arg(long = "webapp-host", default_value = "localhost")]
+    #[arg(long = "webapp-host", default_value = "http://127.0.0.1")]
     controller_address: reqwest::Url, //TODO is this the appropriaete type?
 
     #[arg(long = "webapp-port", default_value_t = 80)]
