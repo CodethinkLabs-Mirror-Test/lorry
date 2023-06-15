@@ -47,10 +47,12 @@ pub enum Visibility {
     Internal,
     Private,
 }
-impl TryFrom<DownstreamSetup> for Downstream {
+
+#[async_convert::async_trait]
+impl async_convert::TryFrom<DownstreamSetup> for Downstream {
     type Error = gitlab::GitlabError;
 
-    fn try_from(value: DownstreamSetup) -> Result<Self, Self::Error> {
+    async fn try_from(value: DownstreamSetup) -> Result<Self, Self::Error> {
         match value {
             DownstreamSetup::Local { base_dir } => {
                 Ok(Downstream::Local(super::hosts::local::LocalDownstream {
@@ -63,7 +65,7 @@ impl TryFrom<DownstreamSetup> for Downstream {
                 private_token,
             } => Ok(Downstream::GitLab(super::hosts::gitlab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
-                gitlab_instance: gitlab::Gitlab::new(host_url, private_token)?,
+                gitlab_instance:gitlab::GitlabBuilder::new(host_url, private_token).build_async().await?,
             })),
         }
     }

@@ -51,7 +51,7 @@ pub(crate) async fn work(args: ControllerArguments) {
     set_up_proxy(&args).ok();
 
     let settings: distributed::ControllerSettings = distributed::ControllerSettings {
-        downstream: args.downstream.try_into().expect("Could not connect to downstream"),
+        downstream: async_convert::TryInto::<distributed::downstream::Downstream>::try_into(args.downstream).await.expect("Could not connect to downstream"),
         debug_real_confgit: args.debug_real_confgit,
         configuration_directory: args.configuration_directory,
         confgit_url: args.confgit_url,

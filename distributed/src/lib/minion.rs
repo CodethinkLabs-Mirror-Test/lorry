@@ -362,7 +362,7 @@ async fn create_mirroring_process(
         workerlib::combine_configs::combine_configs(
             args.lorry_config_files
                 .iter()
-                .filter_map(|p| {
+                .filter_map(|p: &PathBuf| {
                     let r = fs::OpenOptions::new().read(true).open(p);
 
                     if r.is_err() {

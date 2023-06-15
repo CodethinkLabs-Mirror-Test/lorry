@@ -461,10 +461,12 @@ async fn one_mirror_one_job() {
 
     let controller_config_dir = controller_dir.join("config");
     let app_settings = ControllerSettings {
-        downstream: distributed::downstream::DownstreamSetup::Local {
-            base_dir: downstream.clone(),
-        }
-        .try_into()
+        downstream: async_convert::TryInto::try_into(
+            distributed::downstream::DownstreamSetup::Local {
+                base_dir: downstream.clone(),
+            },
+        )
+        .await
         .unwrap(),
         debug_real_confgit: true,
         configuration_directory: controller_config_dir,
@@ -582,9 +584,13 @@ async fn purge() {
 
     let controller_config_dir = controller_dir.join("config");
     let app_settings = ControllerSettings {
-        downstream: distributed::downstream::DownstreamSetup::Local {
-            base_dir: downstream.clone(),
-        }.try_into().unwrap(),
+        downstream: async_convert::TryInto::try_into(
+            distributed::downstream::DownstreamSetup::Local {
+                base_dir: downstream.clone(),
+            },
+        )
+        .await
+        .unwrap(),
 
         debug_real_confgit: true,
         configuration_directory: controller_config_dir,
