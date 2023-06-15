@@ -8,8 +8,8 @@ CREATE TABLE _sqlx_migrations (
 );
 
 INSERT INTO _sqlx_migrations (version, description,                 installed_on,           success,checksum,                                                                                       execution_time) 
-                    VALUES (20230328145738, "initial table creation",CURRENT_TIMESTAMP,   true, X'F30434AC69DA781C30549D3DC17D5C1BF236F85580D216F755E432D2981B2CA723EC8EDCCB911C117C0C7D9E2E6F02C4',       9163372);
-
+                    VALUES (20230328145738, "initial table creation",CURRENT_TIMESTAMP,   true, X'2F8DB2307D094D06520E704193E44B5524AFC16F25B0DB133640A99BA4D79A7D5BAADE9C6D59AD556EA7726B339C9ADA',       9163372);
+--TODO have to replace the checksum since it has changed with the new comment...
 
 -- Drop yoyo-specific tables, since it is no longer managing this DB
 DROP TABLE yoyo_lock;
