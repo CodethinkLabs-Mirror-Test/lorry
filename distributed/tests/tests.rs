@@ -202,7 +202,7 @@ async fn wait_for_mirror(
 
     let send_request = move |url: url::Url| async move {
         let client = reqwest::Client::new();
-        let request = client.post(url).header("content-type", "application/json");
+        let request = client.get(url).header("content-type", "application/json");
 
         //get the response
         let response = request.send().await.unwrap();
@@ -266,7 +266,7 @@ async fn update_controller_config(controller_addr: &url::Url) {
         url.set_port(Some(controller_addr.port().unwrap())).unwrap();
 
         let request = client
-            .post(url)
+            .get(url)
             //.header("Content-type", "application/x-www-form-urlencoded") //TODO this is not specifying JSON. The python version does not send JSON, but we are.
             .header("content-type", "application/json")
             // /.body(serde_json::to_string(&params_to_send).unwrap())

@@ -2,6 +2,8 @@ use std::{net::SocketAddr, path::PathBuf};
 
 use clap::{arg, Parser};
 
+
+//TODO Could use a rewrite on the doc comments here, given they are printed to the user when they ask for --help
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct ControllerArguments {
@@ -33,11 +35,22 @@ struct ControllerArguments {
     downstream: distributed::downstream::DownstreamSetup,
 }
 
-
-
 #[tokio::main]
 async fn main() {
     let args = ControllerArguments::parse();
+
+    tracing_subscriber::fmt()
+        .with_span_events(
+            tracing_subscriber::fmt::format::FmtSpan::NEW
+                | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
+        )
+        .with_file(true)
+        .with_line_number(true)
+        .with_max_level(tracing::Level::DEBUG)
+        .without_time()
+        .compact()
+        .try_init()
+        .ok();
 
     work(args).await
 }
@@ -51,7 +64,11 @@ pub(crate) async fn work(args: ControllerArguments) {
     set_up_proxy(&args).ok();
 
     let settings: distributed::ControllerSettings = distributed::ControllerSettings {
-        downstream: async_convert::TryInto::<distributed::downstream::Downstream>::try_into(args.downstream).await.expect("Could not connect to downstream"),
+        downstream: async_convert::TryInto::<distributed::downstream::Downstream>::try_into(
+            args.downstream,
+        )
+        .await
+        .expect("Could not connect to downstream"),
         debug_real_confgit: args.debug_real_confgit,
         configuration_directory: args.configuration_directory,
         confgit_url: args.confgit_url,

@@ -6,14 +6,14 @@ use thiserror::Error;
 #[derive(Error, Debug)]
 pub enum CommandExecutionError {
     /// Program failed to open a subprocess.
-    #[error("Unable to run subcommand")]
+    #[error("Unable to run subcommand {command}")]
     IO {
         command: String,
         source: std::io::Error,
     },
 
     /// The subprocess ran to completion but returned a failure code.
-    #[error("Command failed with STDERR:")]
+    #[error("Command {command:?} failed with STDERR: {stderr}")]
     CommandError {
         command: Command,
         status: std::process::ExitStatus,
