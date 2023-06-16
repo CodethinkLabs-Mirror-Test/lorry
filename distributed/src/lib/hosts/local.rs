@@ -15,7 +15,7 @@ impl LocalDownstream {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let debug = |s: String| async move { tracing::debug!(s) };
 
-        let repo_path = self.base_dir.join(repo_path);
+        let repo_path = self.base_dir.join(format!("{}.git", repo_path));
 
         std::fs::create_dir_all(&repo_path)?;
 

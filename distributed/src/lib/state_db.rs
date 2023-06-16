@@ -338,7 +338,7 @@ impl StateDatabase {
     pub(crate) async fn add_to_lorries(
         &self,
         path: &str,
-        text: &std::collections::BTreeMap<String, workerlib::LorrySpec>,
+        text: &std::collections::BTreeMap<&str, workerlib::LorrySpec>,
         from_host: &str,
         from_path: &str,
         interval: comms::Interval,

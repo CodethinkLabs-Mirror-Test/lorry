@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use clap::Parser;
 use distributed::minion::MinionArguments;
 
+
+//TODO Could use a rewrite on the doc comments here, given they are printed to the user when they ask for --help
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct MinionCommandLineArgs {
@@ -34,6 +36,9 @@ struct MinionCommandLineArgs {
 
     #[arg(long = "proxy-config")]
     proxy_config: Option<PathBuf>,
+
+    #[arg(long = "downstream-server")]
+    downstream_server: Option<String>,
 }
 
 impl From<MinionCommandLineArgs> for MinionArguments {
@@ -56,6 +61,7 @@ impl From<MinionCommandLineArgs> for MinionArguments {
             lorry_config_files: value.lorry_config_files,
             lorry_working_area: value.lorry_working_area,
             proxy_config: value.proxy_config,
+            downstream_server: value.downstream_server,
         }
     }
 }

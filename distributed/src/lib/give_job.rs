@@ -41,6 +41,10 @@ async fn get_job(
                     .prepare_repo(&lorry_row.path, metadata)
                     .await
                     .map_err(JobGivingError::PreparingDownstreamError)?;
+                
+                //FIXME if preparing the downstream fails, we should also set the lorry's last run time to now; otherwise, we'll keep trying toissue it and block subsequent lorries
+                //TODO frankly we could do that for every error case!
+
 
                 let new_job_id = db.get_next_job_id().await?; //TODO couldn't we, say, have the creation of the row return an int the prmiary key was assigned instead?
                 db.set_running_job(&lorry_row.path, Some(new_job_id))

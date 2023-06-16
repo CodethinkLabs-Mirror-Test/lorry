@@ -175,10 +175,11 @@ async fn add_matching_lorries_to_statedb(
         let path = format!("{}/{}", &prefix, subpath);
 
         let mut b = std::collections::BTreeMap::new();
-        b.insert(subpath, obj);
+        b.insert(path.as_str(), obj);
         //let text = serde_json::to_string(&b).map_err(AddLorryToDbError::ConfigParseError)?;
-        let text = b;
-        db.add_to_lorries(&path, &text, "", "", interval, timeout)
+        let spec = b;
+        //TODO now that path and name columns are awlays equal, why not just merge the two columns?
+        db.add_to_lorries(&path, &spec, "", "", interval, timeout)
             .await
             .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a asingle object?
 

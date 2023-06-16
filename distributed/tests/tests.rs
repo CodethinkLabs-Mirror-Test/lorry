@@ -97,6 +97,8 @@ fn repos_equal(left: &Path, right: &Path) -> Result<(), String> {
     let left = clone_repo(left);
     let right = clone_repo(right);
 
+    //std::thread::sleep(std::time::Duration::from_secs(300));
+
     let get_file_list = |repo: &Path| {
         let file_list = get_all_relative_paths(repo, true);
         //filter out the .git folder, since we want to compare the final, output files
@@ -212,10 +214,10 @@ async fn wait_for_mirror(
         let lorries =
             serde_json::from_str::<Vec<distributed::list_lorries::LorryResult>>(jsons.as_str())
                 .unwrap();
-        //tracing::debug!("lorries returned: {:?}", lorries);
+        tracing::debug!("lorries returned: {:?}", lorries);
         let my_lorry = lorries
             .into_iter()
-            .filter(|r| r.name == job_path)
+            .filter(|r| r.path == job_path)
             .collect::<Vec<_>>();
         assert_eq!(my_lorry.len(), 1);
         let my_lorry = my_lorry.into_iter().nth(0).unwrap();
@@ -335,6 +337,7 @@ async fn set_up_minion(
                 lorry_config_files: vec![minion_conf_path], //TODO would prefer to pass a config object directly...
                 lorry_working_area: t,
                 proxy_config: None, //This isn't actually used inside `work` anyway, it's should be broken out of this struct
+                downstream_server: None,
             };
 
             distributed::minion::work(&client_args).await;
@@ -390,7 +393,7 @@ fn get_controller_base_address() -> reqwest::Url {
 async fn one_mirror_one_job() {
     const TEST_LORRY_NAME: &str = "mrorr";
     const TEST_LORRY_PREFIX: &str = "upstream";
-    const TEST_LORRY_PATH: &str = "prefix/mrorr";
+    const TEST_LORRY_PATH: &str = "upstream/mrorr";
     set_up_tracing_subscriber();
 
     let controller_addr = get_controller_base_address();
@@ -433,7 +436,7 @@ async fn one_mirror_one_job() {
             });
 
             let mut b = std::collections::BTreeMap::new();
-            b.insert(TEST_LORRY_PATH, lorry_contents);
+            b.insert(TEST_LORRY_NAME, lorry_contents);
             b
         })],
     );
@@ -503,7 +506,7 @@ async fn one_mirror_one_job() {
 
     //then, check that the mirror is in fact correct
     repos_equal(
-        &downstream.join(format!("{}.git", TEST_LORRY_PATH)),
+        &downstream.join(format!("{}", TEST_LORRY_PATH)),
         &upstream,
     )
     .expect("Upstream not equal to downstream!");
@@ -513,8 +516,9 @@ async fn one_mirror_one_job() {
 #[tokio::test]
 async fn purge() {
     const TEST_LORRY_NAME: &str = "mrorr";
-    const TEST_LORRY_PREFIX: &str = "upstream";
+    const TEST_LORRY_PREFIX: &str = "prefix";
     const TEST_LORRY_PATH: &str = "prefix/mrorr";
+
     set_up_tracing_subscriber();
     let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("purge");
@@ -556,7 +560,7 @@ async fn purge() {
             });
 
             let mut b = std::collections::BTreeMap::new();
-            b.insert(TEST_LORRY_PATH, lorry_contents);
+            b.insert(TEST_LORRY_NAME, lorry_contents);
             b
         })],
     );
@@ -629,7 +633,7 @@ async fn purge() {
         .is_success());
         //then, check that the mirror is in fact correct
         repos_equal(
-            &downstream.join(format!("{}.git", TEST_LORRY_PATH)),
+            &downstream.join(format!("{}", TEST_LORRY_PATH)),
             &upstream,
         )
         .expect("Upstream not equal to downstream!");
@@ -694,7 +698,7 @@ async fn purge() {
         assert!(!mirror_results.last_run_results.is_success());
         //then, check that the mirror is in fact correct
         repos_equal(
-            &downstream.join(format!("{}.git", TEST_LORRY_PATH)),
+            &downstream.join(format!("{}", TEST_LORRY_PATH)),
             &upstream,
         )
         .expect("Downstream does not mirror upstream; lorry is failing to do it's basic function!");
@@ -716,7 +720,7 @@ async fn purge() {
         .expect_err("Working area was corrected?");
 
         repos_equal(
-            &downstream.join(format!("{}.git", TEST_LORRY_PATH)),
+            &downstream.join(format!("{}", TEST_LORRY_PATH)),
             &minion_working_area
                 .join(TEST_LORRY_PATH.replace('/', "_"))
                 .join("git-a"),
@@ -724,7 +728,7 @@ async fn purge() {
         .expect_err("Downstream got corrupted!");
 
         repos_equal(
-            &downstream.join(format!("{}.git", TEST_LORRY_PATH)),
+            &downstream.join(format!("{}", TEST_LORRY_PATH)),
             &minion_working_area
                 .join(TEST_LORRY_PATH.replace('/', "_"))
                 .join("git-b"),
@@ -763,7 +767,7 @@ async fn purge() {
     assert!(mirror_results.last_run_results.is_success());
 
     repos_equal(
-        &downstream.join(format!("{}.git", TEST_LORRY_PATH)),
+        &downstream.join(format!("{}", TEST_LORRY_PATH)),
         &upstream,
     )
     .expect("Downstream does not mirror upstream; lorry is failing to do it's basic function!");
