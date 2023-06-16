@@ -12,7 +12,20 @@ use super::comms;
 pub(crate) async fn give_job_to_worker(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
     Json(job_request): Json<comms::JobRequest>,
-) -> Result<Json<<comms::JobRequest as Communication>::Response>, JobGivingError> {
+) -> Json<<comms::JobRequest as Communication>::Response> {
+    get_job(&db, &app_settings, &job_request)
+        .await
+        .map_err(|e| e.trace_error())
+        .ok()
+        .flatten()
+        .into()
+}
+
+async fn get_job(
+    db: &state_db::StateDatabase,
+    app_settings: &super::ControllerSettings,
+    job_request: &comms::JobRequest,
+) -> Result<<comms::JobRequest as Communication>::Response, JobGivingError> {
     if db.get_running_queue().await? && !db.max_jobs_reached().await? {
         let lorry_infos = db.get_all_lorries_info().await?;
         let now = db.get_current_time().await;
@@ -55,15 +68,14 @@ pub(crate) async fn give_job_to_worker(
                     id: new_job_id,
                     path: lorry_row.path,
                     purge_cutoff: lorry_row.purge_before,
-                })
-                .into());
+                }));
             }
         }
     }
 
     tracing::info!("No job to give to worker");
 
-    Ok(None.into())
+    Ok(None)
 }
 
 //TODO This as well as a bunch of other functions needs a rename to be more descriptive
@@ -207,7 +219,6 @@ impl From<state_db::HostRow> for upstream::Upstream {
     fn from(value: state_db::HostRow) -> Self {
         match value.host_type {
             upstream::UpstreamType::GitLab => todo!("GitLab upstream not yet implemented"),
-          
         }
     }
 }
@@ -238,9 +249,8 @@ pub(crate) enum JobGivingError {
     PreparingDownstreamError(Box<dyn std::error::Error>),
 }
 
-//TODO I do hope this is not the most appropriate place to put error logging...
-impl axum::response::IntoResponse for JobGivingError {
-    fn into_response(self) -> axum::response::Response {
+impl JobGivingError {
+    fn trace_error(self) -> () {
         let (status, err_msg) = match self {
             JobGivingError::DBOperationError(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -257,7 +267,5 @@ impl axum::response::IntoResponse for JobGivingError {
         };
 
         tracing::error!("Error at giving job: {}", err_msg);
-
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
     }
 }

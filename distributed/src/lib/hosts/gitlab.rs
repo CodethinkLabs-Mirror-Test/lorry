@@ -9,6 +9,7 @@ pub struct GitLabDownstream {
 }
 
 impl GitLabDownstream {
+    #[tracing::instrument]
     pub(crate) async fn prepare_repo(
         &self,
         repo_path: &str,
@@ -62,7 +63,8 @@ impl GitLabDownstream {
                 Ok(())
             }
 
-            Err(_) => {
+            Err(e) => {
+                tracing::info!("Need to create {repo_path} on local GitLab due to err: {e}");
                 let path_components = repo_path.split('/').collect::<Vec<_>>();
 
                 if path_components.len() < 2 {
@@ -111,6 +113,7 @@ impl GitLabDownstream {
     }
 
     /// Go through the path components. For each path component, make sure that the respective group exists, to create the full group tree, in preperation for creating a project at the most deeply nested group
+    #[tracing::instrument]
     async fn create_parent_groups(
         &self,
         path_components: &Vec<&str>,
@@ -134,26 +137,38 @@ impl GitLabDownstream {
                         format!("{}/{group_name}", parent_group.full_path)
                     };
 
+                    tracing::debug!("Creating group {group_path} if necessary");
+
                     let group: Group = match gitlab::api::groups::Group::builder()
                         .group(group_path.as_str())
                         .build()?
                         .query_async(&self.gitlab_instance)
                         .await
                     {
-                        Ok::<gitlab::Group, _>(g) => Ok(Group {
-                            full_path: g.full_path,
-                            id: g.id,
-                        }),
+                        Ok::<gitlab::Group, _>(g) => {
+                            tracing::debug!("Group {} was found!", &g.full_path);
+                            Ok(Group {
+                                full_path: g.full_path,
+                                id: g.id,
+                            })
+                        }
+
                         Err(e) => match e {
-                            gitlab::api::ApiError::GitlabService {
-                                status: http::status::StatusCode::NOT_FOUND,
-                                data: _,
+
+                        // TODO I am really unsure about this. I used to check for ApiError::GitlabService, but that was failing in testing
+                        // Looking at the docs, it seems we can get the "group not found" message in several different enum variants
+                        // i.e GitLabService allowed me to specify an error code!
+                        // so in conclusion TODO Make sure that we cover all the possible ways Gitlab can tell us we need to create this group
+                            gitlab::api::ApiError::Gitlab {
+                                msg:_
                             } => {
+                                tracing::debug!("trying to create group {group_path}...");
                                 let r: gitlab::Group = {
                                     let mut b = gitlab::api::groups::CreateGroup::builder();
                                     b.name(group_name);
                                     b.path(&group_path);
                                     b.visibility(self.downstream_visibility);
+                                    
                                     if !parent_group.full_path.is_empty() {
                                         b.parent_id(parent_group.id.value());
                                     }
@@ -166,7 +181,13 @@ impl GitLabDownstream {
                                 })
                             }
 
-                            e => Err(Box::new(e) as Box<dyn std::error::Error>), //TODO try to drop the explicit cast
+                            e => {
+                                tracing::debug!(
+                                    "Got some other critical error:{e}. Debug form: {:?}",
+                                    e
+                                );
+                                Err(Box::new(e) as Box<dyn std::error::Error>)
+                            } //TODO try to drop the explicit cast
                         },
                     }?;
 
