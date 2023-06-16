@@ -265,15 +265,19 @@ fn read_config_file(
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Config {
-    #[serde(alias = "lorry")]
+    #[serde(rename = "lorries")]
     Lorries(LorryConfig),
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LorryConfig {
+    //TODO give default value of 1 day
     pub interval: super::comms::Interval,
     pub prefix: String,
     pub globs: Vec<String>,
+    //TODO give default value of 1 day
+    //TODO is this value even used anywhere?
+    //If not, we should drop it from the DB too
     pub timeout: super::comms::Interval,
 }
 
@@ -307,14 +311,17 @@ async fn get_confgit(
         if !confdir.exists() {
             git_clone_confgit(app_settings, confdir).await
         } else {
-            update_confgit(confdir).await
+            update_confgit(app_settings, confdir).await
         }
     } else {
         Ok(())
     }
 }
 #[tracing::instrument]
-async fn update_confgit(confdir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+async fn update_confgit(
+    app_settings: &super::ControllerSettings,
+    confdir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Updating CONFGIT in {:?}", &confdir);
 
     CommandBuilder::new("git")
@@ -335,7 +342,7 @@ async fn update_confgit(confdir: &Path) -> Result<(), Box<dyn std::error::Error>
         .args(&[
             "reset",
             "--hard",
-            &format!("origin/{}", workerlib::DEFAULT_BRANCH_NAME),
+            &format!("origin/{}", &app_settings.confgit_branch),
         ])
         .execute(&confdir, |s| async move { tracing::debug!(s) })
         .await?;

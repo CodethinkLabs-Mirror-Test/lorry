@@ -33,7 +33,7 @@ pub enum DownstreamSetup {
     #[command(name = "gitlab")]
     Gitlab {
         #[arg(long = "host-url")]
-        host_url: url::Url,
+        host_url: String,//making this into a Url means we have to give http://, and that breaks the GitLap API.
         #[arg(long = "visibility", value_enum)]
         downstream_visibility: Visibility,
         #[arg(long = "gitlab-private-token")]
@@ -65,7 +65,9 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                 private_token,
             } => Ok(Downstream::GitLab(super::hosts::gitlab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
-                gitlab_instance:gitlab::GitlabBuilder::new(host_url, private_token).build_async().await?,
+                gitlab_instance: gitlab::GitlabBuilder::new(host_url, private_token)
+                    .build_async()
+                    .await?,
             })),
         }
     }
