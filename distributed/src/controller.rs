@@ -2,7 +2,6 @@ use std::{net::SocketAddr, path::PathBuf};
 
 use clap::{arg, Parser};
 
-
 //TODO Could use a rewrite on the doc comments here, given they are printed to the user when they ask for --help
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -29,6 +28,10 @@ struct ControllerArguments {
     /// Specify the URL for the downstream GitLab instance
     #[command(subcommand)]
     downstream: distributed::downstream::DownstreamSetup,
+
+    /// Controller listens on this port number
+    #[arg(long = "port", default_value_t = 3000)]
+    port: u16,
 }
 
 #[tokio::main]
@@ -71,7 +74,7 @@ pub(crate) async fn work(args: ControllerArguments) {
         confgit_branch: args.confgit_branch,
     };
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 3000)); //TODO the port should be configurable!
+    let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
     axum::Server::bind(&addr)
         .serve(distributed::app(db_url, settings).await.into_make_service())
         .await
