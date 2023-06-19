@@ -67,6 +67,15 @@ pub async fn main() {
     let args: MinionArguments = MinionCommandLineArgs::parse().into();
     println!("{:?}", args);
 
+    tracing_subscriber::fmt()
+        .with_file(true)
+        .with_line_number(true)
+        .with_max_level(tracing::Level::DEBUG)
+        .without_time()
+        .compact()
+        .try_init()
+        .ok();
+
     //TODO break proxy_config out since its not used inside work. Or maybe we dhould move the proxy setup *into* work? Whetever we do, it should probbaly match the controller
     args.proxy_config.iter().for_each(|p| {
         distributed::minion::set_up_proxy(p).ok(); //TODO handle the error this generates by discarding it; at least, this was how the original behaved!
