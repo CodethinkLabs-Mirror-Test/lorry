@@ -33,7 +33,7 @@ pub enum DownstreamSetup {
     #[command(name = "gitlab")]
     Gitlab {
         #[arg(long = "host-url")]
-        host_url: String,//making this into a Url means we have to give http://, and that breaks the GitLap API.
+        host_url: String, //making this into a Url means we have to give http://, and that breaks the GitLab API.
         #[arg(long = "visibility", value_enum)]
         downstream_visibility: Visibility,
         #[arg(long = "gitlab-private-token")]

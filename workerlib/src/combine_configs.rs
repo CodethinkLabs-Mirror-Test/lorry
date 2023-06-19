@@ -78,7 +78,6 @@ where
         rx,
     )
 }
-
 ///creates the path if required and returns the absolute version of the path
 fn ensure_path_exists(path: &std::path::PathBuf) -> std::path::PathBuf {
     std::fs::create_dir_all(path).unwrap();

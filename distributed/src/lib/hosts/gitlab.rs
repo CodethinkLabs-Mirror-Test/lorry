@@ -110,10 +110,9 @@ impl GitLabDownstream {
                             //TODO perhaps supply worker::DEFAULT_BRANCH_NAME if metadata.head is None? But that would not line up with the upstream...
                             //TODO we need to create a branch befor we set it as default!
 
-                            match metadata.head {
-                                Some(head) => {
-                                    //create the branch before we set it as default, or we'll get an error
-                                    let _: Option<()> =
+                            if let Some(head) = metadata.head {
+                                //create the branch before we set it as default, or we'll get an error
+                                let _: Option<()> =
                                 gitlab::api::projects::repository::branches::CreateBranch::builder()
                                     .project(repo_path)
                                     .branch(&head)
@@ -121,10 +120,8 @@ impl GitLabDownstream {
                                     .query_async(&self.gitlab_instance)
                                     .await
                                     .ok();
-                                    b.default_branch(head);
-                                }
-                                None => (),
-                            };
+                                b.default_branch(head);
+                            }
 
                             metadata
                                 .description
@@ -174,8 +171,8 @@ impl GitLabDownstream {
             id: gitlab::GroupId,
         }
 
-        let r = futures::stream::iter(path_components[0..(path_components.len() - 1)].into_iter())
-            .map(|v| Ok::<_, Box<dyn std::error::Error>>(v))
+        let r = futures::stream::iter(path_components[0..(path_components.len() - 1)].iter())
+            .map(Ok::<_, Box<dyn std::error::Error>>)
             .try_fold(
                 Group {
                     full_path: "".to_string(),

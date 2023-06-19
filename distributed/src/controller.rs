@@ -25,10 +25,6 @@ struct ControllerArguments {
     /// If set, do real git operations on teh config directory (TODO ???)
     #[arg(long = "debug-real-confgit", default_value_t = true)]
     debug_real_confgit: bool,
-    //TODO there are still more settings
-    /// The base directory for the "local" downsteam host variety (TODO look into make this optional, given we aren't necwessarily using that downstream host!)
-    #[arg(long = "local-base-directory")]
-    local_base_directory: PathBuf,
 
     /// Specify the URL for the downstream GitLab instance
     #[command(subcommand)]
@@ -75,7 +71,7 @@ pub(crate) async fn work(args: ControllerArguments) {
         confgit_branch: args.confgit_branch,
     };
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
+    let addr = SocketAddr::from(([127, 0, 0, 1], 3000)); //TODO the port should be configurable!
     axum::Server::bind(&addr)
         .serve(distributed::app(db_url, settings).await.into_make_service())
         .await

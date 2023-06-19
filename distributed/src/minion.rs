@@ -20,11 +20,6 @@ struct MinionCommandLineArgs {
     #[arg(long = "sleep")]
     sleep: Option<u64>, //if set to 0, or unset, set to random 30-60s
 
-    ///program to run instead of lorry. If none given, then we run lorry itself to mirror.
-    ///This exists to allow other implementations of lorry or wrappers around it (i.e for debugging)
-    #[arg(long = "lorry-cmd")]
-    lorry_command: Option<PathBuf>,
-
     #[arg(long = "lorry-config")]
     lorry_config_files: Vec<PathBuf>,
 

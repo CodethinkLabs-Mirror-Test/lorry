@@ -32,7 +32,7 @@ async fn get_job(
         tracing::debug!("{} potential lorries.", lorry_infos.len());
         for lorry_row in lorry_infos {
             if ready_to_run(&lorry_row, now) {
-                let metadata = get_repo_metadata(&db, &lorry_row)
+                let metadata = get_repo_metadata(db, &lorry_row)
                     .await
                     .map_err(JobGivingError::FailedToGetUpstreamMetadata)?;
 
@@ -41,10 +41,9 @@ async fn get_job(
                     .prepare_repo(&lorry_row.path, metadata)
                     .await
                     .map_err(JobGivingError::PreparingDownstreamError)?;
-                
+
                 //FIXME if preparing the downstream fails, we should also set the lorry's last run time to now; otherwise, we'll keep trying toissue it and block subsequent lorries
                 //TODO frankly we could do that for every error case!
-
 
                 let new_job_id = db.get_next_job_id().await?; //TODO couldn't we, say, have the creation of the row return an int the prmiary key was assigned instead?
                 db.set_running_job(&lorry_row.path, Some(new_job_id))
@@ -97,7 +96,7 @@ async fn get_repo_metadata(
     } else {
         (
             host_name.to_owned(),
-            get_upstream_host_repo_metadata(&db, lorry_row).await?,
+            get_upstream_host_repo_metadata(db, lorry_row).await?,
         )
     };
 

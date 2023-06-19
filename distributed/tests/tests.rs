@@ -505,11 +505,8 @@ async fn one_mirror_one_job() {
     .is_success());
 
     //then, check that the mirror is in fact correct
-    repos_equal(
-        &downstream.join(format!("{}", TEST_LORRY_PATH)),
-        &upstream,
-    )
-    .expect("Upstream not equal to downstream!");
+    repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+        .expect("Upstream not equal to downstream!");
     tracing::info!("Done!");
 }
 
@@ -632,11 +629,8 @@ async fn purge() {
         .last_run_results
         .is_success());
         //then, check that the mirror is in fact correct
-        repos_equal(
-            &downstream.join(format!("{}", TEST_LORRY_PATH)),
-            &upstream,
-        )
-        .expect("Upstream not equal to downstream!");
+        repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+            .expect("Upstream not equal to downstream!");
 
         if iter >= 1 {
             //both internals should exist now; check that they have not been purged by the minion on suspicion of corruption
@@ -697,11 +691,9 @@ async fn purge() {
         tracing::debug!("output: {}", mirror_results.last_run_output.unwrap());
         assert!(!mirror_results.last_run_results.is_success());
         //then, check that the mirror is in fact correct
-        repos_equal(
-            &downstream.join(format!("{}", TEST_LORRY_PATH)),
-            &upstream,
-        )
-        .expect("Downstream does not mirror upstream; lorry is failing to do it's basic function!");
+        repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream).expect(
+            "Downstream does not mirror upstream; lorry is failing to do it's basic function!",
+        );
 
         repos_equal(
             &upstream,
@@ -766,11 +758,8 @@ async fn purge() {
     //tracing::debug!("mirror_results:{:?}", mirror_results);
     assert!(mirror_results.last_run_results.is_success());
 
-    repos_equal(
-        &downstream.join(format!("{}", TEST_LORRY_PATH)),
-        &upstream,
-    )
-    .expect("Downstream does not mirror upstream; lorry is failing to do it's basic function!");
+    repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+        .expect("Downstream does not mirror upstream; lorry is failing to do it's basic function!");
 
     repos_equal(
         &upstream,
