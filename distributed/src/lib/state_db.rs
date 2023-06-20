@@ -93,7 +93,7 @@ impl StateDatabase {
     pub(crate) async fn append_to_job_output(
         &self,
         job_id: comms::JobId,
-        stderr: String,
+        stderr: &str,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         sqlx::query!(
             "UPDATE jobs SET output= (output || ?) WHERE job_id = ?",
@@ -247,6 +247,7 @@ impl StateDatabase {
         ))
     }
 
+    //TODO is kill_status *ever* passed false? may as well drop it then, to make clear thisfn is for making the job to be killed
     #[tracing::instrument]
     pub(crate) async fn set_kill_job(
         &self,
@@ -284,6 +285,8 @@ impl StateDatabase {
         Ok(last_output.output)
     }
 
+    //TODO wouldn't ot make more sense to place the output in the jobs table and instead have lorry rows forign key link into jobs?
+    // We already place the output there so it would only reduce the duplication of data
     #[tracing::instrument]
     pub(crate) async fn set_lorry_last_run_status(
         &self,
@@ -417,9 +420,9 @@ impl StateDatabase {
     }
 
     #[tracing::instrument]
-    pub(crate) async fn get_running_jobs(&self) -> Result<Vec<Option<i64>>, sqlx::Error> {
+    pub(crate) async fn get_running_jobs(&self) -> Result<Vec<super::comms::JobId>, sqlx::Error> {
         sqlx::query!("SELECT running_job FROM lorries WHERE running_job IS NOT NULL")
-            .map(|r| r.running_job)
+            .map(|r| super::comms::JobId::new(r.running_job.unwrap())) //the SQL query verifies that running_job is not-none so this unwrap is OK
             .fetch_all(&self.0)
             .await
             .map_err(|e| {
@@ -641,17 +644,17 @@ impl PartialOrd for MaxJobs {
     }
 }
 
-//TODO impl From<Record>
+//TODO this struct is a bit of a mess due to some fields being pub. consider tidying this
 #[derive(sqlx::FromRow)]
 pub(crate) struct JobRow {
-    job_id: comms::JobId,
+    pub job_id: comms::JobId,
     host: String,
     pid: i64,
     started: comms::TimeStamp,
     ended: Option<comms::TimeStamp>,
-    updated: comms::TimeStamp,
+    pub updated: comms::TimeStamp,
     kill: bool,
-    path: String,
+    pub path: String,
     exit: Option<i64>,
     disk_usage: Option<i64>,
     //output: todo!()

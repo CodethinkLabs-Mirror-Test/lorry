@@ -122,6 +122,7 @@ pub enum MirroringError {
     DownstreamPushFailed(PushToMirrorError),
 
     /// lorry was told to repack the git repository after carrying out the mirror, but this operation failed. It was not pushed.
+    // TODO maybe it should be pushed and this error ignored?
     #[error("Could not repack the repo before pushing as requested")]
     CouldNotRepack {
         source: CommandExecutionError,

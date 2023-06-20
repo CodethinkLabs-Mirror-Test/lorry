@@ -215,6 +215,14 @@ impl std::ops::Add<Interval> for TimeStamp {
     }
 }
 
+impl std::ops::Mul<i64> for Interval {
+    type Output = Self;
+
+    fn mul(self, rhs: i64) -> Self::Output {
+        Self(self.0 * rhs)
+    }
+}
+
 impl Display for Interval {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.0) //TODO maybe format this a bit?

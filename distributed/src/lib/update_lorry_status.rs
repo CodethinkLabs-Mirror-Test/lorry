@@ -11,7 +11,7 @@ pub(crate) async fn update_lorry_status(
     Json(status_msg): Json<comms::StatusUpdate>,
 ) -> Result<Json<<comms::StatusUpdate as comms::Communication>::Response>, UpdateLorryStatusError> {
     if !status_msg.stdout.is_empty() {
-        db.append_to_job_output(status_msg.job_id, status_msg.stdout)
+        db.append_to_job_output(status_msg.job_id, &status_msg.stdout)
             .await?;
     }
 
