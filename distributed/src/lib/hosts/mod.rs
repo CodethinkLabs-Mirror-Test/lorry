@@ -1,6 +1,8 @@
 pub mod gitlab;
 pub mod local;
 
+//TODO maybe this module can be merged with `downstream`?
+
 #[derive(Copy, Clone, Debug)]
 pub enum Protocol {
     Ssh,

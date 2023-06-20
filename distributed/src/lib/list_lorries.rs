@@ -7,14 +7,15 @@ use axum::{extract::State, http::StatusCode, Json};
 #[tracing::instrument]
 pub(crate) async fn list_all_lorries(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Result<Json<Vec<LorryResult>>, ListAllLorriesAsJsonError> {
+) -> Json<Result<Vec<LorryResult>, ListAllLorriesAsJsonError>> {
     get_all_lorries(db, app_settings)
         .await
-        .map(|v| v.into())
         .map_err(ListAllLorriesAsJsonError::DBError)
+        .into()
 }
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Debug, serde::Serialize)]
 pub(crate) enum ListAllLorriesAsJsonError {
+    #[serde(serialize_with = "super::dump_debug")]
     #[error("Error occurred during database operation")]
     DBError(#[from] sqlx::Error),
 }

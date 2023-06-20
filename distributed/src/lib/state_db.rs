@@ -738,12 +738,16 @@ pub(crate) struct HostRow {
     pub ignore: String,
 }
 
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Debug, serde::Serialize)]
 pub(crate) enum FindLorryRunningJobError {
     #[error("There are multiple lorries running this job")]
     MultipleLorriesRunningJob(Vec<String>),
     #[error("DB backend access failed")]
-    DBOperationError(#[from] sqlx::Error),
+    DBOperationError(
+        #[from]
+        #[serde(serialize_with = "super::dump_debug")]
+        sqlx::Error,
+    ),
     #[error("No lorry is running this job")]
     NoLorryRunningThisJob,
 }

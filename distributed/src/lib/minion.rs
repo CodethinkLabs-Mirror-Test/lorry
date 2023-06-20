@@ -236,7 +236,7 @@ where
         //FIXME multiple unwraps here
         Ok(r) => {
             let text = r.text().await.unwrap();
-            //tracing::debug!("{}", text);
+            //tracing::debug!("got from controller:{}", text);
             Ok(serde_json::from_str::<P::Response>(&text).unwrap())
         }
         Err(e) => Err(Box::new(e)),

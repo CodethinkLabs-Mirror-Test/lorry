@@ -5,16 +5,20 @@ use axum::{extract::State, http::StatusCode, Json};
 #[tracing::instrument]
 pub(crate) async fn list_all_jobs(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
+) -> Json<Result<Vec<JobResult>, ListAllJobsAsJsonError>> {
     get_all_jobs(db, app_settings)
         .await
-        .map(|v| v.into())
         .map_err(ListAllJobsAsJsonError::DBError)
+        .into()
 }
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Debug, serde::Serialize)]
 pub(crate) enum ListAllJobsAsJsonError {
     #[error("Error occurred during database operation")]
-    DBError(#[from] sqlx::Error),
+    DBError(
+        #[from]
+        #[serde(serialize_with = "super::dump_debug")]
+        sqlx::Error,
+    ),
 }
 
 impl axum::response::IntoResponse for ListAllJobsAsJsonError {

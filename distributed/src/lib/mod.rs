@@ -7,14 +7,14 @@ use axum::{
 
 use sqlx::migrate::MigrateDatabase;
 
-mod give_job;
+pub mod give_job;
 pub mod state_db;
 mod update_lorry_status;
 
 //TODO make these pub(crate) instead and figure out which types specifically need to be made public
 pub mod comms;
 pub mod downstream;
-pub(crate) mod hosts;
+pub mod hosts;
 pub mod list_jobs;
 pub mod list_lorries;
 pub mod minion;
@@ -45,6 +45,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
         .route(comms::JobRequest::PATH, post(give_job::give_job_to_worker))
         .route("/1.0/read-configuration", get(read_config::read_config))
         .route("/1.0/list-lorries", get(list_lorries::list_all_lorries))
+        .route("/1.0/list-jobs", get(list_jobs::list_all_jobs))
         .route("/1.0/purge", post(purge_repo::purge_repo))
         .route(
             "/1.0/remove-ghost-jobs",
@@ -66,4 +67,13 @@ pub struct ControllerSettings {
 
     ///branch of the repo containing the config
     pub confgit_branch: String,
+}
+
+//TODO place this in some common functions module
+/// This is used so we can return sqlx::Error s wrapped nicely as a JSON value
+pub(crate) fn dump_debug<S>(val: impl std::fmt::Debug, s: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    s.serialize_str(&format!("{:?}", val))
 }

@@ -105,7 +105,7 @@ pub struct Job {
     pub purge_cutoff: TimeStamp, //If the working copies were mirrored before this date, delete them
 }
 
-#[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug)]
+#[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug, PartialEq)]
 #[serde(transparent)]
 #[sqlx(transparent)]
 pub struct JobId(i64);

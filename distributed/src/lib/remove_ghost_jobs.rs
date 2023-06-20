@@ -5,11 +5,10 @@
 // If this occurs, the administrator should call this endpoint, which will scan for any suspiciously long-running jobs
 // and mark them as un-run, allowing them to be issued again
 
-//TODO add a test for this endpoint#
-//TODO call this on startup; when we are started there is the possibility a job was running when the whole system was previously shut down
-// Which would leave a job as a ghost
+//TODO call this on startup; when we are started there is the possibility a job was running when the whole system was
+// previously shut down, which would leave a job as a ghost
 
-use axum::extract::State;
+use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
 use super::comms::JobId;
@@ -20,16 +19,24 @@ use super::state_db;
 #[tracing::instrument]
 pub(crate) async fn remove_ghost_jobs(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Result<String, GhostBustingError> {
-    let running_jobs = db
+) -> Json<Result<GhostBustingResults, GhostBustingError>> {
+    let running_jobs = match db
         .get_running_jobs()
         .await
-        .map_err(GhostBustingError::CouldNotGetRunningJobs)?;
+        .map_err(GhostBustingError::CouldNotGetRunningJobs)
+    {
+        Ok(v) => v,
+        Err(e) => {
+            return Err(e).into();
+        }
+    };
+
     let current_time: super::comms::TimeStamp = db.get_current_time().await;
 
-    let (mut ghost_jobs, mut errored_finding_info) = (
+    let (mut ghost_jobs, mut failed_ghosts, mut uncertain_jobs) = (
         Vec::<super::state_db::JobRow>::new(),
-        Vec::<(JobId, String, sqlx::Error)>::new(),
+        Vec::<FailedJob>::new(),
+        Vec::<UnknownJob>::new(),
     );
 
     for job_id in running_jobs {
@@ -47,28 +54,37 @@ pub(crate) async fn remove_ghost_jobs(
                             ghost_jobs.push(job_info)
                         }
                     }
-                    Err(e) => errored_finding_info.push((job_id, job_info.path, e)),
+                    Err(e) => uncertain_jobs.push(UnknownJob {
+                        id: job_id,
+                        path: Some(job_info.path),
+                        err: format!("{e:?}"),
+                    }),
                 }
             }
-            Err(e) => errored_finding_info.push((job_id, "FAILED TO GET JOB PATH".to_string(), e)),
+            Err(e) => uncertain_jobs.push(UnknownJob {
+                id: job_id,
+                path: None,
+                err: format!("{e:?}"),
+            }),
         }
     }
 
+    let mut succeeded_ghost_jobs = Vec::<StoppedJob>::new();
     for ghost_job in ghost_jobs {
-        //TODO can we squash some of these together to naot have as may `if let`s?
         if let Err(e) = db.set_kill_job(ghost_job.job_id, true).await {
-            errored_finding_info.push((ghost_job.job_id, ghost_job.path, e));
-            continue;
-        }
-        if let Err(e) = db
-            .append_to_job_output(ghost_job.job_id, "\nTERMINATED DUE TO GHOST TIMEOUT")
-            .await
-        {
-            errored_finding_info.push((ghost_job.job_id, ghost_job.path, e));
+            failed_ghosts.push(FailedJob {
+                id: ghost_job.job_id,
+                path: ghost_job.path,
+                err: format!("{e:?}"),
+            });
             continue;
         }
 
-        if let Err(e) = db
+        db.append_to_job_output(ghost_job.job_id, "\nTERMINATED DUE TO GHOST TIMEOUT")
+            .await
+            .ok(); // Continue working if this fails becuase this is just a nicety and not necessary for function
+
+        let set_exit_status = db
             .set_job_exit(
                 ghost_job.job_id,
                 super::comms::JobFinishedResults {
@@ -77,14 +93,16 @@ pub(crate) async fn remove_ghost_jobs(
                 },
                 current_time,
             )
-            .await
-        {
-            errored_finding_info.push((ghost_job.job_id, ghost_job.path, e));
-            continue;
-        }
+            .await;
 
-        if let Err(e) = db.set_running_job(&ghost_job.path, None).await {
-            errored_finding_info.push((ghost_job.job_id, ghost_job.path, e));
+        let set_job_finished = db.set_running_job(&ghost_job.path, None).await;
+
+        if let Err(e) = set_exit_status.and(set_job_finished) {
+            failed_ghosts.push(FailedJob {
+                id: ghost_job.job_id,
+                path: ghost_job.path,
+                err: format!("{e:?}"),
+            });
             continue;
         }
 
@@ -93,35 +111,67 @@ pub(crate) async fn remove_ghost_jobs(
             ghost_job.job_id,
             ghost_job.path
         );
+
+        succeeded_ghost_jobs.push(StoppedJob {
+            id: ghost_job.job_id,
+            path: ghost_job.path,
+        })
     }
 
-    if errored_finding_info.is_empty() {
-        Ok("Ghost jobs successfully halted".to_string())
-    } else {
-        Err(GhostBustingError::FailedToRemoveGhostJobs(
-            errored_finding_info,
-        ))
-    }
+    Ok(GhostBustingResults {
+        stopped_ghosts: succeeded_ghost_jobs,
+        failed_to_stop: failed_ghosts,
+        failed_to_check: uncertain_jobs,
+    })
+    .into()
 }
 
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Debug, serde::Serialize)]
 pub(crate) enum GhostBustingError {
     #[error(transparent)]
-    CouldNotGetRunningJobs(sqlx::Error),
-
-    #[error("There were errors trying to ascertain if the following job were ghosts, or in trying to stop them:")]
-    FailedToRemoveGhostJobs(Vec<(JobId, String, sqlx::Error)>), //TODO also supply whcih ghost jobs were sucessfully stopped
+    CouldNotGetRunningJobs(#[serde(serialize_with = "super::dump_debug")] sqlx::Error),
 }
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct GhostBustingResults {
+    ///Ghost jobs that were successfully stopped
+    pub stopped_ghosts: Vec<StoppedJob>,
+    ///Ghost jobs that were not successfully stopped
+    pub failed_to_stop: Vec<FailedJob>,
+    ///Jobs that we could not ascertain if they were ghosts or not
+    pub failed_to_check: Vec<UnknownJob>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct StoppedJob {
+    pub id: JobId,
+    path: String,
+}
+
+//TODO at this point, couldn't a lorry path be it's own type? epseically given it's the primary identifying key in the DB.
+#[derive(serde::Serialize, Debug, serde::Deserialize)]
+pub struct FailedJob {
+    id: JobId,
+    path: String,
+    err: String,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct UnknownJob {
+    id: JobId,
+    path: Option<String>,
+    err: String,
+}
+
 impl axum::response::IntoResponse for GhostBustingError {
     fn into_response(self) -> axum::response::Response {
         let (status, err_msg) = match self {
             GhostBustingError::CouldNotGetRunningJobs(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("There were errors in ascertaining if the following jobs were ghosts, or in trying to stop them: {}", e),
-            ),
-            GhostBustingError::FailedToRemoveGhostJobs(e) =>(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("There was an error trying to find what jobs are currently running: {:?}", e),       
+                format!(
+                    "There was an error trying to find what jobs are currently running: {:?}",
+                    e
+                ),
             ),
         };
 
