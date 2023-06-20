@@ -13,7 +13,7 @@ impl Downstream {
         &self,
         repo_path: &str,
         metadata: super::upstream::UpstreamRepoMetadata,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match self {
             Downstream::Gerrit => todo!(),
             Downstream::Gitea => todo!(),

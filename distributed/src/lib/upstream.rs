@@ -39,7 +39,7 @@ impl Upstream {
     pub async fn get_repo_metadata(
         &self,
         repo_path: &str,
-    ) -> Result<UpstreamRepoMetadata, Box<dyn std::error::Error>> {
+    ) -> Result<UpstreamRepoMetadata, Box<dyn std::error::Error + Send>> {
         match self {
             Upstream::Gitlab => todo!(),
         }

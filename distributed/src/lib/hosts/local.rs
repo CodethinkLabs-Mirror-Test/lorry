@@ -12,14 +12,16 @@ impl LocalDownstream {
         &self,
         repo_path: &str,
         metadata: super::super::upstream::UpstreamRepoMetadata,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send>> {
         let debug = |s: String| async move { tracing::debug!(s) };
 
         let repo_path = self.base_dir.join(format!("{}.git", repo_path));
 
-        std::fs::create_dir_all(&repo_path)?;
+        std::fs::create_dir_all(&repo_path)
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
-        let cwd = std::env::current_dir()?;
+        let cwd = std::env::current_dir()
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
         utils::command_wrapper::CommandBuilder::new("git")
             //TODO this code is not ideal: (see how if metadate.head is None then we create the repo with the default branch but then only call git-dir if it was set...), I have a feeling in practice head should never be None and it's just defensive programming on the part of the old version; we can ascertain this when we implement concrete upstreams.
             .args(&[
@@ -33,7 +35,8 @@ impl LocalDownstream {
             ]) //TODO The original also passes in tempates, but they're empty in the repo so I'm just ignoreign them for now becuase I assume they do nothing
             .arg(&repo_path)
             .execute(&cwd, debug)
-            .await?;
+            .await
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
         if let Some(head) = metadata.head {
             utils::command_wrapper::CommandBuilder::new("git")
@@ -42,16 +45,19 @@ impl LocalDownstream {
                 .args(&["symbolic-ref", "HEAD"])
                 .arg(format!("refs/heads/{}", head))
                 .execute(&cwd, debug)
-                .await?;
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
         }
 
         if let Some(description) = metadata.description {
             let mut f = std::fs::OpenOptions::new()
                 .write(true)
                 .create(true)
-                .open(repo_path.join("description"))?;
+                .open(repo_path.join("description"))
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
-            f.write_all(description.as_bytes())?;
+            f.write_all(description.as_bytes())
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
         }
 
         Ok(())

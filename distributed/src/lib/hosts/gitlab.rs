@@ -14,59 +14,84 @@ impl GitLabDownstream {
         &self,
         repo_path: &str,
         metadata: super::super::upstream::UpstreamRepoMetadata,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match gitlab::api::projects::Project::builder()
             .project(repo_path)
-            .build()?
+            .build()
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
             .query_async(&self.gitlab_instance)
             .await
         {
-            Ok(project) => {
-                let project: &gitlab::types::Project = &project; // TODO this line exists to help the typechecker, bercayse I couldn't put the type in the Ok()
+            Ok::<gitlab::types::Project, _>(project) => {
                 tracing::info!("Project {repo_path} exists in local GitLab already.");
 
                 //Update the description to match that from the upstream repo, if necessary
-                if metadata.description != project.description && metadata.description.is_some() {
-                    let new_description = metadata.description.unwrap(); //TODO don't like that I'm doing an is_some() -> unwrap. This might be clearer as a match
-                    gitlab::api::projects::EditProject::builder()
-                        .project(repo_path)
-                        .description(new_description)
-                        .build()? //TODO this `?` means that failing to build the query cfauses the function to exit; this is undesired, setting project description is noncritical!
-                        .query_async(&self.gitlab_instance)
-                        .await
-                        // handle errors by reporting and continuing on; updating project description is not critical!
-                        .map_or_else(
-                            |e| {
-                                tracing::debug!(
-                                    "Failed to update description for {}: {e}",
-                                    repo_path
-                                )
-                            },
-                            |_: ()| (),
-                        );
+                if metadata.description != project.description {
+                    if let Some(new_description) = metadata.description {
+                        match gitlab::api::projects::EditProject::builder()
+                            .project(repo_path)
+                            .description(new_description)
+                            .build()
+                        {
+                            Ok(query) => {
+                                query
+                                    .query_async(&self.gitlab_instance)
+                                    .await
+                                    // handle errors by reporting and continuing on; updating project description is not critical!
+                                    .map_or_else(
+                                        |e| {
+                                            tracing::warn!(
+                                                "Failed to update description for {}: {e}",
+                                                repo_path
+                                            )
+                                        },
+                                        |_: ()| (),
+                                    );
+                            }
+                            Err(e) => tracing::warn!(
+                                "Failed to create update query for {}: {e}",
+                                repo_path
+                            ),
+                        }
+                    }
                 }
 
                 if project.default_branch.is_some() {
                     if metadata.head != project.default_branch && metadata.head.is_some() {
                         let new_head = metadata.head.unwrap();
                         //create the branch in casde it does not already exist
-                        let _: Option<()> =
-                            gitlab::api::projects::repository::branches::CreateBranch::builder()
-                                .project(repo_path)
-                                .branch(&new_head)
-                                .build()?
+
+                        match gitlab::api::projects::repository::branches::CreateBranch::builder()
+                            .project(repo_path)
+                            .branch(&new_head)
+                            .build()
+                        {
+                            Ok(q) => q
                                 .query_async(&self.gitlab_instance)
                                 .await
-                                .ok(); //it's OK to fail this, that would just mean the branch already exists; that or networkk issues which shouldn't be a crashing issue. Plus a this could be updated by the incoming pull. PLUS it's just the default branch, not actual content
-                                       //TODO: as above, this could be written as a match and might be more readable that way
-                                       //it's fine to fail this call; if we failed, it's probably because the branch doesn't exist, but that should be fine, we'll get the branch when we pull anyway!
-                        let _: Option<()> = gitlab::api::projects::EditProject::builder()
+                                .ok()
+                                .unwrap_or(()), //it's OK to fail this, that would just mean the branch already exists; that or networkk issues which shouldn't be a crashing issue. Plus a this could be updated by the incoming pull. PLUS it's just the default branch, not actual content
+                            Err(e) => tracing::warn!(
+                                "Failed to create query to create a branch for {}: {e}",
+                                repo_path
+                            ),
+                        };
+
+                        match gitlab::api::projects::EditProject::builder()
                             .project(repo_path)
                             .default_branch(new_head)
-                            .build()?
-                            .query_async(&self.gitlab_instance)
-                            .await
-                            .ok();
+                            .build()
+                        {
+                            Ok(q) => q
+                                .query_async(&self.gitlab_instance)
+                                .await
+                                .ok()
+                                .unwrap_or(()),
+                            Err(e) => tracing::warn!(
+                                "Failed to create query to set default branch for {}: {e}",
+                                repo_path
+                            ),
+                        }
                         Ok(())
                     } else {
                         // Either the downstream and upstream defrault brnaches agree, which is good, we don't need to do anything
@@ -87,7 +112,7 @@ impl GitLabDownstream {
 
                 if path_components.len() < 2 {
                     return Err(Box::new(PrepareRepoError::ProjectPathTooShort)
-                        as Box<dyn std::error::Error>);
+                        as Box<dyn std::error::Error + Send>);
                 }
 
                 let namespace_id = self.create_parent_groups(&path_components).await?;
@@ -95,7 +120,8 @@ impl GitLabDownstream {
                     let existing_project: Result<gitlab::Project, _> =
                         gitlab::api::projects::Project::builder()
                             .project(repo_path)
-                            .build()?
+                            .build()
+                            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
                             .query_async(&self.gitlab_instance)
                             .await;
                     match existing_project {
@@ -116,7 +142,7 @@ impl GitLabDownstream {
                                 gitlab::api::projects::repository::branches::CreateBranch::builder()
                                     .project(repo_path)
                                     .branch(&head)
-                                    .build()?
+                                    .build().map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
                                     .query_async(&self.gitlab_instance)
                                     .await
                                     .ok();
@@ -134,10 +160,10 @@ impl GitLabDownstream {
                             .lfs_enabled(true)
                             .auto_devops_enabled(false);
 
-                            b.build()?.query_async(&self.gitlab_instance).await
+                            b.build().map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?.query_async(&self.gitlab_instance).await
                         }
                     }
-                }?;
+                }.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
                 tracing::info!("Created {} project in local Gitlab.", repo_path);
                 gitlab::api::projects::EditProject::builder()
@@ -149,9 +175,11 @@ impl GitLabDownstream {
                     .builds_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .wiki_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .snippets_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
-                    .build()?
+                    .build()
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
                     .query_async(&self.gitlab_instance)
-                    .await?;
+                    .await
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
                 tracing::info!("Set up fully {} project in local Gitlab.", repo_path);
                 Ok(())
@@ -160,19 +188,18 @@ impl GitLabDownstream {
     }
 
     /// Go through the path components. For each path component, make sure that the respective group exists, to create the full group tree, in preperation for creating a project at the most deeply nested group
-    //TODO during verification testing this DOES NOT WORK, I keep getting 403s trying to create them. But it should work fine if you manually create the groups first?
     #[tracing::instrument]
     async fn create_parent_groups(
         &self,
         path_components: &Vec<&str>,
-    ) -> Result<gitlab::GroupId, Box<dyn std::error::Error>> {
+    ) -> Result<gitlab::GroupId, Box<dyn std::error::Error + Send>> {
         struct Group {
             full_path: String,
             id: gitlab::GroupId,
         }
 
         let r = futures::stream::iter(path_components[0..(path_components.len() - 1)].iter())
-            .map(Ok::<_, Box<dyn std::error::Error>>)
+            .map(Ok::<_, Box<dyn std::error::Error + Send>>)
             .try_fold(
                 Group {
                     full_path: "".to_string(),
@@ -190,7 +217,8 @@ impl GitLabDownstream {
 
                     let group: Group = match gitlab::api::groups::Group::builder()
                         .group(group_path.as_str())
-                        .build()?
+                        .build()
+                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
                         .query_async(&self.gitlab_instance)
                         .await
                     {
@@ -218,8 +246,14 @@ impl GitLabDownstream {
                                     }
                                     b.visibility(self.downstream_visibility);
 
-                                    b.build()?.query_async(&self.gitlab_instance).await
-                                }?;
+                                    b.build()
+                                        .map_err(|e| {
+                                            Box::new(e) as Box<dyn std::error::Error + Send>
+                                        })?
+                                        .query_async(&self.gitlab_instance)
+                                        .await
+                                }
+                                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
                                 Ok(Group {
                                     full_path: r.full_path,
@@ -232,10 +266,11 @@ impl GitLabDownstream {
                                     "Got some other critical error:{e}. Debug form: {:?}",
                                     e
                                 );
-                                Err(Box::new(e) as Box<dyn std::error::Error>)
-                            } //TODO try to drop the explicit cast
+                                Err(Box::new(e))
+                            }
                         },
-                    }?;
+                    }
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
                     Ok(group)
                 },
