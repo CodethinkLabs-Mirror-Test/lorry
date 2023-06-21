@@ -18,6 +18,8 @@ pub struct MinionArguments {
     pub lorry_working_area: PathBuf,
 
     pub proxy_config: Option<PathBuf>,
+
+    pub downstream_server: Option<String>,
 }
 
 pub fn set_up_proxy(config_filename: &Path) -> Result<(), std::io::Error> {
@@ -362,7 +364,7 @@ async fn create_mirroring_process(
         workerlib::combine_configs::combine_configs(
             args.lorry_config_files
                 .iter()
-                .filter_map(|p| {
+                .filter_map(|p: &PathBuf| {
                     let r = fs::OpenOptions::new().read(true).open(p);
 
                     if r.is_err() {
@@ -374,7 +376,11 @@ async fn create_mirroring_process(
                         serde_ini::from_read(file);
                     //TODO also read from YAML files, is anyone is using them?
                     if r.is_err() {
-                        eprintln!("The config file {} was invalid: {:?}", p.display(), r.err());
+                        tracing::warn!(
+                            "The config file {} was invalid: {:?}",
+                            p.display(),
+                            r.err()
+                        );
                         return None;
                     }
                     //eprintln!("The config file content:{:?}.", r);
@@ -384,8 +390,8 @@ async fn create_mirroring_process(
                 .chain(std::iter::once(
                     workerlib::combine_configs::PartialArguments {
                         working_area: Some(args.lorry_working_area.clone()), // given we know the usage of the partialArguments will not outlive `mirror`, could we try to avoid this clone?
-                        mirror_server_base_push_url: None,
-                        mirror_server_base_fetch_url: None,
+                        mirror_server_base_push_url: args.downstream_server.clone(),
+                        mirror_server_base_fetch_url: args.downstream_server.clone(),
                         pull_only: None,
                         verbose: None,
                         repack: None,

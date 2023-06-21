@@ -1,3 +1,4 @@
+pub mod gitlab;
 pub mod local;
 
 #[derive(Copy, Clone, Debug)]
@@ -18,7 +19,7 @@ impl Protocol {
 }
 
 impl TryFrom<&str> for Protocol {
-    type Error = &'static str; // TODO not sure if a string error type is appropriate. 
+    type Error = &'static str; // TODO not sure if a string error type is appropriate.
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value {

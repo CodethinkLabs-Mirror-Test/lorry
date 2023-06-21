@@ -3,10 +3,12 @@ use std::path::PathBuf;
 use clap::Parser;
 use distributed::minion::MinionArguments;
 
+
+//TODO Could use a rewrite on the doc comments here, given they are printed to the user when they ask for --help
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct MinionCommandLineArgs {
-    #[arg(long = "webapp-host", default_value = "localhost")]
+    #[arg(long = "webapp-host", default_value = "http://127.0.0.1")]
     controller_address: reqwest::Url, //TODO is this the appropriaete type?
 
     #[arg(long = "webapp-port", default_value_t = 80)]
@@ -17,11 +19,6 @@ struct MinionCommandLineArgs {
 
     #[arg(long = "sleep")]
     sleep: Option<u64>, //if set to 0, or unset, set to random 30-60s
-
-    ///program to run instead of lorry. If none given, then we run lorry itself to mirror.
-    ///This exists to allow other implementations of lorry or wrappers around it (i.e for debugging)
-    #[arg(long = "lorry-cmd")]
-    lorry_command: Option<PathBuf>,
 
     #[arg(long = "lorry-config")]
     lorry_config_files: Vec<PathBuf>,
@@ -34,6 +31,9 @@ struct MinionCommandLineArgs {
 
     #[arg(long = "proxy-config")]
     proxy_config: Option<PathBuf>,
+
+    #[arg(long = "downstream-server")]
+    downstream_server: Option<String>,
 }
 
 impl From<MinionCommandLineArgs> for MinionArguments {
@@ -56,6 +56,7 @@ impl From<MinionCommandLineArgs> for MinionArguments {
             lorry_config_files: value.lorry_config_files,
             lorry_working_area: value.lorry_working_area,
             proxy_config: value.proxy_config,
+            downstream_server: value.downstream_server,
         }
     }
 }
@@ -65,6 +66,15 @@ pub async fn main() {
     //TODO equivalent for logging.info
     let args: MinionArguments = MinionCommandLineArgs::parse().into();
     println!("{:?}", args);
+
+    tracing_subscriber::fmt()
+        .with_file(true)
+        .with_line_number(true)
+        .with_max_level(tracing::Level::DEBUG)
+        .without_time()
+        .compact()
+        .try_init()
+        .ok();
 
     //TODO break proxy_config out since its not used inside work. Or maybe we dhould move the proxy setup *into* work? Whetever we do, it should probbaly match the controller
     args.proxy_config.iter().for_each(|p| {

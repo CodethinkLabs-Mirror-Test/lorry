@@ -1,52 +1,84 @@
 //TODO the way this is implemnted, it might make more sense to use a Trait Object instead of an enum?
 
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
-pub enum DownstreamType {
+#[derive(Clone, Debug)]
+pub enum Downstream {
     Gerrit,
     Gitea,
-    GitLab,
-    #[value(skip)]
-    Local,
-}
-
-impl DownstreamType {
-    pub(crate) fn get_downstream_host(
-        &self,
-        app_settings: &super::ControllerSettings,
-    ) -> Downstream {
-        match self {
-            DownstreamType::Gerrit => todo!(),
-            DownstreamType::Gitea => todo!(),
-            DownstreamType::GitLab => todo!(),
-            DownstreamType::Local => Downstream::Local(super::hosts::local::LocalDownstream {
-                base_dir: app_settings.local_base_directory.clone(), //TODO try to avoid this clone!
-            }),
-        }
-    }
-}
-
-pub(crate) enum Downstream {
-    Gerrit,
-    Gitea,
-    GitLab,
+    GitLab(super::hosts::gitlab::GitLabDownstream),
     Local(super::hosts::local::LocalDownstream),
 }
 
 impl Downstream {
-    ///Add any application settings that are specific to this Downstream Host type
-    fn add_app_settings(&self, app_settings: &super::ControllerSettings) {}
-    ///Validate any fields in the application settings that are specific to this Downstream Host type.
-    fn check_app_settings(&self, app_settings: &super::ControllerSettings) {}
     pub async fn prepare_repo(
         &self,
         repo_path: &str,
         metadata: super::upstream::UpstreamRepoMetadata,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match self {
             Downstream::Gerrit => todo!(),
             Downstream::Gitea => todo!(),
-            Downstream::GitLab => todo!(),
+            Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata).await,
             Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await,
+        }
+    }
+}
+
+#[derive(clap::Subcommand, Debug)]
+pub enum DownstreamSetup {
+    #[command(skip)]
+    Local {
+        #[arg(long = "base_directory")]
+        base_dir: std::path::PathBuf,
+    },
+    #[command(name = "gitlab")]
+    Gitlab {
+        #[arg(long = "host-url")]
+        host_url: String, //making this into a Url means we have to give http://, and that breaks the GitLab API.
+        #[arg(long = "visibility", value_enum)]
+        downstream_visibility: Visibility,
+        #[arg(long = "gitlab-private-token")]
+        private_token: String,
+    },
+}
+
+#[derive(clap::ValueEnum, Copy, Clone, Debug)]
+pub enum Visibility {
+    Public,
+    Internal,
+    Private,
+}
+
+#[async_convert::async_trait]
+impl async_convert::TryFrom<DownstreamSetup> for Downstream {
+    type Error = gitlab::GitlabError;
+
+    async fn try_from(value: DownstreamSetup) -> Result<Self, Self::Error> {
+        match value {
+            DownstreamSetup::Local { base_dir } => {
+                Ok(Downstream::Local(super::hosts::local::LocalDownstream {
+                    base_dir: base_dir,
+                }))
+            }
+            DownstreamSetup::Gitlab {
+                host_url,
+                downstream_visibility,
+                private_token,
+            } => Ok(Downstream::GitLab(super::hosts::gitlab::GitLabDownstream {
+                downstream_visibility: downstream_visibility.into(),
+                gitlab_instance: gitlab::GitlabBuilder::new(host_url, private_token)
+                    .build_async()
+                    .await?,
+            })),
+        }
+    }
+}
+
+impl From<Visibility> for gitlab::api::common::VisibilityLevel {
+    fn from(value: Visibility) -> Self {
+        match value {
+            Visibility::Public => gitlab::api::common::VisibilityLevel::Public,
+            Visibility::Internal => gitlab::api::common::VisibilityLevel::Internal,
+            Visibility::Private => gitlab::api::common::VisibilityLevel::Private,
         }
     }
 }

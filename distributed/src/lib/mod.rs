@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use axum::{routing::post, Router};
+use axum::{
+    routing::{get, post},
+    Router,
+};
 
 use sqlx::migrate::MigrateDatabase;
 
@@ -18,7 +21,6 @@ pub mod minion;
 pub mod purge_repo;
 pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
 pub(crate) mod upstream;
-
 
 use comms::Communication;
 
@@ -40,19 +42,17 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
             post(update_lorry_status::update_lorry_status),
         )
         .route(comms::JobRequest::PATH, post(give_job::give_job_to_worker))
-        .route("/1.0/read-configuration", post(read_config::read_config))
-        .route("/1.0/list-lorries", post(list_lorries::list_all_lorries))
+        .route("/1.0/read-configuration", get(read_config::read_config))
+        .route("/1.0/list-lorries", get(list_lorries::list_all_lorries))
         .route("/1.0/purge", post(purge_repo::purge_repo))
         .with_state((pool, app_settings))
-
+    // TODO try to convert some more of these to GET as they don't accept any data from the client
     //TODO shouldn't I change the 1.0's to 2.0's, given this is, well, Lorry 2? Or even drop them all together?
 }
 
 #[derive(Clone, Debug)]
 pub struct ControllerSettings {
-    pub git_server_type: downstream::DownstreamType, //TODO what if we held the connection to the downstream itself, do we need to keep reopening it and closing it?
-
-    pub local_base_directory: std::path::PathBuf, //TODO is this an Optional?
+    pub downstream: downstream::Downstream, //TODO as it stands, we open a session (say, of a gitlab connection) and hold it while the program runs, rather than only opening and closing when needed. Is this the best practice to follow?
 
     ///if true, do real git operations n the config dir. Otherwise, don't do any git operations and just what is there (??????)
     pub debug_real_confgit: bool,

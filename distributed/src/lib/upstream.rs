@@ -39,7 +39,7 @@ impl Upstream {
     pub async fn get_repo_metadata(
         &self,
         repo_path: &str,
-    ) -> Result<UpstreamRepoMetadata, Box<dyn std::error::Error>> {
+    ) -> Result<UpstreamRepoMetadata, Box<dyn std::error::Error + Send>> {
         match self {
             Upstream::Gitlab => todo!(),
         }
@@ -47,7 +47,8 @@ impl Upstream {
 }
 
 //TODO this was a string-indexed dict in the original so god knows if this type signature is correct
-pub(crate) struct UpstreamRepoMetadata {
+#[derive(Debug)]
+pub struct UpstreamRepoMetadata {
     pub head: Option<String>,
     pub description: Option<String>,
 }

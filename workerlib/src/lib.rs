@@ -252,7 +252,7 @@ async fn push_to_mirror_server(
             .exists()
         {
             progress(
-              format!(
+                format!(
                     "Creating local repo {} so that we can push to it",
                     &url_to_push_to
                 ),

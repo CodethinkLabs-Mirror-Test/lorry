@@ -12,66 +12,94 @@ use super::comms;
 pub(crate) async fn give_job_to_worker(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
     Json(job_request): Json<comms::JobRequest>,
-) -> Result<Json<<comms::JobRequest as Communication>::Response>, JobGivingError> {
+) -> Json<<comms::JobRequest as Communication>::Response> {
+    get_job(&db, &app_settings, &job_request)
+        .await
+        .map_err(|e| e.trace_error())
+        .ok()
+        .flatten()
+        .into()
+}
+
+async fn get_job(
+    db: &state_db::StateDatabase,
+    app_settings: &super::ControllerSettings,
+    job_request: &comms::JobRequest,
+) -> Result<<comms::JobRequest as Communication>::Response, JobGivingError> {
     if db.get_running_queue().await? && !db.max_jobs_reached().await? {
         let lorry_infos = db.get_all_lorries_info().await?;
         let now = db.get_current_time().await;
         tracing::debug!("{} potential lorries.", lorry_infos.len());
         for lorry_row in lorry_infos {
             if ready_to_run(&lorry_row, now) {
-                let metadata = get_repo_metadata(&db, &lorry_row)
-                    .await
-                    .map_err(JobGivingError::FailedToGetUpstreamMetadata)?;
-
-                app_settings
-                    .git_server_type
-                    .get_downstream_host(&app_settings)
-                    .prepare_repo(&lorry_row.path, metadata)
-                    .await
-                    .map_err(JobGivingError::PreparingDownstreamError)?;
-
-                let new_job_id = db.get_next_job_id().await?; //TODO couldn't we, say, have the creation of the row return an int the prmiary key was assigned instead?
-                db.set_running_job(&lorry_row.path, Some(new_job_id))
-                    .await?; //TODO this fucntion should be split up, it has two different behaviours whether you send a Some or None. And the that vlaue is always explicit.
-                db.add_new_job(
-                    new_job_id,
-                    &job_request.host,
-                    job_request.pid,
-                    &lorry_row.path,
-                    now,
-                )
-                .await?;
-
-                tracing::info!(
-                    "Giving job {} to lorry {} to worker {}:{}",
-                    new_job_id,
-                    lorry_row.path,
-                    &job_request.host,
-                    job_request.pid
-                );
-
-                return Ok(Some(comms::Job {
-                    lorry_name: lorry_row.lorry_name,
-                    lorry_spec: lorry_row.lorry_spec,
-                    id: new_job_id,
-                    path: lorry_row.path,
-                    purge_cutoff: lorry_row.purge_before,
-                })
-                .into());
+                let path = lorry_row.path.clone();
+                match issue_job(db, lorry_row, app_settings, job_request, now).await {
+                    Ok(j) => return Ok(Some(j)),
+                    Err(e) => {
+                        tracing::warn!("Failed to issue job {}. Error was: {}", &path, e);
+                        // If we failed to issue this job, then we should set it as if it was run now. Otherwise,
+                        // it will be legal to issue, and thus we'll likely try and fail to issue it next time
+                        // a minion asks for a job, at which point we'll likely keep hitting the same errors
+                        db.set_last_run_time(&path,now).await.map_err(|e|{tracing::warn!("Ran into an error trying to updating the last run time of job {} to prevent it from being constantly issued: {e}",path);e})?;
+                        return Err(e);
+                    }
+                }
             }
         }
     }
 
     tracing::info!("No job to give to worker");
 
-    Ok(None.into())
+    Ok(None)
+}
+
+async fn issue_job(
+    db: &state_db::StateDatabase,
+    lorry_row: state_db::LorryEntry,
+    app_settings: &crate::ControllerSettings,
+    job_request: &comms::JobRequest,
+    now: comms::TimeStamp,
+) -> Result<comms::Job, JobGivingError> {
+    let metadata = get_repo_metadata(db, &lorry_row)
+        .await
+        .map_err(JobGivingError::FailedToGetUpstreamMetadata)?;
+    app_settings
+        .downstream
+        .prepare_repo(&lorry_row.path, metadata)
+        .await
+        .map_err(JobGivingError::PreparingDownstreamError)?;
+    let new_job_id = db.get_next_job_id().await?;
+    db.set_running_job(&lorry_row.path, Some(new_job_id))
+        .await?;
+    db.add_new_job(
+        new_job_id,
+        &job_request.host,
+        job_request.pid,
+        &lorry_row.path,
+        now,
+    )
+    .await?;
+    tracing::info!(
+        "Giving job {} to lorry {} to worker {}:{}",
+        new_job_id,
+        lorry_row.path,
+        &job_request.host,
+        job_request.pid
+    );
+    Ok(comms::Job {
+        lorry_name: lorry_row.lorry_name,
+        lorry_spec: lorry_row.lorry_spec,
+        id: new_job_id,
+        path: lorry_row.path,
+        purge_cutoff: lorry_row.purge_before,
+    })
 }
 
 //TODO This as well as a bunch of other functions needs a rename to be more descriptive
 async fn get_repo_metadata(
     db: &state_db::StateDatabase,
     lorry_row: &state_db::LorryEntry,
-) -> Result<upstream::UpstreamRepoMetadata, Box<dyn std::error::Error>> {
+) -> Result<upstream::UpstreamRepoMetadata, Box<dyn std::error::Error + Send>> {
     let host_name = lorry_row.from_trovehost.as_str();
     let (host_name, metadata) = if host_name.is_empty()
     //TODO can it be null too? I'm really starting to get unsure of this...
@@ -82,7 +110,7 @@ async fn get_repo_metadata(
     } else {
         (
             host_name.to_owned(),
-            get_upstream_host_repo_metadata(&db, lorry_row).await?,
+            get_upstream_host_repo_metadata(db, lorry_row).await?,
         )
     };
 
@@ -104,7 +132,10 @@ async fn get_repo_metadata(
 //TODO This is a source of a frustrating amount of Option<>s,
 async fn get_single_repo_metadata(
     lorry_spec: &workerlib::LorrySpec,
-) -> Result<(Option<String>, super::upstream::UpstreamRepoMetadata), Box<dyn std::error::Error>> {
+) -> Result<
+    (Option<String>, super::upstream::UpstreamRepoMetadata),
+    Box<dyn std::error::Error + Send>,
+> {
     //TODO original asserts that  lorry_spec.from_trovehost was not set yet.
 
     let url = match lorry_spec {
@@ -192,7 +223,7 @@ async fn get_single_repo_metadata(
 async fn get_upstream_host_repo_metadata(
     db: &state_db::StateDatabase,
     lorry_row: &state_db::LorryEntry,
-) -> Result<upstream::UpstreamRepoMetadata, Box<dyn std::error::Error>> {
+) -> Result<upstream::UpstreamRepoMetadata, Box<dyn std::error::Error + Send>> {
     match db.get_host_info(&lorry_row.from_trovehost).await {
         Ok(host_info) => {
             upstream::Upstream::from(host_info)
@@ -208,7 +239,6 @@ impl From<state_db::HostRow> for upstream::Upstream {
     fn from(value: state_db::HostRow) -> Self {
         match value.host_type {
             upstream::UpstreamType::GitLab => todo!("GitLab upstream not yet implemented"),
-          
         }
     }
 }
@@ -233,15 +263,14 @@ pub(crate) enum JobGivingError {
     DBOperationError(#[from] sqlx::Error),
 
     #[error("Error occurred when trying to get metadata about the repo from upstream")]
-    FailedToGetUpstreamMetadata(Box<dyn std::error::Error>),
+    FailedToGetUpstreamMetadata(Box<dyn std::error::Error + Send>),
 
     #[error("Failed to prepare downstream repo")]
-    PreparingDownstreamError(Box<dyn std::error::Error>),
+    PreparingDownstreamError(Box<dyn std::error::Error + Send>),
 }
 
-//TODO I do hope this is not the most appropriate place to put error logging...
-impl axum::response::IntoResponse for JobGivingError {
-    fn into_response(self) -> axum::response::Response {
+impl JobGivingError {
+    fn trace_error(self) -> () {
         let (status, err_msg) = match self {
             JobGivingError::DBOperationError(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -258,7 +287,5 @@ impl axum::response::IntoResponse for JobGivingError {
         };
 
         tracing::error!("Error at giving job: {}", err_msg);
-
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
     }
 }

@@ -175,10 +175,11 @@ async fn add_matching_lorries_to_statedb(
         let path = format!("{}/{}", &prefix, subpath);
 
         let mut b = std::collections::BTreeMap::new();
-        b.insert(subpath, obj);
+        b.insert(path.as_str(), obj);
         //let text = serde_json::to_string(&b).map_err(AddLorryToDbError::ConfigParseError)?;
-        let text = b;
-        db.add_to_lorries(&path, &text, "", "", interval, timeout)
+        let spec = b;
+        //TODO now that path and name columns are awlays equal, why not just merge the two columns?
+        db.add_to_lorries(&path, &spec, "", "", interval, timeout)
             .await
             .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a asingle object?
 
@@ -265,15 +266,19 @@ fn read_config_file(
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Config {
-    #[serde(alias = "lorry")]
+    #[serde(rename = "lorries")]
     Lorries(LorryConfig),
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LorryConfig {
+    //TODO give default value of 1 day
     pub interval: super::comms::Interval,
     pub prefix: String,
     pub globs: Vec<String>,
+    //TODO give default value of 1 day
+    //TODO is this value even used anywhere?
+    //If not, we should drop it from the DB too
     pub timeout: super::comms::Interval,
 }
 
@@ -307,14 +312,17 @@ async fn get_confgit(
         if !confdir.exists() {
             git_clone_confgit(app_settings, confdir).await
         } else {
-            update_confgit(confdir).await
+            update_confgit(app_settings, confdir).await
         }
     } else {
         Ok(())
     }
 }
 #[tracing::instrument]
-async fn update_confgit(confdir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+async fn update_confgit(
+    app_settings: &super::ControllerSettings,
+    confdir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Updating CONFGIT in {:?}", &confdir);
 
     CommandBuilder::new("git")
@@ -335,7 +343,7 @@ async fn update_confgit(confdir: &Path) -> Result<(), Box<dyn std::error::Error>
         .args(&[
             "reset",
             "--hard",
-            &format!("origin/{}", workerlib::DEFAULT_BRANCH_NAME),
+            &format!("origin/{}", &app_settings.confgit_branch),
         ])
         .execute(&confdir, |s| async move { tracing::debug!(s) })
         .await?;

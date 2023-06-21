@@ -338,7 +338,7 @@ impl StateDatabase {
     pub(crate) async fn add_to_lorries(
         &self,
         path: &str,
-        text: &std::collections::BTreeMap<String, workerlib::LorrySpec>,
+        text: &std::collections::BTreeMap<&str, workerlib::LorrySpec>,
         from_host: &str,
         from_path: &str,
         interval: comms::Interval,
@@ -607,6 +607,21 @@ impl StateDatabase {
             })
             .fetch_all(&self.0)
             .await
+    }
+
+    pub(crate) async fn set_last_run_time(
+        &self,
+        path: &str,
+        now: comms::TimeStamp,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!("UPDATE lorries SET last_run = ? WHERE path = ?", now, path)
+            .execute(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+            .map(|_| ())
     }
 }
 
