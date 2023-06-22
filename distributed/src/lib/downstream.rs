@@ -30,12 +30,20 @@ pub enum DownstreamSetup {
         #[arg(long = "base_directory")]
         base_dir: std::path::PathBuf,
     },
+    /// Use a downstream git server running GitLab
     #[command(name = "gitlab")]
     Gitlab {
+        /// The base URL of the server. 
+        /// If you would like to mirror only within a certain subgroup, make sure to include the path to that group in the URL.
+        /// Please do not include a scheme identifier.
         #[arg(long = "host-url")]
         host_url: String, //making this into a Url means we have to give http://, and that breaks the GitLab API.
+
+        /// Visibility setting for the created repositories
         #[arg(long = "visibility", value_enum)]
         downstream_visibility: Visibility,
+
+        /// Private access token to use for access to the GitLab API. Make sure that this has full access to the server you are mirroring to!
         #[arg(long = "gitlab-private-token")]
         private_token: String,
     },

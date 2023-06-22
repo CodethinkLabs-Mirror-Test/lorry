@@ -124,8 +124,8 @@ async fn add_matching_lorries_to_statedb(
                 .configuration_directory
                 .join(CONFIG_FILENAME)
                 .parent()
-                .expect("We should have a parent, we JUST APPENDED SOEMTHING TO IT") //TODo need we do this? perhaps we can just take config_directloy. but CONFIG_FILENAME could be a nesting...
-                .join(i);
+                .expect("We should have a parent, we JUST APPENDED SOEMTHING TO IT") 
+                .join(i); //This may seem a bit circuiticious; the rationalse is that CONFIG_FILENAME may have multiple components, so the call to parent() won't necessarily just pop it off
 
             tracing::debug!("path= {:?}", &l);
             l

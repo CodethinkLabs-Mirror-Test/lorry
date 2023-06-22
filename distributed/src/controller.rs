@@ -10,18 +10,20 @@ struct ControllerArguments {
     #[arg(long = "statedb")]
     state_db: PathBuf, //TODO should this be a PathBuf and not just a string? Otherwise we can't specifty a remote DB i.e the postgres one we want ot use
 
-    /// Local irectory that contains config files
+    /// Local directory that contains lorry config files
     #[arg(long = "configuration-directory", default_value = ".")]
     configuration_directory: PathBuf,
 
-    ///Get the configuration git repo from this git URL
+    ///Get the configuration git repo from this git URL; it will be mirrored to `configuration-directory`
     #[arg(long = "confgit-url")]
     confgit_url: String, //TODO use a URL?
 
+
+    /// The branch of the configuration git repo that will be checked for the configuration files
     #[arg(long = "confgit-branch")]
     confgit_branch: String,
 
-    /// Specify the URL for the downstream GitLab instance
+   
     #[command(subcommand)]
     downstream: distributed::downstream::DownstreamSetup,
 
