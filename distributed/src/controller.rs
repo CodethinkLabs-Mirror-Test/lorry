@@ -21,10 +21,6 @@ struct ControllerArguments {
     #[arg(long = "confgit-branch")]
     confgit_branch: String,
 
-    /// If set, do real git operations on the config directory (TODO ???)
-    #[arg(long = "debug-real-confgit", default_value_t = true)]
-    debug_real_confgit: bool,
-
     /// Specify the URL for the downstream GitLab instance
     #[command(subcommand)]
     downstream: distributed::downstream::DownstreamSetup,
@@ -65,7 +61,6 @@ pub(crate) async fn work(args: ControllerArguments) {
         )
         .await
         .expect("Could not connect to downstream"),
-        debug_real_confgit: args.debug_real_confgit,
         configuration_directory: args.configuration_directory,
         confgit_url: args.confgit_url,
         confgit_branch: args.confgit_branch,

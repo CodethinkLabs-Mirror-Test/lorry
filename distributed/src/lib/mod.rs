@@ -54,14 +54,11 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
 pub struct ControllerSettings {
     pub downstream: downstream::Downstream, //TODO as it stands, we open a session (say, of a gitlab connection) and hold it while the program runs, rather than only opening and closing when needed. Is this the best practice to follow?
 
-    ///if true, do real git operations n the config dir. Otherwise, don't do any git operations and just what is there (??????)
-    pub debug_real_confgit: bool,
-
     pub configuration_directory: PathBuf,
 
     ///URL the configuartions are stored at
     pub confgit_url: String, //TODO make it a URL type?
 
-    ///brnahc of the repo containng the config
+    ///branch of the repo containing the config
     pub confgit_branch: String,
 }

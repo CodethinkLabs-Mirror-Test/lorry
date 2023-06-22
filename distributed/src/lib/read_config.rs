@@ -307,15 +307,11 @@ pub(crate) enum ReadConfigError {
 async fn get_confgit(
     app_settings: &super::ControllerSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if app_settings.debug_real_confgit {
-        let confdir = &app_settings.configuration_directory;
-        if !confdir.exists() {
-            git_clone_confgit(app_settings, confdir).await
-        } else {
-            update_confgit(app_settings, confdir).await
-        }
+    let confdir = &app_settings.configuration_directory;
+    if !confdir.exists() {
+        git_clone_confgit(app_settings, confdir).await
     } else {
-        Ok(())
+        update_confgit(app_settings, confdir).await
     }
 }
 #[tracing::instrument]

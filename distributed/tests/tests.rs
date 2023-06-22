@@ -457,7 +457,6 @@ async fn one_mirror_one_job() {
         )
         .await
         .unwrap(),
-        debug_real_confgit: true,
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
@@ -578,8 +577,6 @@ async fn purge() {
         )
         .await
         .unwrap(),
-
-        debug_real_confgit: true,
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
