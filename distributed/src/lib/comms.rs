@@ -240,25 +240,6 @@ pub struct ProxyConfig {
     pub username: Option<String>,
     pub password: Option<String>,
 }
-pub fn setup_proxy(proxy_config: ProxyConfig) -> () {
-    let build_proxy_url = |protocol: &str, proxy_config: &ProxyConfig| -> String {
-        let host_name = url_quote(&proxy_config.hostname);
-        let url = format!("{}:{}", host_name, proxy_config.port);
-        match (&proxy_config.username, &proxy_config.password) {
-            (None, _) => format!("{protocol}://{url}/"),
-            (Some(username), None) => format!("{protocol}://{username}@{url}/"),
-            (Some(username), Some(password)) => {
-                format!("{protocol}://{username}:{password}@{url}/")
-            }
-        }
-    };
-
-    let http_proxy_url = build_proxy_url("http", &proxy_config);
-    let https_proxy_url = build_proxy_url("https", &proxy_config);
-
-    std::env::set_var("http_proxy", http_proxy_url);
-    std::env::set_var("http_proxys", https_proxy_url);
-}
 
 /// quotes the input string so it can be used as the host in a proxy URL
 pub fn url_quote(hostname: &str) -> String {

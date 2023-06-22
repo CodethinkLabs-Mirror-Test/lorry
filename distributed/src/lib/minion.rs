@@ -1,63 +1,47 @@
 use super::comms;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::time::Duration;
 use tokio::{task::JoinHandle, time::sleep};
 #[derive(Debug)]
 pub struct MinionArguments {
+    pub mirroring_settings: workerlib::Arguments,
+
     pub controller_address: reqwest::Url,
 
     pub controller_timeout: Duration,
 
     pub sleep: Duration,
-
-    pub lorry_config_files: Vec<PathBuf>, //TODO it would make sense to have parsed these files before creating the struct, instead of having config-getting
-
-    pub lorry_working_area: PathBuf,
-
-    pub proxy_config: Option<PathBuf>,
-
-    pub downstream_server: Option<String>,
 }
 
-pub fn set_up_proxy(config_filename: &Path) -> Result<(), std::io::Error> {
-    let proxy_config = std::io::BufReader::new(
-        std::fs::OpenOptions::new()
-            .read(true)
-            .open(config_filename)?,
-    );
-    let proxy_config = serde_json::from_reader::<_, comms::ProxyConfig>(proxy_config)?;
+pub async fn work(args: MinionArguments, reciever: &mut logging::Reciever) {
+    let args = std::sync::Arc::new(args);
 
-    comms::setup_proxy(proxy_config);
-    Ok(())
-}
-
-pub async fn work(args: &MinionArguments) {
-    //TODO couldn't we remove the loop? Don't we exit every iteration?
     loop {
         tracing::info!("Getting a new job...");
-        match get_new_job(args).await {
-            Some(j) => run_job(j, args).await,
+        let new_job = get_new_job(args.as_ref()).await;
+        match new_job {
+            Some(j) => run_job(j, args.clone(), reciever).await,
             None => {
                 //TODO use the proper logging interface
                 tracing::info!(
                     "Got no job from the controller, sleeping for {}s",
                     args.sleep.as_secs()
                 );
-                sleep(args.sleep).await; //TODO from_secs call could be done outside of the loop instead
-                                         //TODO could use TimerFuture, which works better woth the async
+                sleep(args.sleep).await; //TODO could use TimerFuture, which works better with the async by descheduling a task. That said, there shouldn't be any other tasks!
             }
         }
     }
 }
 
-async fn run_job(j: comms::Job, args: &MinionArguments) {
+async fn run_job(
+    j: comms::Job,
+    args: std::sync::Arc<MinionArguments>,
+    reciever: &mut logging::Reciever,
+) {
     {
         //Test if we need to remove the internal repos becuase the controller believes they are corrupt
         let lorry_working_area = args
-            .lorry_working_area
+            .mirroring_settings
+            .working_area
             .join(&j.lorry_name.replace('/', "_"));
         for repo in ["git-a", "git-b"] {
             //TODO should this functionality be placed into the worker library instead perhaps?
@@ -85,8 +69,8 @@ async fn run_job(j: comms::Job, args: &MinionArguments) {
                         update_controller_about_job(
                             j.id,
                            format!( "Tried and failed to delete internal repo: we must not have the correct permsissions. Error was: {e}"),
-                            comms::JobExitStatus::failure(get_lorry_disk_usage(&j.lorry_name, args).await),
-                            args,
+                            comms::JobExitStatus::failure(get_lorry_disk_usage(&j.lorry_name, args.as_ref()).await),
+                            args.as_ref(),
                         ).await;
                     }
                 }
@@ -94,22 +78,16 @@ async fn run_job(j: comms::Job, args: &MinionArguments) {
         }
     }
 
-    let (mut process_handle, mut tx, mut rx, v) =
-        create_mirroring_process(j.lorry_name.clone(), j.lorry_spec, args).await;
+    let mut process_handle =
+        create_mirroring_process(j.lorry_name.clone(), j.lorry_spec, args.clone());
     //TODO try to get around this clone; it exists almost entirely becuase kill_job takes the lorry name too - and that's not a commonly used path, while polling is going to happen all the time!
 
     loop {
-        let (logging, exit_status) = poll_job(
-            &mut process_handle,
-            &j.lorry_name,
-            &mut rx,
-            &mut tx,
-            v,
-            args,
-        )
-        .await;
+        let (logging, exit_status) =
+            poll_job(&mut process_handle, &j.lorry_name, args.as_ref(), reciever).await;
         //update the controller about the current job ststus
-        let kill_signal = update_controller_about_job(j.id, logging, exit_status, args).await;
+        let kill_signal =
+            update_controller_about_job(j.id, logging, exit_status, args.as_ref()).await;
         //if the job completed, return
         tracing::debug!("exit_status:{:?}", exit_status);
         if exit_status.is_finished() {
@@ -131,18 +109,17 @@ async fn run_job(j: comms::Job, args: &MinionArguments) {
             # state, for example), we also can't wait here until
             # it actually dies. Thus, this needs thinking.
             */
-            let exit = kill_job(process_handle, &j.lorry_name, args).await;
-            drop(tx);
-            rx.close();
+            let exit = kill_job(process_handle, &j.lorry_name, args.as_ref()).await;
+
             let remaining_log = {
                 let mut b = Vec::new();
-                while let Some((l, msg)) = rx.recv().await {
+                while let Ok((l, msg)) = reciever.try_recv() {
                     b.push(format!("{}:{}", l, msg));
                 }
                 b.join("\n")
             };
 
-            update_controller_about_job(j.id, remaining_log, exit, args).await;
+            update_controller_about_job(j.id, remaining_log, exit, args.as_ref()).await;
             break;
         }
     }
@@ -186,7 +163,8 @@ async fn update_controller_about_job(
 /// FIXME this function is failing because we keep passing it  the job "path" which is it's path on the ustream, not its path in the local working area. This means it looks at the wrong (nonexistent) directory
 async fn get_lorry_disk_usage(job_spec_path: &str, args: &MinionArguments) -> comms::DiskUsage {
     let dir_name = args
-        .lorry_working_area
+        .mirroring_settings
+        .working_area
         .join(job_spec_path.replace('/', "_"));
 
     let (out, _err) = match utils::command_wrapper::CommandBuilder::new("du")
@@ -260,8 +238,6 @@ where
             let text = r.text().await.unwrap();
             //tracing::debug!("{}", text);
             Ok(serde_json::from_str::<P::Response>(&text).unwrap())
-
-            //TODO this may not be true; for example, could be an error type!
         }
         Err(e) => Err(Box::new(e)),
     }
@@ -272,17 +248,15 @@ where
 async fn poll_job(
     process_handle: &mut JoinHandle<Result<(), workerlib::MirroringError>>,
     lorry_name: &str,
-    process_output: &mut logging::Reciever,
-    tx: &mut logging::Sender,
-    verbose: bool, //TODO don't like the way I'm passing around this lone bool just so I can call progress on the last messages I drain
     args: &MinionArguments,
+    reciever: &mut logging::Reciever,
 ) -> (String, comms::JobExitStatus) {
     if !process_handle.is_finished() {
         //The mirroring process is still running
         //fetch output from it
         let output =
         //TODO docs say that if the timout happens first, then the future is *cancelled*. Does this mean process_output is dropped,or that the next message is lost, or that it is reverted to the previous state?
-            match tokio::time::timeout(Duration::from_secs(10), process_output.recv()).await {
+            match tokio::time::timeout(Duration::from_secs(10), reciever.recv()).await {
                 Ok(results) => match results {
                     Some((log_level, msg)) => format!("{}:{}", log_level, msg),
                     None => panic!("Minion message channel was closed! This shouldn't ever happen."), //The channel was closed. This should never happen, since it requires `worker` to panic (it's a library, it shouldn't), or be cancelled (we don't cancel it)
@@ -311,7 +285,7 @@ async fn poll_job(
         };
         tracing::debug!("Getting output logs");
         let mut output = vec![]; //TODO give this an initial capcity because we know that there can't be more than a certain amount of messages in the buffer
-        while let Ok((lvl, msg)) = process_output.try_recv() {
+        while let Ok((lvl, msg)) = reciever.try_recv() {
             output.push(format!("{}:{}", lvl, msg));
         }
 
@@ -327,18 +301,23 @@ async fn poll_job(
 
                 logging::progress(
                     "Mirror failed.", //TODO would we add a "Warn" level to logging to highlight these?
-                    verbose,
-                    tx,
+                    args.mirroring_settings.verbose_logging,
+                    &args.mirroring_settings.transmitter,
                 )
                 .await;
-                logging::progress(format!("{:?}: {:?}", lorry_name, failed), verbose, tx).await;
+                logging::progress(
+                    format!("{:?}: {:?}", lorry_name, failed),
+                    args.mirroring_settings.verbose_logging,
+                    &args.mirroring_settings.transmitter,
+                )
+                .await;
 
                 comms::JobExitStatus::failure(get_lorry_disk_usage(lorry_name, args).await)
                 //TODO get an actual exit code from worker? Not that we were ever generating one...
             }
         };
 
-        while let Ok((lvl, msg)) = process_output.try_recv() {
+        while let Ok((lvl, msg)) = reciever.try_recv() {
             output.push(format!("{}:{}", lvl, msg));
         }
 
@@ -347,82 +326,15 @@ async fn poll_job(
     }
 }
 
-async fn create_mirroring_process(
+fn create_mirroring_process(
     lorry_name: String,
     lorry_spec: workerlib::LorrySpec,
-    args: &MinionArguments,
-) -> (
-    JoinHandle<Result<(), workerlib::MirroringError>>,
-    logging::Sender,
-    logging::Reciever,
-    bool,
-) {
-    //TODO at least hoist this out up to work()... That would mean we don't have to constantly reparse the files every time wer get a job
-    //TODO but then that would mean we can't update the config between jobs. Is that a desired behaviour?
-    //TODO If we still want that, we could have an explicit "update the config" command, perhaps, to be run when you modify config? It would just save a bit of repeated disk reads
-    let (worker_args, _, _, _, _, tx, rx) = {
-        workerlib::combine_configs::combine_configs(
-            args.lorry_config_files
-                .iter()
-                .filter_map(|p: &PathBuf| {
-                    let r = fs::OpenOptions::new().read(true).open(p);
-
-                    if r.is_err() {
-                        tracing::warn!("The config file {} could not be opened.", p.display());
-                        return None;
-                    }
-                    let file = r.unwrap(); //This unwrap is OK since we just checked r is not err
-                    let r: Result<workerlib::combine_configs::ConfigFile, _> =
-                        serde_ini::from_read(file);
-                    //TODO also read from YAML files, is anyone is using them?
-                    if r.is_err() {
-                        tracing::warn!(
-                            "The config file {} was invalid: {:?}",
-                            p.display(),
-                            r.err()
-                        );
-                        return None;
-                    }
-                    //eprintln!("The config file content:{:?}.", r);
-                    r.ok()
-                })
-                .map(|c| c.config)
-                .chain(std::iter::once(
-                    workerlib::combine_configs::PartialArguments {
-                        working_area: Some(args.lorry_working_area.clone()), // given we know the usage of the partialArguments will not outlive `mirror`, could we try to avoid this clone?
-                        mirror_server_base_push_url: args.downstream_server.clone(),
-                        mirror_server_base_fetch_url: args.downstream_server.clone(),
-                        pull_only: None,
-                        verbose: None,
-                        repack: None,
-                        bundle: None,
-                        bundle_dest: None,
-                        tarball: None,
-                        tarball_destination: None,
-                        keep_multiple_backups: None,
-                        push_options: None,
-                        check_certs: None,
-                        test_parsing_only: None,
-                        log: None,
-                        log_level: None,
-                    },
-                )),
-        )
-    };
-
+    args: std::sync::Arc<MinionArguments>,
+) -> JoinHandle<Result<(), workerlib::MirroringError>> {
     //tracing::debug!("Running job {} on {}", j.job_id, j.path,);
-
-    let v = worker_args.verbose_logging;
-
-    //TODO don't make use of binary_woker::handle_lorries. Use workerlib::mirror,
-    //TODO but that means code duplication, wouldn't it?
-    //TODO perhaps make verbose = false? Anytime it's used, we're getting data logged *anyway*
-    let mirror_process_handle =
-        tokio::spawn(
-            async move { workerlib::mirror(&lorry_name, &lorry_spec, &worker_args).await },
-        );
-
-    (mirror_process_handle, tx, rx, v)
+    tokio::spawn(async move {
+        workerlib::mirror(&lorry_name, &lorry_spec, &args.mirroring_settings).await
+    })
 }
 
 ///connect to the controller service specified in args.
