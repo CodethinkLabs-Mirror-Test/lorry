@@ -43,8 +43,8 @@ pub(crate) async fn remove_ghost_jobs(
         let job_info = db.get_job_info(job_id).await;
         match job_info {
             Ok(job_info) => {
-                let last_updated = job_info.updated;
-                let lorry_info = db.get_lorry_info(&job_info.path).await;
+                let last_updated = job_info.updated();
+                let lorry_info = db.get_lorry_info(job_info.path()).await;
 
                 match lorry_info {
                     Ok(lorry_info) => {
@@ -56,7 +56,7 @@ pub(crate) async fn remove_ghost_jobs(
                     }
                     Err(e) => uncertain_jobs.push(UnknownJob {
                         id: job_id,
-                        path: Some(job_info.path),
+                        path: Some(job_info.path().to_string()),
                         err: format!("{e:?}"),
                     }),
                 }
@@ -71,22 +71,22 @@ pub(crate) async fn remove_ghost_jobs(
 
     let mut succeeded_ghost_jobs = Vec::<StoppedJob>::new();
     for ghost_job in ghost_jobs {
-        if let Err(e) = db.set_kill_job(ghost_job.job_id, true).await {
+        if let Err(e) = db.set_kill_job(ghost_job.job_id(), true).await {
             failed_ghosts.push(FailedJob {
-                id: ghost_job.job_id,
-                path: ghost_job.path,
+                id: ghost_job.job_id(),
+                path: ghost_job.path().to_string(),
                 err: format!("{e:?}"),
             });
             continue;
         }
 
-        db.append_to_job_output(ghost_job.job_id, "\nTERMINATED DUE TO GHOST TIMEOUT")
+        db.append_to_job_output(ghost_job.job_id(), "\nTERMINATED DUE TO GHOST TIMEOUT")
             .await
             .ok(); // Continue working if this fails becuase this is just a nicety and not necessary for function
 
         let set_exit_status = db
             .set_job_exit(
-                ghost_job.job_id,
+                ghost_job.job_id(),
                 super::comms::JobFinishedResults {
                     exit_code: 127,
                     disk_usage: super::comms::DiskUsage::new(-1),
@@ -95,12 +95,12 @@ pub(crate) async fn remove_ghost_jobs(
             )
             .await;
 
-        let set_job_finished = db.set_running_job(&ghost_job.path, None).await;
+        let set_job_finished = db.set_running_job(ghost_job.path(), None).await;
 
         if let Err(e) = set_exit_status.and(set_job_finished) {
             failed_ghosts.push(FailedJob {
-                id: ghost_job.job_id,
-                path: ghost_job.path,
+                id: ghost_job.job_id(),
+                path: ghost_job.path().to_string(),
                 err: format!("{e:?}"),
             });
             continue;
@@ -108,13 +108,13 @@ pub(crate) async fn remove_ghost_jobs(
 
         tracing::info!(
             "Successfully halted ghost job {} ({})",
-            ghost_job.job_id,
-            ghost_job.path
+            ghost_job.job_id(),
+            ghost_job.path().to_string()
         );
 
         succeeded_ghost_jobs.push(StoppedJob {
-            id: ghost_job.job_id,
-            path: ghost_job.path,
+            id: ghost_job.job_id(),
+            path: ghost_job.path().to_string(),
         })
     }
 

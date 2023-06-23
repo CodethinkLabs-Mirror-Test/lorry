@@ -647,19 +647,31 @@ impl PartialOrd for MaxJobs {
 //TODO this struct is a bit of a mess due to some fields being pub. consider tidying this
 #[derive(sqlx::FromRow)]
 pub(crate) struct JobRow {
-    pub job_id: comms::JobId,
+    job_id: comms::JobId,
     host: String,
     pid: i64,
     started: comms::TimeStamp,
     ended: Option<comms::TimeStamp>,
-    pub updated: comms::TimeStamp,
+    updated: comms::TimeStamp,
     kill: bool,
-    pub path: String,
+    path: String,
     exit: Option<i64>,
     disk_usage: Option<i64>,
     //output: todo!()
 }
+impl JobRow {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
 
+    pub fn job_id(&self) -> comms::JobId {
+        self.job_id
+    }
+
+    pub fn updated(&self) -> comms::TimeStamp {
+        self.updated
+    }
+}
 impl From<JobRow> for comms::JobInfo {
     fn from(value: JobRow) -> Self {
         Self { kill: value.kill }
