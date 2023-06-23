@@ -257,7 +257,7 @@ fn ready_to_run(lorry_row: &state_db::LorryEntry, now: super::comms::TimeStamp) 
 }
 
 #[derive(thiserror::Error, Debug)]
-pub(crate) enum JobGivingError {
+pub enum JobGivingError {
     //TODO include actual DB request that failed?
     #[error("Error occurred during some database operation")]
     DBOperationError(#[from] sqlx::Error),
@@ -270,7 +270,7 @@ pub(crate) enum JobGivingError {
 }
 
 impl JobGivingError {
-    fn trace_error(self) -> () {
+    fn trace_error(self) {
         let (status, err_msg) = match self {
             JobGivingError::DBOperationError(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,

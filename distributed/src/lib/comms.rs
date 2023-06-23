@@ -105,7 +105,7 @@ pub struct Job {
     pub purge_cutoff: TimeStamp, //If the working copies were mirrored before this date, delete them
 }
 
-#[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug)]
+#[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug, PartialEq)]
 #[serde(transparent)]
 #[sqlx(transparent)]
 pub struct JobId(i64);
@@ -212,6 +212,14 @@ impl std::ops::Add<Interval> for TimeStamp {
 
     fn add(self, rhs: Interval) -> Self::Output {
         TimeStamp(self.0 + rhs.0)
+    }
+}
+
+impl std::ops::Mul<i64> for Interval {
+    type Output = Self;
+
+    fn mul(self, rhs: i64) -> Self::Output {
+        Self(self.0 * rhs)
     }
 }
 

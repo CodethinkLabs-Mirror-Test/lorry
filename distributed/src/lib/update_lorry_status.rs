@@ -5,13 +5,28 @@ use axum::{extract::State, http::StatusCode, Json};
 // TODO handle failure to parse status_msg
 // TODO unsure as to if this is a good way to handle errors. Return status codes? that's not useful to the reciver though.  "Fallible handler"? axum::error_handling::HandleError::new()?
 
+#[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn update_lorry_status(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
     Json(status_msg): Json<comms::StatusUpdate>,
-) -> Result<Json<<comms::StatusUpdate as comms::Communication>::Response>, UpdateLorryStatusError> {
+) -> Json<<comms::StatusUpdate as comms::Communication>::Response> {
+    update_status_body(status_msg, db, app_settings)
+        .await
+        .map_err(|e| e.trace_error())
+        .unwrap_or(
+            super::comms::JobInfo { kill: false }, //by default, we'd rather not tell the minion to stop the jobs it's running on
+        )
+        .into()
+}
+
+async fn update_status_body(
+    status_msg: comms::StatusUpdate,
+    db: state_db::StateDatabase,
+    app_settings: super::ControllerSettings,
+) -> Result<<comms::StatusUpdate as comms::Communication>::Response, UpdateLorryStatusError> {
     if !status_msg.stdout.is_empty() {
-        db.append_to_job_output(status_msg.job_id, status_msg.stdout)
+        db.append_to_job_output(status_msg.job_id, &status_msg.stdout)
             .await?;
     }
 
@@ -62,7 +77,7 @@ pub(crate) async fn update_lorry_status(
 
     let obj: comms::JobInfo = db.get_job_info(status_msg.job_id).await?.into();
     tracing::debug!("Returning job = {:?}", obj);
-    Ok(obj.into())
+    Ok(obj)
 }
 
 async fn time_to_die(
@@ -76,18 +91,21 @@ async fn time_to_die(
     Ok(age >= lorry_info.lorry_timeout)
 }
 
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Debug, serde::Serialize)]
 pub(crate) enum UpdateLorryStatusError {
     //TODO include actual request that failed?
     #[error("Error occurred during some database operation")]
-    DBOperationError(#[from] sqlx::Error),
+    DBOperationError(
+        #[from]
+        #[serde(serialize_with = "super::dump_debug")]
+        sqlx::Error,
+    ),
     #[error("There was an error trying to find the path (??? TODO what is that)")]
     CouldNotFigureWhichInstanceYouAre(#[from] state_db::FindLorryRunningJobError),
 }
 
-//TODO I do hope this is not the most appropriate place to put error logging...
-impl axum::response::IntoResponse for UpdateLorryStatusError {
-    fn into_response(self) -> axum::response::Response {
+impl UpdateLorryStatusError {
+    fn trace_error(self) {
         let (status, err_msg) = match self {
             UpdateLorryStatusError::DBOperationError(e) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, format!("{}", e))
@@ -114,7 +132,6 @@ impl axum::response::IntoResponse for UpdateLorryStatusError {
                 ),
             },
         };
-
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
+        tracing::error!("Error occured with updating job: {}", err_msg)
     }
 }

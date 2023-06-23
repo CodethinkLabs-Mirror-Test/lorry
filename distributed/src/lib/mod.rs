@@ -7,19 +7,20 @@ use axum::{
 
 use sqlx::migrate::MigrateDatabase;
 
-mod give_job;
+pub mod give_job;
 pub mod state_db;
 mod update_lorry_status;
 
 //TODO make these pub(crate) instead and figure out which types specifically need to be made public
 pub mod comms;
 pub mod downstream;
-pub(crate) mod hosts;
+pub mod hosts;
 pub mod list_jobs;
 pub mod list_lorries;
 pub mod minion;
 pub mod purge_repo;
 pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
+pub mod remove_ghost_jobs;
 pub(crate) mod upstream;
 
 use comms::Communication;
@@ -44,7 +45,12 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
         .route(comms::JobRequest::PATH, post(give_job::give_job_to_worker))
         .route("/1.0/read-configuration", get(read_config::read_config))
         .route("/1.0/list-lorries", get(list_lorries::list_all_lorries))
+        .route("/1.0/list-jobs", get(list_jobs::list_all_jobs))
         .route("/1.0/purge", post(purge_repo::purge_repo))
+        .route(
+            "/1.0/remove-ghost-jobs",
+            get(remove_ghost_jobs::remove_ghost_jobs),
+        )
         .with_state((pool, app_settings))
     // TODO try to convert some more of these to GET as they don't accept any data from the client
     //TODO shouldn't I change the 1.0's to 2.0's, given this is, well, Lorry 2? Or even drop them all together?
@@ -61,4 +67,13 @@ pub struct ControllerSettings {
 
     ///branch of the repo containing the config
     pub confgit_branch: String,
+}
+
+//TODO place this in some common functions module
+/// This is used so we can return sqlx::Error s wrapped nicely as a JSON value
+pub(crate) fn dump_debug<S>(val: impl std::fmt::Debug, s: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    s.serialize_str(&format!("{:?}", val))
 }
