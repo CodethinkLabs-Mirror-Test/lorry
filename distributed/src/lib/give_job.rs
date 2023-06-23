@@ -7,6 +7,8 @@ use workerlib::lorry_specs::SingleLorry;
 
 use super::comms;
 
+//TODO: what if, instead of returning an Option<Job>, we treated None as a non-OK response type?
+
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn give_job_to_worker(

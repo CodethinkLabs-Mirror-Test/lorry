@@ -7,15 +7,14 @@ use axum::{extract::State, http::StatusCode, Json};
 #[tracing::instrument]
 pub(crate) async fn list_all_lorries(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Json<Result<Vec<LorryResult>, ListAllLorriesAsJsonError>> {
+) -> Result<Json<Vec<LorryResult>>, ListAllLorriesAsJsonError> {
     get_all_lorries(db, app_settings)
         .await
         .map_err(ListAllLorriesAsJsonError::DBError)
-        .into()
+        .map(Json::from)
 }
-#[derive(thiserror::Error, Debug, serde::Serialize)]
+#[derive(thiserror::Error, Debug)]
 pub(crate) enum ListAllLorriesAsJsonError {
-    #[serde(serialize_with = "super::dump_debug")]
     #[error("Error occurred during database operation")]
     DBError(#[from] sqlx::Error),
 }
@@ -29,9 +28,12 @@ impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
             ),
         };
 
-        tracing::error!("Error at giving job: {}", err_msg);
+        //TODO is it worth logging this error to the database?
+        //Firstly, it's not critical to operation.
+        //Secondly, the only possible error is a DB error, so odds are the write will fail too.
+        tracing::error!("Error at listing all lorries: {}", err_msg);
 
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
+        (status, err_msg).into_response()
     }
 }
 

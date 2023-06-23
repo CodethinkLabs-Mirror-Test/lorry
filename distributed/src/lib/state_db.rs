@@ -626,6 +626,7 @@ impl StateDatabase {
             })
             .map(|_| ())
     }
+
 }
 
 #[derive(PartialEq, Eq)]

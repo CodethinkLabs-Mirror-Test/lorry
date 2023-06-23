@@ -19,7 +19,7 @@ use super::state_db;
 #[tracing::instrument]
 pub(crate) async fn remove_ghost_jobs(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Json<Result<GhostBustingResults, GhostBustingError>> {
+) -> Result<Json<GhostBustingResults>, GhostBustingError> {
     let running_jobs = match db
         .get_running_jobs()
         .await
@@ -122,14 +122,14 @@ pub(crate) async fn remove_ghost_jobs(
         stopped_ghosts: succeeded_ghost_jobs,
         failed_to_stop: failed_ghosts,
         failed_to_check: uncertain_jobs,
-    })
-    .into()
+    }
+    .into())
 }
 
-#[derive(thiserror::Error, Debug, serde::Serialize)]
+#[derive(thiserror::Error, Debug)]
 pub(crate) enum GhostBustingError {
     #[error(transparent)]
-    CouldNotGetRunningJobs(#[serde(serialize_with = "super::dump_debug")] sqlx::Error),
+    CouldNotGetRunningJobs(sqlx::Error),
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

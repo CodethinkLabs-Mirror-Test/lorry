@@ -210,11 +210,9 @@ async fn wait_for_mirror(
         let r = response.status().is_success();
         assert!(r);
         let jsons = response.text().await.unwrap();
-        let lorries = serde_json::from_str::<
-            Result<Vec<distributed::list_lorries::LorryResult>, String>,
-        >(jsons.as_str())
-        .unwrap()
-        .unwrap();
+        let lorries =
+            serde_json::from_str::<Vec<distributed::list_lorries::LorryResult>>(jsons.as_str())
+                .unwrap();
         tracing::debug!("lorries returned: {:?}", lorries);
         let my_lorry = lorries
             .into_iter()
@@ -282,7 +280,6 @@ async fn update_controller_config(controller_addr: &url::Url) {
         assert!(r);
     }
 }
-
 
 async fn set_up_minion(
     temp_dir: &TempDir,
@@ -553,7 +550,7 @@ async fn purge() {
                     .to_str()
                     .unwrap()
                     .to_string()],
-                timeout: distributed::comms::Interval::new(60), 
+                timeout: distributed::comms::Interval::new(60),
             },
         )],
     );
@@ -821,7 +818,7 @@ async fn remove_ghost_jobs() {
                     .to_str()
                     .unwrap()
                     .to_string()],
-                timeout: distributed::comms::Interval::new(60), 
+                timeout: distributed::comms::Interval::new(60),
             },
         )],
     );
@@ -952,10 +949,8 @@ async fn remove_ghost_jobs() {
     let body = response.text().await.unwrap();
 
     //We treat the error type as a string, becuase we don't want to parse it anyway, and it would require implementing Deserialize on it.
-    let body =
-        serde_json::from_str::<Result<Vec<distributed::list_jobs::JobResult>, String>>(&body)
-            .expect("should not fail to parse!")
-            .expect("Should not be err!");
+    let body = serde_json::from_str::<Vec<distributed::list_jobs::JobResult>>(&body)
+        .expect("should not fail to parse!");
 
     assert!(body.len() == 1);
 
@@ -971,11 +966,8 @@ async fn remove_ghost_jobs() {
 
     let response = request.send().await.unwrap();
     let body = response.text().await.unwrap();
-    let body = serde_json::from_str::<
-        Result<distributed::remove_ghost_jobs::GhostBustingResults, String>,
-    >(&body)
-    .unwrap()
-    .unwrap();
+    let body =
+        serde_json::from_str::<distributed::remove_ghost_jobs::GhostBustingResults>(&body).unwrap();
 
     assert_eq!(body.failed_to_check.len(), 0);
     assert_eq!(body.failed_to_stop.len(), 0);
@@ -992,10 +984,8 @@ async fn remove_ghost_jobs() {
     let body = response.text().await.unwrap();
 
     //We treat the error type as a string, becuase we don't want to parse it anyway, and it would require implementing Deserialize on it.
-    let body =
-        serde_json::from_str::<Result<Vec<distributed::list_jobs::JobResult>, String>>(&body)
-            .expect("should not fail to parse!")
-            .expect("Should not be err!");
+    let body = serde_json::from_str::<Vec<distributed::list_jobs::JobResult>>(&body)
+        .expect("should not fail to parse!");
 
     assert!(body.len() == 1);
 

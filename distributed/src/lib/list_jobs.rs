@@ -5,20 +5,16 @@ use axum::{extract::State, http::StatusCode, Json};
 #[tracing::instrument]
 pub(crate) async fn list_all_jobs(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Json<Result<Vec<JobResult>, ListAllJobsAsJsonError>> {
+) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
     get_all_jobs(db, app_settings)
         .await
         .map_err(ListAllJobsAsJsonError::DBError)
-        .into()
+        .map(Json::from)
 }
-#[derive(thiserror::Error, Debug, serde::Serialize)]
+#[derive(thiserror::Error, Debug)]
 pub(crate) enum ListAllJobsAsJsonError {
     #[error("Error occurred during database operation")]
-    DBError(
-        #[from]
-        #[serde(serialize_with = "super::dump_debug")]
-        sqlx::Error,
-    ),
+    DBError(#[from] sqlx::Error),
 }
 
 impl axum::response::IntoResponse for ListAllJobsAsJsonError {
@@ -30,9 +26,13 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
             ),
         };
 
-        tracing::error!("Error at giving job: {}", err_msg);
+        //TODO is it worth logging this error to the database?
+        //Firstly, it's not critical to operation.
+        //Secondly, the only possible error is a DB error, so odds are the write will fail too.
 
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
+        tracing::error!("Error at listing running jobs: {}", err_msg);
+
+        (status, err_msg).into_response()
     }
 }
 
