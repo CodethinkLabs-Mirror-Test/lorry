@@ -92,6 +92,8 @@ pub struct PartialArguments {
     #[serde(rename = "working-area")]
     pub working_area: Option<PathBuf>,
 
+    // TODO these two are always set to the same value; minion explcitly sets them that way, might be worth merging them
+    // especially given that these names are hardly the clearest in the world, they could use a rename
     ///base URL to use for pushing to mirror server
     #[arg(long = "mirror-base-url-push")]
     #[serde(rename = "mirror-base-url-push")]

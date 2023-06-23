@@ -124,8 +124,8 @@ async fn add_matching_lorries_to_statedb(
                 .configuration_directory
                 .join(CONFIG_FILENAME)
                 .parent()
-                .expect("We should have a parent, we JUST APPENDED SOEMTHING TO IT") //TODo need we do this? perhaps we can just take config_directloy. but CONFIG_FILENAME could be a nesting...
-                .join(i);
+                .expect("We should have a parent, we JUST APPENDED SOEMTHING TO IT") 
+                .join(i); //This may seem a bit circuiticious; the rationalse is that CONFIG_FILENAME may have multiple components, so the call to parent() won't necessarily just pop it off
 
             tracing::debug!("path= {:?}", &l);
             l
@@ -307,15 +307,11 @@ pub(crate) enum ReadConfigError {
 async fn get_confgit(
     app_settings: &super::ControllerSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if app_settings.debug_real_confgit {
-        let confdir = &app_settings.configuration_directory;
-        if !confdir.exists() {
-            git_clone_confgit(app_settings, confdir).await
-        } else {
-            update_confgit(app_settings, confdir).await
-        }
+    let confdir = &app_settings.configuration_directory;
+    if !confdir.exists() {
+        git_clone_confgit(app_settings, confdir).await
     } else {
-        Ok(())
+        update_confgit(app_settings, confdir).await
     }
 }
 #[tracing::instrument]

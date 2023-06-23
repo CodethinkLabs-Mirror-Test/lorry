@@ -5,6 +5,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    str::FromStr,
     sync::atomic::{AtomicU16, Ordering},
 };
 
@@ -288,59 +289,44 @@ async fn update_controller_config(controller_addr: &url::Url) {
     }
 }
 
-fn create_minion_config(minion_config_dir: &Path, downstream: &Path) -> PathBuf {
-    let minion_conf_path = minion_config_dir.join("minion.conf");
-    std::fs::create_dir(minion_config_dir).unwrap();
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .open(&minion_conf_path)
-        .expect("Failed to open file for writing");
-
-    let minion_config_contents = format!(
-        "[config]
-mirror-base-url-push = {0}
-mirror-base-url-fetch = {0}
-#working-area = /data/working-area
-bundle = never
-tarball = never
-verbose = no
-log = stderr
-log-level = debug
-test-parsing-only = false",
-        downstream.to_str().unwrap().to_string()
-    ); //TODO mirror-base-url-fetch is kinda badly named; it's the *downstrea* iirc but used only for LFS.
-
-    write!(f, "{}", minion_config_contents).expect("failed to write config");
-
-    minion_conf_path
-}
-
 async fn set_up_minion(
     temp_dir: &TempDir,
     downstream: &Path,
     controller_addr: &url::Url,
 ) -> (tokio::task::JoinHandle<()>, PathBuf, PathBuf) {
     let minion_config_dir = temp_dir.path().join("minion_config");
-    let minion_conf_path = create_minion_config(&minion_config_dir, &downstream);
 
     let minion_working_area = temp_dir.path().join("minion_working_dir");
 
     let client_handle = tokio::spawn({
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
         let controller_addr = controller_addr.clone();
-        let t = minion_working_area.clone();
+        let workd = minion_working_area.clone();
+        let downstream = downstream.to_path_buf();
         async move {
             let client_args = distributed::minion::MinionArguments {
                 controller_address: controller_addr,
                 controller_timeout: std::time::Duration::from_secs(10),
                 sleep: std::time::Duration::from_secs(5),
-                lorry_config_files: vec![minion_conf_path], //TODO would prefer to pass a config object directly...
-                lorry_working_area: t,
-                proxy_config: None, //This isn't actually used inside `work` anyway, it's should be broken out of this struct
-                downstream_server: None,
+                mirroring_settings: workerlib::Arguments {
+                    working_area: workd.clone(),
+                    mirror_server_base_push_url: downstream.clone().to_str().unwrap().to_string(),
+                    mirror_server_base_fetch_url: downstream.clone().to_str().unwrap().to_string(),
+                    pull_only: false,
+                    verbose_logging: false,
+                    repack: false,
+                    should_we_bundle: workerlib::WhenToOperate::Never,
+                    bundle_destination: workd.clone(), //isn't used anyway so may as well pass it this
+                    should_we_tarball: workerlib::WhenToOperate::Never,
+                    tarball_destination: workd.clone(), //isn't used anyway so may as well pass it this
+                    keep_multiple_backups: false,
+                    push_options: vec![],
+                    check_ssl_certificates: false,
+                    transmitter: tx,
+                },
             };
 
-            distributed::minion::work(&client_args).await;
+            distributed::minion::work(client_args, &mut rx).await;
         }
     });
 
@@ -471,7 +457,6 @@ async fn one_mirror_one_job() {
         )
         .await
         .unwrap(),
-        debug_real_confgit: true,
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
@@ -592,8 +577,6 @@ async fn purge() {
         )
         .await
         .unwrap(),
-
-        debug_real_confgit: true,
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
