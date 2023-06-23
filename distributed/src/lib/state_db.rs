@@ -627,6 +627,18 @@ impl StateDatabase {
             .map(|_| ())
     }
 
+
+   //TODO make this take 
+    #[tracing::instrument]
+    pub(crate) async fn record_error(
+        &self,
+        error: &str,
+        endpoint: &str,
+        for_lorry: Option<&str>, //TODO this is a lorry path, consider making this its own type
+        timestamp: super::comms::TimeStamp
+    ) -> Result<SqliteQueryResult, sqlx::Error> {
+        todo!()
+    }
 }
 
 #[derive(PartialEq, Eq)]

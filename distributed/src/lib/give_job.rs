@@ -17,7 +17,7 @@ pub(crate) async fn give_job_to_worker(
 ) -> Json<<comms::JobRequest as Communication>::Response> {
     get_job(&db, &app_settings, &job_request)
         .await
-        .map_err(|e| e.trace_error())
+        .map_err(trace_error)
         .ok()
         .flatten()
         .into()
@@ -259,7 +259,7 @@ fn ready_to_run(lorry_row: &state_db::LorryEntry, now: super::comms::TimeStamp) 
 }
 
 #[derive(thiserror::Error, Debug)]
-pub enum JobGivingError {
+pub(crate) enum JobGivingError {
     //TODO include actual DB request that failed?
     #[error("Error occurred during some database operation")]
     DBOperationError(#[from] sqlx::Error),
@@ -272,8 +272,8 @@ pub enum JobGivingError {
 }
 
 impl JobGivingError {
-    fn trace_error(self) {
-        let (status, err_msg) = match self {
+    fn trace_error(self) -> () {
+        let (status, err_msg) = match &self {
             JobGivingError::DBOperationError(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Internal database error: {}", e),

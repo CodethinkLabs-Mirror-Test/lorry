@@ -22,6 +22,7 @@ pub mod purge_repo;
 pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
 pub mod remove_ghost_jobs;
 pub(crate) mod upstream;
+pub(crate) mod report_errors;
 
 use comms::Communication;
 
@@ -51,6 +52,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
             "/1.0/remove-ghost-jobs",
             get(remove_ghost_jobs::remove_ghost_jobs),
         )
+        .route("/1.0/errors", get(report_errors::report_errors))
         .with_state((pool, app_settings))
     // TODO try to convert some more of these to GET as they don't accept any data from the client
     //TODO shouldn't I change the 1.0's to 2.0's, given this is, well, Lorry 2? Or even drop them all together?

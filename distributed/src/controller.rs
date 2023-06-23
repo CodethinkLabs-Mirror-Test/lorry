@@ -69,8 +69,9 @@ pub(crate) async fn work(args: ControllerArguments) {
     };
 
     let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
-    axum::Server::bind(&addr)
-        .serve(distributed::app(db_url, settings).await.into_make_service())
-        .await
-        .expect("Failed to run server..");
+    let app = distributed::app(db_url, settings).await.into_make_service();
+    let server_future = axum::Server::bind(&addr).serve(app);
+
+    //TODO run this is parallel with the icinga2 monitoring task
+    server_future.await.expect("Failed to run server..");
 }
