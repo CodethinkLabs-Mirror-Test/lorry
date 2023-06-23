@@ -72,6 +72,7 @@ async fn run_job(
                             comms::JobExitStatus::failure(get_lorry_disk_usage(&j.lorry_name, args.as_ref()).await),
                             args.as_ref(),
                         ).await;
+                        return; // we shouldn't attempt to mirror further.
                     }
                 }
             }
@@ -100,17 +101,15 @@ async fn run_job(
         if kill_signal {
             tracing::debug!("Recieved signal to kill job");
             //we recieved the kill signal from the controller, kill the running process and clean up
-            //From the original:
-            /*
-            # FIXME: The job may have produced more output while
-            # we were talking to WEBAPP. We are not polling the
-            # process again, here. This should be fixed. However,
-            # since the process may be in an unkillable state (D
-            # state, for example), we also can't wait here until
-            # it actually dies. Thus, this needs thinking.
-            */
             let exit = kill_job(process_handle, &j.lorry_name, args.as_ref()).await;
-
+            args.mirroring_settings
+                .transmitter
+                .send((
+                    logging::LogLevel::Debug,
+                    "--RECIEVED KILL SIGNAL FROM CONTROLLER--".to_string(),
+                ))
+                .ok();
+            reciever.close();
             let remaining_log = {
                 let mut b = Vec::new();
                 while let Ok((l, msg)) = reciever.try_recv() {
@@ -258,7 +257,7 @@ async fn poll_job(
         //TODO docs say that if the timout happens first, then the future is *cancelled*. Does this mean process_output is dropped,or that the next message is lost, or that it is reverted to the previous state?
             match tokio::time::timeout(Duration::from_secs(10), reciever.recv()).await {
                 Ok(results) => match results {
-                    Some((log_level, msg)) => format!("{}:{}", log_level, msg),
+                    Some((log_level, msg)) => format!("{}:{}\n", log_level, msg),
                     None => panic!("Minion message channel was closed! This shouldn't ever happen."), //The channel was closed. This should never happen, since it requires `worker` to panic (it's a library, it shouldn't), or be cancelled (we don't cancel it)
                 },
                 Err(_) => {

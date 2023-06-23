@@ -40,7 +40,9 @@ pub type Sender = tokio::sync::mpsc::UnboundedSender<(LogLevel, String)>;
 pub type Reciever = tokio::sync::mpsc::UnboundedReceiver<(LogLevel, String)>;
 
 pub async fn debug<'a>(msg: impl Into<String>, tx: &Sender) {
-    tx.send((LogLevel::Debug, msg.into())).unwrap(); //it's OK to unwrap here, since this can only panic if the caller drops their reciever.
+    // it's OK to unwrap here, since this can only panic if the caller drops their reciever.
+    // If that's the case, the caller should already have stopped the process calling this
+    tx.send((LogLevel::Debug, msg.into())).unwrap(); 
 }
 
 pub async fn progress<'a>(msg: impl Into<String>, verbose: bool, tx: &Sender) {
