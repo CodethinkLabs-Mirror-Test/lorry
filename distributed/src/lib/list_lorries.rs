@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::comms;
 
 use super::state_db;
@@ -6,9 +8,9 @@ use axum::{extract::State, http::StatusCode, Json};
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn list_all_lorries(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<Vec<LorryResult>>, ListAllLorriesAsJsonError> {
-    get_all_lorries(db, app_settings)
+    get_all_lorries(&db, app_settings)
         .await
         .map_err(ListAllLorriesAsJsonError::DBError)
         .map(Json::from)
@@ -62,7 +64,7 @@ pub struct LorryResult {
 
 #[tracing::instrument]
 async fn get_all_lorries(
-    db: state_db::StateDatabase,
+    db: &state_db::StateDatabase,
     app_settings: super::ControllerSettings,
 ) -> Result<Vec<LorryResult>, sqlx::Error> {
     //let now = db.get_current_time().await;

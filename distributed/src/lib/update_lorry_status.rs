@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::comms;
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
@@ -8,10 +10,10 @@ use axum::{extract::State, http::StatusCode, Json};
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn update_lorry_status(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
     Json(status_msg): Json<comms::StatusUpdate>,
 ) -> Json<<comms::StatusUpdate as comms::Communication>::Response> {
-    update_status_body(status_msg, db, app_settings)
+    update_status_body(status_msg, &db)
         .await
         .map_err(|e| e.trace_error())
         .unwrap_or(
@@ -22,8 +24,7 @@ pub(crate) async fn update_lorry_status(
 
 async fn update_status_body(
     status_msg: comms::StatusUpdate,
-    db: state_db::StateDatabase,
-    app_settings: super::ControllerSettings,
+    db: &state_db::StateDatabase,
 ) -> Result<<comms::StatusUpdate as comms::Communication>::Response, UpdateLorryStatusError> {
     if !status_msg.stdout.is_empty() {
         db.append_to_job_output(status_msg.job_id, &status_msg.stdout)
@@ -41,7 +42,7 @@ async fn update_status_body(
             tracing::info!("Job ended! (but not neccessarily successfully)");
             let job_output = if !status_msg.exit_status.is_success() {
                 let d = db.get_job_output(status_msg.job_id).await?;
-                tracing::debug!("Job failed:{}", &d);
+                tracing::warn!("Job failed:{}", &d);
                 d
             } else {
                 //TODO added this for dbug. Should we keep this? Don't know if we want to keep a pile of logs for lorries that have passed OK
@@ -64,7 +65,7 @@ async fn update_status_body(
             .await?;
         }
         comms::JobExitStatus::Running => {
-            if time_to_die(&db, status_msg.job_id, &lorry_info).await? {
+            if time_to_die(db, status_msg.job_id, &lorry_info).await? {
                 tracing::warn!(
                     "Job {} has been running for too long, marking it to be killed.",
                     status_msg.job_id

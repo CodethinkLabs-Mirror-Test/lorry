@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::upstream;
 
 use super::comms::Communication;
@@ -12,7 +14,7 @@ use super::comms;
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn give_job_to_worker(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
     Json(job_request): Json<comms::JobRequest>,
 ) -> Json<<comms::JobRequest as Communication>::Response> {
     get_job(&db, &app_settings, &job_request)

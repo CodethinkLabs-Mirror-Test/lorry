@@ -8,6 +8,8 @@
 //TODO call this on startup; when we are started there is the possibility a job was running when the whole system was
 // previously shut down, which would leave a job as a ghost
 
+use std::sync::Arc;
+
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
@@ -18,7 +20,7 @@ use super::state_db;
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn remove_ghost_jobs(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<GhostBustingResults>, GhostBustingError> {
     let running_jobs = match db
         .get_running_jobs()
@@ -27,7 +29,7 @@ pub(crate) async fn remove_ghost_jobs(
     {
         Ok(v) => v,
         Err(e) => {
-            return Err(e).into();
+            return Err(e);
         }
     };
 

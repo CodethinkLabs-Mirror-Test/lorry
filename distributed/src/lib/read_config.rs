@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::{path::{Path, PathBuf}, sync::Arc};
 
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
@@ -11,7 +11,7 @@ use super::state_db;
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn read_config(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<String>, ReadConfigError> {
     get_confgit(&app_settings)
         .await

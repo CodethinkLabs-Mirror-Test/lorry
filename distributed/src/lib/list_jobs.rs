@@ -1,13 +1,15 @@
+use std::sync::Arc;
+
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
 
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn list_all_jobs(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
     //TODO: perhaps pre-sort to put running jobs up top and then sort by date issued?
-    get_all_jobs(db, app_settings)
+    get_all_jobs(&db, app_settings)
         .await
         .map_err(ListAllJobsAsJsonError::DBError)
         .map(Json::from)
@@ -53,7 +55,7 @@ pub struct JobResult {
 
 #[tracing::instrument]
 async fn get_all_jobs(
-    db: state_db::StateDatabase,
+    db: &state_db::StateDatabase,
     app_settings: super::ControllerSettings,
 ) -> Result<Vec<JobResult>, sqlx::Error> {
     //let now = db.get_current_time().await;

@@ -1,9 +1,11 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use axum::{
     routing::{get, post},
     Router,
 };
+
+use tracing_subscriber::{prelude::*, Layer};
 
 use sqlx::migrate::MigrateDatabase;
 
@@ -26,8 +28,14 @@ pub(crate) mod upstream;
 
 use comms::Communication;
 
+pub struct ControllerComponents {
+    pub router: Router,
+    pub writer: tokio::task::JoinHandle<()>,
+    pub logger_lifetime: tracing::subscriber::DefaultGuard,
+}
+
 //TODO should DB setup be here? This breaking up just really exists for testing puposes anyway...
-pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
+pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerComponents {
     if !sqlx::Sqlite::database_exists(db_url).await.unwrap() {
         sqlx::Sqlite::create_database(db_url).await.unwrap();
     }
@@ -36,9 +44,13 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
         .await
         .expect("Could not connect to the database");
 
+    let pool = Arc::new(pool);
+
     tracing::info!("finished connecting to DB");
+    let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
+
     //TODO our POST requests use JSON for the body. This is not the same as the python version, as urlencode does not make JSON.
-    Router::new()
+    let router = Router::new()
         .route(
             comms::StatusUpdate::PATH,
             post(update_lorry_status::update_lorry_status),
@@ -53,7 +65,13 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> Router {
             get(remove_ghost_jobs::remove_ghost_jobs),
         )
         .route("/1.0/errors", get(report_errors::report_errors))
-        .with_state((pool, app_settings))
+        .with_state((pool, app_settings));
+
+    ControllerComponents {
+        router,
+        writer: writer_handle,
+        logger_lifetime: tracer_lifetime,
+    }
 
     //TODO shouldn't I change the 1.0's to 2.0's, given this is, well, Lorry 2? Or even drop them all together?
 }
@@ -78,4 +96,96 @@ where
     S: serde::Serializer,
 {
     s.serialize_str(&format!("{:?}", val))
+}
+
+fn create_logger(
+    db: Arc<state_db::StateDatabase>,
+) -> (
+    tokio::task::JoinHandle<()>,
+    tracing::subscriber::DefaultGuard,
+) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+    let subscriber = tracing_subscriber::registry()
+        //.with(fmt::Layer::new().with_writer(std::io::stderr))
+        .with(
+            Logger::new(tx).with_filter(tracing_subscriber::filter::filter_fn(|m| {
+                m.level() == &tracing::Level::WARN
+                    || m.level() == &tracing::Level::ERROR
+                    || m.is_span()
+            })),
+        );
+    let g = tracing::subscriber::set_default(subscriber);
+
+    (
+        tokio::task::spawn(async move {
+            while let Some(e) = rx.recv().await {
+                //TODO fill in for_lorry
+                db.record_error(&e.error_message, &e.endpoint, None, e.timestamp)
+                    .await
+                    .ok();
+            }
+        }),
+        g,
+    )
+}
+
+struct Logger {
+    tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>,
+}
+
+#[derive(Debug)]
+struct ErrorLog {
+    error_message: String,
+    endpoint: String,
+    timestamp: comms::TimeStamp,
+}
+impl Logger {
+    pub fn new(tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>) -> Self {
+        Self { tx }
+    }
+}
+
+struct ConcatVisitor<'a> {
+    concatted: Vec<(&'a str, String)>,
+}
+
+impl ConcatVisitor<'_> {
+    pub fn new() -> Self {
+        ConcatVisitor { concatted: vec![] }
+    }
+}
+
+impl tracing::field::Visit for ConcatVisitor<'_> {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        self.concatted.push((field.name(), format!("{:?}", value)))
+    }
+}
+
+impl<S> tracing_subscriber::Layer<S> for Logger
+where
+    S: tracing::Subscriber,
+{
+    fn on_event(&self, event: &tracing::Event<'_>, ctx: tracing_subscriber::layer::Context<'_, S>) {
+        let mut concat_visitor = ConcatVisitor::new();
+        event.record(&mut concat_visitor);
+
+        //eprintln!("# of fields: {}", concat_visitor.concatted.len());
+
+        let error_msg = concat_visitor
+            .concatted
+            .into_iter()
+            .map(|(k, v)| format!("{} : {}", k, v))
+            .collect::<Vec<_>>()
+            .join(",\n");
+        //TODO also use CTX to get the span this occured in
+        //eprintln!("{}", error_msg);
+        //TODO fill in `endpoint` and `timestamp`
+        let message = ErrorLog {
+            error_message: error_msg,
+            endpoint: "".to_string(),
+            timestamp: comms::TimeStamp::new(0),
+        };
+        self.tx.send(message).expect("Logger reciever shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
+    }
 }

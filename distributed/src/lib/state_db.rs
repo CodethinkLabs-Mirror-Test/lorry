@@ -627,17 +627,31 @@ impl StateDatabase {
             .map(|_| ())
     }
 
+    //TODO make this take
 
-   //TODO make this take 
+    // UNDER ***NO*** CIRCUMSTANCE SHOULD YOU PUT A `tracing::error!` or `tracing::warn!` HERE
+    // BECUASE THE SYSTEM WILL ATTEMPT TO LOG THOSE TO DB, USING THIS VERY FUNCTION
+    // WHICH CAN RESULT IN AN INFINITE LOOP AS IT ERRORS AGAIN TRYING LOG ITS OWN ERROR
     #[tracing::instrument]
     pub(crate) async fn record_error(
         &self,
         error: &str,
         endpoint: &str,
         for_lorry: Option<&str>, //TODO this is a lorry path, consider making this its own type
-        timestamp: super::comms::TimeStamp
+        timestamp: super::comms::TimeStamp,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
-        todo!()
+        sqlx::query!(
+            "INSERT INTO errors ( error, occurred_at, for_lorry) VALUES (?,?,?)",
+            error,
+            endpoint,
+            for_lorry
+        )
+        .execute(&self.0)
+        .await
+        .map_err(|e| {
+            tracing::debug!("DB operation failed:{}", e);
+            e
+        })
     }
 }
 

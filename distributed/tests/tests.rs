@@ -345,21 +345,6 @@ fn create_lorry_files(
     dot_lorry_files_container
 }
 
-fn set_up_tracing_subscriber() {
-    tracing_subscriber::fmt()
-        .with_span_events(
-            tracing_subscriber::fmt::format::FmtSpan::NEW
-                | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
-        )
-        .with_file(true)
-        .with_line_number(true)
-        .with_max_level(tracing::Level::DEBUG)
-        .without_time()
-        .compact()
-        .try_init()
-        .ok();
-}
-
 fn get_controller_base_address() -> reqwest::Url {
     static PORT: AtomicU16 = AtomicU16::new(8080);
     let this_port = PORT.fetch_add(1, Ordering::AcqRel);
@@ -372,7 +357,6 @@ async fn one_mirror_one_job() {
     const TEST_LORRY_NAME: &str = "mrorr";
     const TEST_LORRY_PREFIX: &str = "upstream";
     const TEST_LORRY_PATH: &str = "upstream/mrorr";
-    set_up_tracing_subscriber();
 
     let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("1m1j");
@@ -454,9 +438,8 @@ async fn one_mirror_one_job() {
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
     };
 
-    let app = distributed::app(&db_url, app_settings)
-        .await
-        .into_make_service();
+    let controller = distributed::app(&db_url, app_settings).await;
+    let app = controller.router.into_make_service();
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     let mut server_handle = tokio::spawn(async move {
@@ -492,7 +475,6 @@ async fn purge() {
     const TEST_LORRY_PREFIX: &str = "prefix";
     const TEST_LORRY_PATH: &str = "prefix/mrorr";
 
-    set_up_tracing_subscriber();
     let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("purge");
 
@@ -573,9 +555,8 @@ async fn purge() {
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
     };
 
-    let app = distributed::app(&db_url, app_settings)
-        .await
-        .into_make_service();
+    let controller = distributed::app(&db_url, app_settings).await;
+    let app = controller.router.into_make_service();
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     //TODO I hope communication over localhost works...
@@ -648,7 +629,7 @@ async fn purge() {
             .write(true)
             .open(f)
             .unwrap()
-            .write("CORRUPTED FILE".as_bytes())
+            .write_all("CORRUPTED FILE".as_bytes())
             .unwrap();
     });
 
@@ -758,7 +739,6 @@ async fn remove_ghost_jobs() {
     const TEST_LORRY_PREFIX: &str = "upstream";
     const TEST_LORRY_PATH: &str = "prefix/mrorr";
 
-    set_up_tracing_subscriber();
     let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("purge");
 
@@ -840,9 +820,8 @@ async fn remove_ghost_jobs() {
         ),
     };
 
-    let app = distributed::app(&db_url, app_settings)
-        .await
-        .into_make_service();
+    let controller = distributed::app(&db_url, app_settings).await;
+    let app = controller.router.into_make_service();
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     let mut server_handle = tokio::spawn(async move {
@@ -896,8 +875,6 @@ async fn remove_ghost_jobs() {
             .expect("This request should not fail!")
             .expect("Should get a job!");
 
-    dbg!(&assigned_job);
-
     // wait some time, let the server run, for say,3 MIRRORING_INTERVALs. If we miss 3 mirroring cycles we certainly should be considered a ghost job!
     match tokio::time::timeout(
         std::time::Duration::from_secs(MIRRORING_INTERVAL as u64 * 3),
@@ -929,7 +906,7 @@ async fn remove_ghost_jobs() {
 
     let response = request.send().await.unwrap();
     let body = response.text().await.unwrap();
-    dbg!(&body);
+
     assert!(!server_handle.is_finished());
 
     assert!(
