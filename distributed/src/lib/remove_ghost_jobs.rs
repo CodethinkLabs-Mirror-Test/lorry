@@ -175,6 +175,8 @@ impl axum::response::IntoResponse for GhostBustingError {
             ),
         };
 
-        (status, axum::Json(serde_json::json!({ "error": err_msg }))).into_response()
+        tracing::error!("Failed to ");
+
+        (status, err_msg).into_response()
     }
 }

@@ -31,6 +31,12 @@ impl axum::response::IntoResponse for PurgeError {
             ),
         };
 
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
+        tracing::error!(
+            "Failed to set this repo to be deleted from disks: {}",
+            err_msg
+        ); //TODO get the path of the lorry that was accessed, so that the DB logger will also know
+        //Then again, thsi would be called from the purge_repo span
+
+        (status, err_msg).into_response()
     }
 }

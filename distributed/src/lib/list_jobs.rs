@@ -6,6 +6,7 @@ use axum::{extract::State, http::StatusCode, Json};
 pub(crate) async fn list_all_jobs(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
 ) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
+    //TODO: perhaps pre-sort to put running jobs up top and then sort by date issued?
     get_all_jobs(db, app_settings)
         .await
         .map_err(ListAllJobsAsJsonError::DBError)
@@ -30,7 +31,7 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
         //Firstly, it's not critical to operation.
         //Secondly, the only possible error is a DB error, so odds are the write will fail too.
 
-        tracing::error!("Error at listing running jobs: {}", err_msg);
+        tracing::error!("Error at listing jobs: {}", err_msg);
 
         (status, err_msg).into_response()
     }

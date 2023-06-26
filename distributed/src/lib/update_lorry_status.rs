@@ -133,5 +133,8 @@ impl UpdateLorryStatusError {
             },
         };
         tracing::error!("Error occured with updating job: {}", err_msg)
+        //TODO Supply the lorry path/job ID that had this failure.
+        //On the other hand, that data will be part of the span this function call is contained within
+        //Inside the StatusUpdate input struct
     }
 }

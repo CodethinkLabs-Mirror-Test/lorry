@@ -17,7 +17,7 @@ pub(crate) async fn give_job_to_worker(
 ) -> Json<<comms::JobRequest as Communication>::Response> {
     get_job(&db, &app_settings, &job_request)
         .await
-        .map_err(trace_error)
+        .map_err(|e| e.trace_error(&job_request))
         .ok()
         .flatten()
         .into()
@@ -28,10 +28,20 @@ async fn get_job(
     app_settings: &super::ControllerSettings,
     job_request: &comms::JobRequest,
 ) -> Result<<comms::JobRequest as Communication>::Response, JobGivingError> {
-    if db.get_running_queue().await? && !db.max_jobs_reached().await? {
-        let lorry_infos = db.get_all_lorries_info().await?;
+    if db
+        .get_running_queue()
+        .await
+        .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?
+        && !db
+            .max_jobs_reached()
+            .await
+            .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?
+    {
+        let lorry_infos = db
+            .get_all_lorries_info()
+            .await
+            .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?;
         let now = db.get_current_time().await;
-        tracing::debug!("{} potential lorries.", lorry_infos.len());
         for lorry_row in lorry_infos {
             if ready_to_run(&lorry_row, now) {
                 let path = lorry_row.path.clone();
@@ -42,7 +52,11 @@ async fn get_job(
                         // If we failed to issue this job, then we should set it as if it was run now. Otherwise,
                         // it will be legal to issue, and thus we'll likely try and fail to issue it next time
                         // a minion asks for a job, at which point we'll likely keep hitting the same errors
-                        db.set_last_run_time(&path,now).await.map_err(|e|{tracing::warn!("Ran into an error trying to updating the last run time of job {} to prevent it from being constantly issued: {e}",path);e})?;
+                        db.set_last_run_time(&path,now)
+                        .await
+                        .map_err(|e|{
+                            tracing::warn!("Ran into an error trying to updating the last run time of job {} to prevent it from being constantly issued: {e}",path);
+                            JobGivingError::DBOperationErrorDuringIssue(e, path)})?;
                         return Err(e);
                     }
                 }
@@ -64,27 +78,28 @@ async fn issue_job(
 ) -> Result<comms::Job, JobGivingError> {
     let metadata = get_repo_metadata(db, &lorry_row)
         .await
-        .map_err(JobGivingError::FailedToGetUpstreamMetadata)?;
+        .map_err(|e| JobGivingError::FailedToGetUpstreamMetadata(e, lorry_row.path.clone()))?;
+
+    let path = lorry_row.path;
     app_settings
         .downstream
-        .prepare_repo(&lorry_row.path, metadata)
+        .prepare_repo(&path, metadata)
         .await
-        .map_err(JobGivingError::PreparingDownstreamError)?;
-    let new_job_id = db.get_next_job_id().await?;
-    db.set_running_job(&lorry_row.path, Some(new_job_id))
-        .await?;
-    db.add_new_job(
-        new_job_id,
-        &job_request.host,
-        job_request.pid,
-        &lorry_row.path,
-        now,
-    )
-    .await?;
+        .map_err(|e| JobGivingError::PreparingDownstreamError(e, path.clone()))?;
+    let new_job_id = db
+        .get_next_job_id()
+        .await
+        .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
+    db.set_running_job(&path, Some(new_job_id))
+        .await
+        .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
+    db.add_new_job(new_job_id, &job_request.host, job_request.pid, &path, now)
+        .await
+        .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
     tracing::info!(
         "Giving job {} to lorry {} to worker {}:{}",
         new_job_id,
-        lorry_row.path,
+        path,
         &job_request.host,
         job_request.pid
     );
@@ -92,7 +107,7 @@ async fn issue_job(
         lorry_name: lorry_row.lorry_name,
         lorry_spec: lorry_row.lorry_spec,
         id: new_job_id,
-        path: lorry_row.path,
+        path: path,
         purge_cutoff: lorry_row.purge_before,
     })
 }
@@ -262,32 +277,50 @@ fn ready_to_run(lorry_row: &state_db::LorryEntry, now: super::comms::TimeStamp) 
 pub(crate) enum JobGivingError {
     //TODO include actual DB request that failed?
     #[error("Error occurred during some database operation")]
-    DBOperationError(#[from] sqlx::Error),
+    DBOperationErrorBeforeFindingALorry(sqlx::Error),
+
+    #[error("Error occurred during some database operation while issuing a job")]
+    DBOperationErrorDuringIssue(sqlx::Error, String),
 
     #[error("Error occurred when trying to get metadata about the repo from upstream")]
-    FailedToGetUpstreamMetadata(Box<dyn std::error::Error + Send>),
+    FailedToGetUpstreamMetadata(Box<dyn std::error::Error + Send>, String),
 
     #[error("Failed to prepare downstream repo")]
-    PreparingDownstreamError(Box<dyn std::error::Error + Send>),
+    PreparingDownstreamError(Box<dyn std::error::Error + Send>, String),
 }
 
 impl JobGivingError {
-    fn trace_error(self) -> () {
+    fn trace_error(self, request: &comms::JobRequest) -> () {
         let (status, err_msg) = match &self {
-            JobGivingError::DBOperationError(e) => (
+            JobGivingError::FailedToGetUpstreamMetadata(e, path) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!(
+                    "Failed to get metadata from the upstream repo for lorry {}: {}",
+                    path, e
+                ),
+            ),
+            JobGivingError::PreparingDownstreamError(e, path) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!(
+                    "Failed to get prepare the downstream repo for lorry {}: {}",
+                    path, e
+                ),
+            ),
+            JobGivingError::DBOperationErrorBeforeFindingALorry(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Internal database error: {}", e),
             ),
-            JobGivingError::FailedToGetUpstreamMetadata(e) => (
+            JobGivingError::DBOperationErrorDuringIssue(e, path) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to get metadata from the upstream repo: {}", e),
-            ),
-            JobGivingError::PreparingDownstreamError(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to get prepare the downstream repo: {}", e),
+                format!("Internal database error while issuing {}: {}", path, e),
             ),
         };
 
-        tracing::error!("Error at giving job: {}", err_msg);
+        tracing::error!(
+            "Error at giving job to worker {}:{} : {}",
+            request.host,
+            request.pid,
+            err_msg
+        );
     }
 }
