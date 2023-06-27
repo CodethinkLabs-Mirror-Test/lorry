@@ -1010,6 +1010,15 @@ async fn remove_ghost_jobs() {
     .is_some());
 }
 
+
+
+
+
+#[tokio::test]
+async fn error_logging(){
+    todo!()
+}
+
 //TODO tests to make:
 // Test multiple .lorry files being pointed to in a single Config object
 // Test multiple Config objects in one vec

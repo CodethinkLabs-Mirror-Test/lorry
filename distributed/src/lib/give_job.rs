@@ -295,6 +295,7 @@ impl JobGivingError {
     fn trace_error(self, request: &comms::JobRequest) -> () {
         let (status, err_msg) = match &self {
             JobGivingError::FailedToGetUpstreamMetadata(e, path) => (
+                Some(path),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!(
                     "Failed to get metadata from the upstream repo for lorry {}: {}",
@@ -302,6 +303,7 @@ impl JobGivingError {
                 ),
             ),
             JobGivingError::PreparingDownstreamError(e, path) => (
+                Some(path),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!(
                     "Failed to get prepare the downstream repo for lorry {}: {}",
@@ -309,20 +311,23 @@ impl JobGivingError {
                 ),
             ),
             JobGivingError::DBOperationErrorBeforeFindingALorry(e) => (
+                None,
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Internal database error: {}", e),
             ),
             JobGivingError::DBOperationErrorDuringIssue(e, path) => (
+                Some(path),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Internal database error while issuing {}: {}", path, e),
             ),
         };
 
         tracing::error!(
+            lorry = path,
             "Error at giving job to worker {}:{} : {}",
             request.host,
             request.pid,
-            err_msg
+            err_msg,
         );
     }
 }

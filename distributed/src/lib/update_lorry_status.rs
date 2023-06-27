@@ -13,47 +13,65 @@ pub(crate) async fn update_lorry_status(
     State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
     Json(status_msg): Json<comms::StatusUpdate>,
 ) -> Json<<comms::StatusUpdate as comms::Communication>::Response> {
-    update_status_body(status_msg, &db)
-        .await
-        .map_err(|e| e.trace_error())
-        .unwrap_or(
-            super::comms::JobInfo { kill: false }, //by default, we'd rather not tell the minion to stop the jobs it's running on
-        )
-        .into()
+    match update_status_body(&status_msg, &db).await {
+        Err(e) => {
+            e.trace_error(status_msg.job_id, &db).await;
+
+            super::comms::JobInfo { kill: false }.into() //by default, we'd rather not tell the minion to stop the jobs it's running on
+        }
+        Ok(v) => v.into(),
+    }
 }
 
 async fn update_status_body(
-    status_msg: comms::StatusUpdate,
+    status_msg: &comms::StatusUpdate,
     db: &state_db::StateDatabase,
 ) -> Result<<comms::StatusUpdate as comms::Communication>::Response, UpdateLorryStatusError> {
+    let path = db.find_lorry_running_job(&status_msg.job_id).await?;
+
     if !status_msg.stdout.is_empty() {
         db.append_to_job_output(status_msg.job_id, &status_msg.stdout)
-            .await?;
+            .await
+            .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
     }
 
     let now = db.get_current_time().await;
-    db.set_job_updated(status_msg.job_id, now).await?;
+    db.set_job_updated(status_msg.job_id, now)
+        .await
+        .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
 
-    let path = db.find_lorry_running_job(&status_msg.job_id).await?;
-    let lorry_info = db.get_lorry_info(&path).await?;
+    let lorry_info = db
+        .get_lorry_info(&path)
+        .await
+        .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
 
     match status_msg.exit_status {
         comms::JobExitStatus::Finished(exit_status) => {
             tracing::info!("Job ended! (but not neccessarily successfully)");
             let job_output = if !status_msg.exit_status.is_success() {
-                let d = db.get_job_output(status_msg.job_id).await?;
-                tracing::warn!("Job failed:{}", &d);
+                let d = db
+                    .get_job_output(status_msg.job_id)
+                    .await
+                    .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
+                tracing::warn!(lorry = Some(path.clone()), "Job failed:{}", &d);
                 d
             } else {
                 //TODO added this for dbug. Should we keep this? Don't know if we want to keep a pile of logs for lorries that have passed OK
-                let d = db.get_job_output(status_msg.job_id).await?;
+                let d = db
+                    .get_job_output(status_msg.job_id)
+                    .await
+                    .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
                 tracing::info!("It was successful!");
                 d
             };
 
-            db.set_running_job(&path, None).await?;
+            db.set_running_job(&path, None)
+                .await
+                .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
 
-            db.set_job_exit(status_msg.job_id, exit_status, now).await?;
+            db.set_job_exit(status_msg.job_id, exit_status, now)
+                .await
+                .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
 
             db.set_lorry_last_run_status(
                 &path,
@@ -62,21 +80,31 @@ async fn update_status_body(
                 exit_status.disk_usage,
                 now,
             )
-            .await?;
+            .await
+            .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
         }
         comms::JobExitStatus::Running => {
-            if time_to_die(db, status_msg.job_id, &lorry_info).await? {
+            if time_to_die(db, status_msg.job_id, &lorry_info)
+                .await
+                .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?
+            {
                 tracing::warn!(
                     "Job {} has been running for too long, marking it to be killed.",
                     status_msg.job_id
                 );
 
-                db.set_kill_job(status_msg.job_id, true).await?;
+                db.set_kill_job(status_msg.job_id, true)
+                    .await
+                    .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
             }
         }
     };
 
-    let obj: comms::JobInfo = db.get_job_info(status_msg.job_id).await?.into();
+    let obj: comms::JobInfo = db
+        .get_job_info(status_msg.job_id)
+        .await
+        .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?
+        .into();
     tracing::debug!("Returning job = {:?}", obj);
     Ok(obj)
 }
@@ -97,43 +125,52 @@ pub(crate) enum UpdateLorryStatusError {
     //TODO include actual request that failed?
     #[error("Error occurred during some database operation")]
     DBOperationError(
-        #[from]
-        #[serde(serialize_with = "super::dump_debug")]
-        sqlx::Error,
+        #[serde(serialize_with = "super::dump_debug")] sqlx::Error,
+        String,
     ),
     #[error("There was an error trying to find the path (??? TODO what is that)")]
-    CouldNotFigureWhichInstanceYouAre(#[from] state_db::FindLorryRunningJobError),
+    CouldNotFigureWhichInstanceYouAre(#[from] state_db::FindLorryFromJobError),
 }
 
 impl UpdateLorryStatusError {
-    fn trace_error(self) {
-        let (status, err_msg) = match self {
-            UpdateLorryStatusError::DBOperationError(e) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, format!("{}", e))
-            }
+    async fn trace_error(self, id: comms::JobId, db: &state_db::StateDatabase) {
+        let (path, status, err_msg) = match self {
+            UpdateLorryStatusError::DBOperationError(e, path) => (
+                Some(path),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("{}", e),
+            ),
             //TODO we instead impl IntoResponse on FindLorryRunningJobError and just call that instead?
             UpdateLorryStatusError::CouldNotFigureWhichInstanceYouAre(e) => match e {
-                state_db::FindLorryRunningJobError::MultipleLorriesRunningJob(runners) => {
+                state_db::FindLorryFromJobError::MultipleLorriesRunningJob(runners) => {
                     (
+                        Some(runners.join(",")),
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("There are multiple minions runing this job: {:?}", runners),
+                        format!(
+                            "There are multiple lorries claiming this job: {:?}",
+                            runners
+                        ),
                     )
                     //TODO is it appropriate to leak values like this? if anything, I want to *LOG* these results, not send them to the lorry!
                 }
-                state_db::FindLorryRunningJobError::DBOperationError(e) => (
+                state_db::FindLorryFromJobError::DBOperationError(e) => (
+                    None,
                     StatusCode::INTERNAL_SERVER_ERROR,
                     format!(
-                        "DB operation failed when trying to find lorry running this job: {}",
+                        "DB operation failed when trying to find lorry thsi job is running: {}",
                         e
                     ),
                 ),
-                state_db::FindLorryRunningJobError::NoLorryRunningThisJob => (
+                state_db::FindLorryFromJobError::NoLorryRunningThisJob => (
+                    None,
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    "No lorry running this job".to_string(),
+                    "No lorry assigned to this job".to_string(),
                 ),
             },
         };
-        tracing::error!("Error occured with updating job: {}", err_msg)
+
+        //TODO I'd prefer to pass the id through the event and have the logging task call the DB rather than making this async, but doing that introduces the wonders of making a type work as a tracable value....
+        tracing::error!(lorry = path, "Error occured with updating job: {}", err_msg)
         //TODO Supply the lorry path/job ID that had this failure.
         //On the other hand, that data will be part of the span this function call is contained within
         //Inside the StatusUpdate input struct

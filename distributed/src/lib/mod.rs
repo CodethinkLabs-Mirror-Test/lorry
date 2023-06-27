@@ -121,7 +121,7 @@ fn create_logger(
         tokio::task::spawn(async move {
             while let Some(e) = rx.recv().await {
                 //TODO fill in for_lorry
-                db.record_error(&e.error_message, &e.endpoint, None, e.timestamp)
+                db.record_error(&e.error_message, &e.endpoint, e.for_lorry.as_deref(), e.timestamp)
                     .await
                     .ok();
             }
@@ -139,6 +139,7 @@ struct ErrorLog {
     error_message: String,
     endpoint: String,
     timestamp: comms::TimeStamp,
+    for_lorry: Option<String>,
 }
 impl Logger {
     pub fn new(tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>) -> Self {
@@ -174,17 +175,28 @@ where
 
         let error_msg = concat_visitor
             .concatted
-            .into_iter()
+            .iter()
             .map(|(k, v)| format!("{} : {}", k, v))
             .collect::<Vec<_>>()
             .join(",\n");
         //TODO also use CTX to get the span this occured in
-        //eprintln!("{}", error_msg);
+
+        let lorry_we_errored_on = concat_visitor
+            .concatted
+            .into_iter()
+            .filter(|(k, v)| k == &"lorry")
+            .next()
+            .map(|(k, v)| v);
+
+        println!("errored on lorry: {:?}", lorry_we_errored_on);
+        eprintln!("{}", error_msg);
+
         //TODO fill in `endpoint` and `timestamp`
         let message = ErrorLog {
             error_message: error_msg,
             endpoint: "".to_string(),
             timestamp: comms::TimeStamp::new(0),
+            for_lorry: lorry_we_errored_on,
         };
         self.tx.send(message).expect("Logger reciever shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
     }

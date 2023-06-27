@@ -139,7 +139,7 @@ impl StateDatabase {
     pub(crate) async fn find_lorry_running_job(
         &self,
         job_id: &comms::JobId,
-    ) -> Result<String, FindLorryRunningJobError> {
+    ) -> Result<String, FindLorryFromJobError> {
         let mut paths = sqlx::query!("SELECT path FROM lorries WHERE running_job is ?", job_id)
             .fetch_all(&self.0)
             .await
@@ -149,7 +149,7 @@ impl StateDatabase {
             })?;
 
         match paths.len() {
-            0 => Err(FindLorryRunningJobError::NoLorryRunningThisJob),
+            0 => Err(FindLorryFromJobError::NoLorryRunningThisJob),
             1 => Ok(paths
                 .pop()
                 .expect("Have already verified we have an element")
@@ -162,7 +162,7 @@ impl StateDatabase {
                     runners.len(),
                     runners
                 );
-                Err(FindLorryRunningJobError::MultipleLorriesRunningJob(runners))
+                Err(FindLorryFromJobError::MultipleLorriesRunningJob(runners))
             }
         }
     }
@@ -627,8 +627,6 @@ impl StateDatabase {
             .map(|_| ())
     }
 
-    //TODO make this take
-
     // UNDER ***NO*** CIRCUMSTANCE SHOULD YOU PUT A `tracing::error!` or `tracing::warn!` HERE
     // BECUASE THE SYSTEM WILL ATTEMPT TO LOG THOSE TO DB, USING THIS VERY FUNCTION
     // WHICH CAN RESULT IN AN INFINITE LOOP AS IT ERRORS AGAIN TRYING LOG ITS OWN ERROR
@@ -777,9 +775,11 @@ pub(crate) struct HostRow {
     pub ignore: String,
 }
 
+//TODO should these be errors? I feel the DB schema+ code is supposed to prevent any of these cases from ever happening
+// perhaps they should be panics instead?
 #[derive(thiserror::Error, Debug, serde::Serialize)]
-pub(crate) enum FindLorryRunningJobError {
-    #[error("There are multiple lorries running this job")]
+pub(crate) enum FindLorryFromJobError {
+    #[error("There are multiple lorries that claim this job")]
     MultipleLorriesRunningJob(Vec<String>),
     #[error("DB backend access failed")]
     DBOperationError(
@@ -787,7 +787,7 @@ pub(crate) enum FindLorryRunningJobError {
         #[serde(serialize_with = "super::dump_debug")]
         sqlx::Error,
     ),
-    #[error("No lorry is running this job")]
+    #[error("No lorry is linked to this job")]
     NoLorryRunningThisJob,
 }
 
