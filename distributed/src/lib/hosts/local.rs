@@ -10,7 +10,7 @@ pub struct LocalDownstream {
 impl LocalDownstream {
     pub(crate) async fn prepare_repo(
         &self,
-        repo_path: &str,
+        repo_path: &super::super::comms::LorryPath,
         metadata: super::super::upstream::UpstreamRepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         let debug = |s: String| async move { tracing::debug!(s) };

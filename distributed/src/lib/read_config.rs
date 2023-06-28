@@ -1,4 +1,7 @@
-use std::{path::{Path, PathBuf}, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
@@ -115,7 +118,7 @@ async fn add_matching_lorries_to_statedb(
     db: &state_db::StateDatabase,
     l: LorryConfig,
     app_settings: &super::ControllerSettings,
-) -> Result<std::collections::HashSet<String>, AddLorryToDbError> {
+) -> Result<std::collections::HashSet<super::comms::LorryPath>, AddLorryToDbError> {
     let filenames = l
         .globs
         .into_iter()
@@ -124,7 +127,7 @@ async fn add_matching_lorries_to_statedb(
                 .configuration_directory
                 .join(CONFIG_FILENAME)
                 .parent()
-                .expect("We should have a parent, we JUST APPENDED SOEMTHING TO IT") 
+                .expect("We should have a parent, we JUST APPENDED SOEMTHING TO IT")
                 .join(i); //This may seem a bit circuiticious; the rationalse is that CONFIG_FILENAME may have multiple components, so the call to parent() won't necessarily just pop it off
 
             tracing::debug!("path= {:?}", &l);
@@ -172,10 +175,10 @@ async fn add_matching_lorries_to_statedb(
     let prefix = &l.prefix;
 
     let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
-        let path = format!("{}/{}", &prefix, subpath);
+        let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
 
         let mut b = std::collections::BTreeMap::new();
-        b.insert(path.as_str(), obj);
+        b.insert(&path, obj);
         //let text = serde_json::to_string(&b).map_err(AddLorryToDbError::ConfigParseError)?;
         let spec = b;
         //TODO now that path and name columns are awlays equal, why not just merge the two columns?
@@ -183,7 +186,8 @@ async fn add_matching_lorries_to_statedb(
             .await
             .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a asingle object?
 
-        Ok::<String, AddLorryToDbError>(path)
+        //Ok::<_, AddLorryToDbError>(path)
+        Ok(path)
     });
 
     let added_paths = futures::future::join_all(added_paths)
@@ -193,7 +197,7 @@ async fn add_matching_lorries_to_statedb(
 
     Ok(added_paths
         .into_iter()
-        .collect::<std::collections::HashSet<String>>())
+        .collect::<std::collections::HashSet<_>>())
 }
 
 fn add_refspecs_if_missing(l: workerlib::LorrySpec) -> workerlib::LorrySpec {

@@ -101,8 +101,42 @@ pub struct Job {
     pub lorry_name: String,
     pub lorry_spec: workerlib::LorrySpec,
     pub id: JobId,
-    pub path: String, //TODO not sure if this is a file path or a URL path or what
+    pub path: LorryPath,
     pub purge_cutoff: TimeStamp, //If the working copies were mirrored before this date, delete them
+}
+
+//Represents the partial file path that identifies a lorry spec; i.e by the relative upstream path it will be mirrored to.
+#[derive(
+    Serialize, Deserialize, Debug, Clone, sqlx::Type, PartialEq, PartialOrd, Eq, Ord, Hash,
+)]
+#[sqlx(transparent)]
+#[serde(transparent)]
+pub struct LorryPath(String);
+
+impl std::fmt::Display for LorryPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl LorryPath {
+    pub fn new(s: String) -> Self {
+        LorryPath(s)
+    }
+    pub fn components(&self) -> Vec<&str> {
+        self.0.split('/').collect::<Vec<_>>()
+    }
+
+    /// this should only be used for tracomg pusposes, becuse `tracing` refuses to take a newtype.
+    pub fn unwrap_for_tracing(self) -> String {
+        self.0
+    }
+}
+
+impl<'a> From<&'a LorryPath> for gitlab::api::common::NameOrId<'a> {
+    fn from(value: &'a LorryPath) -> Self {
+        value.0.as_str().into()
+    }
 }
 
 #[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug, PartialEq)]

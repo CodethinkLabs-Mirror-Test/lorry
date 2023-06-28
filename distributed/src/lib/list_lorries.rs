@@ -48,7 +48,7 @@ pub(crate) async fn list_all_lorries_pretty(
 //TODO why am I copying around a struct nigh-identical to LorryEntry... largely becuase I haven't committed to which fields should or should not be shown so I guess I'll just show all of them!
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct LorryResult {
-    pub path: String,
+    pub path: comms::LorryPath,
     pub name: String,
     pub spec: workerlib::LorrySpec,
     pub from_trovehost: String,

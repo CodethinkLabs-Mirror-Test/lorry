@@ -216,7 +216,7 @@ async fn wait_for_mirror(
         tracing::debug!("lorries returned: {:?}", lorries);
         let my_lorry = lorries
             .into_iter()
-            .filter(|r| r.path == job_path)
+            .filter(|r| r.path == distributed::comms::LorryPath::new(job_path.to_string()))
             .collect::<Vec<_>>();
         assert_eq!(my_lorry.len(), 1);
         let my_lorry = my_lorry.into_iter().nth(0).unwrap();
@@ -1010,12 +1010,8 @@ async fn remove_ghost_jobs() {
     .is_some());
 }
 
-
-
-
-
 #[tokio::test]
-async fn error_logging(){
+async fn error_logging() {
     todo!()
 }
 

@@ -53,7 +53,11 @@ async fn update_status_body(
                     .get_job_output(status_msg.job_id)
                     .await
                     .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
-                tracing::warn!(lorry = Some(path.clone()), "Job failed:{}", &d);
+                tracing::warn!(
+                    lorry = Some(path.clone().unwrap_for_tracing()),
+                    "Job failed:{}",
+                    &d
+                );
                 d
             } else {
                 //TODO added this for dbug. Should we keep this? Don't know if we want to keep a pile of logs for lorries that have passed OK
@@ -120,13 +124,13 @@ async fn time_to_die(
     Ok(age >= lorry_info.lorry_timeout)
 }
 
-#[derive(thiserror::Error, Debug, serde::Serialize)]
+#[derive(thiserror::Error, Debug, serde::Serialize)] //TODO why is this serialize?
 pub(crate) enum UpdateLorryStatusError {
     //TODO include actual request that failed?
     #[error("Error occurred during some database operation")]
     DBOperationError(
         #[serde(serialize_with = "super::dump_debug")] sqlx::Error,
-        String,
+        comms::LorryPath,
     ),
     #[error("There was an error trying to find the path (??? TODO what is that)")]
     CouldNotFigureWhichInstanceYouAre(#[from] state_db::FindLorryFromJobError),
@@ -144,7 +148,7 @@ impl UpdateLorryStatusError {
             UpdateLorryStatusError::CouldNotFigureWhichInstanceYouAre(e) => match e {
                 state_db::FindLorryFromJobError::MultipleLorriesRunningJob(runners) => {
                     (
-                        Some(runners.join(",")),
+                        None,
                         StatusCode::INTERNAL_SERVER_ERROR,
                         format!(
                             "There are multiple lorries claiming this job: {:?}",
@@ -170,7 +174,11 @@ impl UpdateLorryStatusError {
         };
 
         //TODO I'd prefer to pass the id through the event and have the logging task call the DB rather than making this async, but doing that introduces the wonders of making a type work as a tracable value....
-        tracing::error!(lorry = path, "Error occured with updating job: {}", err_msg)
+        tracing::error!(
+            lorry = path.map(|p| p.unwrap_for_tracing()),
+            "Error occured with updating job: {}",
+            err_msg
+        )
         //TODO Supply the lorry path/job ID that had this failure.
         //On the other hand, that data will be part of the span this function call is contained within
         //Inside the StatusUpdate input struct

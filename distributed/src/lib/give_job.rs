@@ -282,13 +282,13 @@ pub(crate) enum JobGivingError {
     DBOperationErrorBeforeFindingALorry(sqlx::Error),
 
     #[error("Error occurred during some database operation while issuing a job")]
-    DBOperationErrorDuringIssue(sqlx::Error, String),
+    DBOperationErrorDuringIssue(sqlx::Error, comms::LorryPath),
 
     #[error("Error occurred when trying to get metadata about the repo from upstream")]
-    FailedToGetUpstreamMetadata(Box<dyn std::error::Error + Send>, String),
+    FailedToGetUpstreamMetadata(Box<dyn std::error::Error + Send>, comms::LorryPath),
 
     #[error("Failed to prepare downstream repo")]
-    PreparingDownstreamError(Box<dyn std::error::Error + Send>, String),
+    PreparingDownstreamError(Box<dyn std::error::Error + Send>, comms::LorryPath),
 }
 
 impl JobGivingError {
@@ -323,7 +323,7 @@ impl JobGivingError {
         };
 
         tracing::error!(
-            lorry = path,
+            lorry = path.map(|p| p.clone().unwrap_for_tracing()),
             "Error at giving job to worker {}:{} : {}",
             request.host,
             request.pid,

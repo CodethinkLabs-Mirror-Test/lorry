@@ -1,5 +1,8 @@
 //TODO the way this is implemnted, it might make more sense to use a Trait Object instead of an enum?
 
+use crate::comms;
+use crate::upstream;
+
 #[derive(Clone, Debug)]
 pub enum Downstream {
     Gerrit,
@@ -11,8 +14,8 @@ pub enum Downstream {
 impl Downstream {
     pub async fn prepare_repo(
         &self,
-        repo_path: &str,
-        metadata: super::upstream::UpstreamRepoMetadata,
+        repo_path: &comms::LorryPath,
+        metadata: upstream::UpstreamRepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match self {
             Downstream::Gerrit => todo!(),

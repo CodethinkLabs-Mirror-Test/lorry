@@ -121,7 +121,7 @@ fn create_logger(
         tokio::task::spawn(async move {
             while let Some(e) = rx.recv().await {
                 //TODO fill in for_lorry
-                db.record_error(&e.error_message, &e.endpoint, e.for_lorry.as_deref(), e.timestamp)
+                db.record_error(&e.error_message, &e.endpoint, e.for_lorry, e.timestamp)
                     .await
                     .ok();
             }
@@ -139,7 +139,7 @@ struct ErrorLog {
     error_message: String,
     endpoint: String,
     timestamp: comms::TimeStamp,
-    for_lorry: Option<String>,
+    for_lorry: Option<comms::LorryPath>,
 }
 impl Logger {
     pub fn new(tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>) -> Self {
@@ -148,7 +148,7 @@ impl Logger {
 }
 
 struct ConcatVisitor<'a> {
-    concatted: Vec<(&'a str, String)>,
+    concatted: Vec<(&'a str, comms::LorryPath)>,
 }
 
 impl ConcatVisitor<'_> {
@@ -159,7 +159,8 @@ impl ConcatVisitor<'_> {
 
 impl tracing::field::Visit for ConcatVisitor<'_> {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.concatted.push((field.name(), format!("{:?}", value)))
+        self.concatted
+            .push((field.name(), comms::LorryPath::new(format!("{:?}", value))))
     }
 }
 
@@ -180,13 +181,12 @@ where
             .collect::<Vec<_>>()
             .join(",\n");
         //TODO also use CTX to get the span this occured in
-
+        //TODO turns out we can't actually do that since tracing doesn't store that into; the subscriber has to implement keeping track of that!
         let lorry_we_errored_on = concat_visitor
             .concatted
             .into_iter()
-            .filter(|(k, v)| k == &"lorry")
-            .next()
-            .map(|(k, v)| v);
+            .find(|(k, _)| k == &"lorry")
+            .map(|(_, v)| v);
 
         println!("errored on lorry: {:?}", lorry_we_errored_on);
         eprintln!("{}", error_msg);
