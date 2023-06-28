@@ -156,7 +156,7 @@ async fn add_matching_lorries_to_statedb(
                 }
                 Err(e) => {
                     tracing::error!(
-                        endpoint = PATH,
+                        endpoint =%PATH,
                         "There was an error trying to read the lorry spec: {}",
                         e
                     ); //Just skip the spec; we shouldn't return an Error if just *one* lorry is malformed, we should process the rest!
@@ -260,13 +260,13 @@ fn read_config_file(
         Ok(s) => match serde_json::from_str::<Vec<Config>>(&s) {
             Ok(j) => Ok(j),
             Err(e) => {
-                tracing::error!(endpoint = PATH, "Error parsing config: {}", e);
+                tracing::error!(endpoint =%PATH, "Error parsing config: {}", e);
                 Err(Box::new(e)) //TODO test this error case
             }
         },
         Err(e) => {
             tracing::error!(
-                endpoint = PATH,"There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
+                endpoint =%PATH,"There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
             Err(Box::new(e)) //TODO test this error case
         }
     }

@@ -49,7 +49,8 @@ async fn get_job(
                     Ok(j) => return Ok(Some(j)),
                     Err(e) => {
                         tracing::warn!(
-                            endpoint = <comms::JobRequest as comms::Communication>::PATH,
+                            lorry = %path,
+                            endpoint =%<comms::JobRequest as comms::Communication>::PATH,
                             "Failed to issue job {}. Error was: {}",
                             &path,
                             e
@@ -61,7 +62,8 @@ async fn get_job(
                         .await
                         .map_err(|e|{
                             tracing::warn!(
-                                endpoint = <comms::JobRequest as comms::Communication>::PATH,
+                                lorry = %path,
+                                endpoint =%<comms::JobRequest as comms::Communication>::PATH,
                                 "Ran into an error trying to updating the last run time of job {} to prevent it from being constantly issued: {e}",path);
                             JobGivingError::DBOperationErrorDuringIssue(e, path)})?;
                         return Err(e);
@@ -328,8 +330,8 @@ impl JobGivingError {
         };
 
         tracing::error!(
-            lorry = path.map(|p| p.clone().unwrap_for_tracing()),
-            endpoint = <comms::JobRequest as comms::Communication>::PATH,
+            lorry = path.map(tracing::field::display),
+            endpoint =%<comms::JobRequest as comms::Communication>::PATH,
             "Error at giving job to worker {}:{} : {}",
             request.host,
             request.pid,

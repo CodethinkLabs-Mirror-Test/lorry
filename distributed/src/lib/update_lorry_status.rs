@@ -54,8 +54,8 @@ async fn update_status_body(
                     .await
                     .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
                 tracing::warn!(
-                    endpoint = <comms::StatusUpdate as comms::Communication>::PATH,
-                    lorry = Some(path.clone().unwrap_for_tracing()),
+                    endpoint =%<comms::StatusUpdate as comms::Communication>::PATH,
+                    lorry = %path,
                     "Job failed:{}",
                     &d
                 );
@@ -94,7 +94,8 @@ async fn update_status_body(
                 .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?
             {
                 tracing::warn!(
-                    endpoint = <comms::StatusUpdate as comms::Communication>::PATH,
+                    lorry = %path,
+                    endpoint =%<comms::StatusUpdate as comms::Communication>::PATH,
                     "Job {} has been running for too long, marking it to be killed.",
                     status_msg.job_id
                 );
@@ -177,8 +178,8 @@ impl UpdateLorryStatusError {
 
         //TODO I'd prefer to pass the id through the event and have the logging task call the DB rather than making this function async due to the db call , but doing that introduces the wonders of making a type work as a tracable value....
         tracing::error!(
-            endpoint = <comms::StatusUpdate as comms::Communication>::PATH,
-            lorry = path.map(|p| p.unwrap_for_tracing()),
+            endpoint =%<comms::StatusUpdate as comms::Communication>::PATH,
+            lorry = path.map(|p| tracing::field::display(p.to_string())),
             "Error occured with updating job: {}",
             err_msg
         )

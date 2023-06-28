@@ -23,7 +23,7 @@ pub mod minion;
 pub mod purge_repo;
 pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
 pub mod remove_ghost_jobs;
-pub(crate) mod report_errors;
+pub mod report_errors;
 pub(crate) mod upstream;
 
 use comms::Communication;
@@ -119,10 +119,13 @@ fn create_logger(
     (
         tokio::task::spawn(async move {
             while let Some(e) = rx.recv().await {
+                eprintln!("Writing to the DB...");
                 db.record_error(&e.error_message, &e.endpoint, e.for_lorry, e.timestamp)
                     .await
                     .ok();
             }
+
+            tracing::warn!("Lorry-controller DB writer task died!")
         }),
         g,
     )
@@ -132,12 +135,12 @@ struct Logger {
     tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>,
 }
 
-#[derive(Debug, serde::Serialize)]
-struct ErrorLog {
-    error_message: String,
-    endpoint: String,
-    timestamp: comms::TimeStamp,
-    for_lorry: Option<comms::LorryPath>,
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct ErrorLog {
+    pub error_message: String,
+    pub endpoint: String,
+    pub timestamp: comms::TimeStamp,
+    pub for_lorry: Option<comms::LorryPath>,
 }
 impl Logger {
     pub fn new(tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>) -> Self {

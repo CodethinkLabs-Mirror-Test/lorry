@@ -75,7 +75,7 @@ pub struct JobInfo {
 #[sqlx(transparent)]
 pub struct DiskUsage(i64);
 impl DiskUsage {
-    pub(crate) fn new(usage: i64) -> Self {
+    pub fn new(usage: i64) -> Self {
         Self(usage)
     }
 }
@@ -119,17 +119,20 @@ impl std::fmt::Display for LorryPath {
     }
 }
 
+impl std::ops::Deref for LorryPath {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.as_str()
+    }
+}
+
 impl LorryPath {
     pub fn new(s: String) -> Self {
         LorryPath(s)
     }
     pub fn components(&self) -> Vec<&str> {
         self.0.split('/').collect::<Vec<_>>()
-    }
-
-    /// this should only be used for tracomg pusposes, becuse `tracing` refuses to take a newtype.
-    pub fn unwrap_for_tracing(self) -> String {
-        self.0
     }
 }
 

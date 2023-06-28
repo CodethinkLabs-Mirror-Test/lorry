@@ -36,7 +36,7 @@ impl axum::response::IntoResponse for PurgeError {
         };
 
         tracing::error!(
-            endpoint = PATH,
+            endpoint =%PATH,
             "Failed to set this repo to be deleted from disks: {}",
             err_msg
         ); //TODO get the path of the lorry that was accessed, so that the DB logger will also know

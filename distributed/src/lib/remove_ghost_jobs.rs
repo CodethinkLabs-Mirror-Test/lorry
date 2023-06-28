@@ -180,7 +180,7 @@ impl axum::response::IntoResponse for GhostBustingError {
         };
 
         tracing::error!(
-            endpoint = PATH,
+            endpoint =%PATH,
             "Failed to carry out ghost-job-clearing operation:{}",
             err_msg
         );
