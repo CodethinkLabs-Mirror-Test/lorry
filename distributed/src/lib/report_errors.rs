@@ -30,7 +30,7 @@ impl axum::response::IntoResponse for ErrorReportError {
             ),
         };
 
-        tracing::error!(endpoint =%PATH, "Error at listing errors: {}", err_msg);
+        tracing::error!(endpoint = %PATH, "Error at listing errors: {}", err_msg);
 
         (status, err_msg).into_response()
     }

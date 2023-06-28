@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::comms::Communication;
+
 use super::comms;
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
@@ -15,7 +17,7 @@ pub(crate) async fn update_lorry_status(
 ) -> Json<<comms::StatusUpdate as comms::Communication>::Response> {
     match update_status_body(&status_msg, &db).await {
         Err(e) => {
-            e.trace_error(status_msg.job_id, &db).await;
+            e.trace_error().await;
 
             super::comms::JobInfo { kill: false }.into() //by default, we'd rather not tell the minion to stop the jobs it's running on
         }
@@ -54,7 +56,7 @@ async fn update_status_body(
                     .await
                     .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
                 tracing::warn!(
-                    endpoint =%<comms::StatusUpdate as comms::Communication>::PATH,
+                    endpoint =%comms::StatusUpdate::PATH,
                     lorry = %path,
                     "Job failed:{}",
                     &d
@@ -95,7 +97,7 @@ async fn update_status_body(
             {
                 tracing::warn!(
                     lorry = %path,
-                    endpoint =%<comms::StatusUpdate as comms::Communication>::PATH,
+                    endpoint =%comms::StatusUpdate::PATH,
                     "Job {} has been running for too long, marking it to be killed.",
                     status_msg.job_id
                 );
@@ -140,7 +142,7 @@ pub(crate) enum UpdateLorryStatusError {
 }
 
 impl UpdateLorryStatusError {
-    async fn trace_error(self, id: comms::JobId, db: &state_db::StateDatabase) {
+    async fn trace_error(self) {
         let (path, status, err_msg) = match self {
             UpdateLorryStatusError::DBOperationError(e, path) => (
                 Some(path),
@@ -164,7 +166,7 @@ impl UpdateLorryStatusError {
                     None,
                     StatusCode::INTERNAL_SERVER_ERROR,
                     format!(
-                        "DB operation failed when trying to find lorry thsi job is running: {}",
+                        "DB operation failed when trying to find lorry this job is running: {}",
                         e
                     ),
                 ),
@@ -178,7 +180,7 @@ impl UpdateLorryStatusError {
 
         //TODO I'd prefer to pass the id through the event and have the logging task call the DB rather than making this function async due to the db call , but doing that introduces the wonders of making a type work as a tracable value....
         tracing::error!(
-            endpoint =%<comms::StatusUpdate as comms::Communication>::PATH,
+            endpoint =%comms::StatusUpdate::PATH,
             lorry = path.map(|p| tracing::field::display(p.to_string())),
             "Error occured with updating job: {}",
             err_msg

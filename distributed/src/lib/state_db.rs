@@ -646,11 +646,11 @@ impl StateDatabase {
         &self,
         error: &str,
         endpoint: &str,
-        for_lorry: Option<comms::LorryPath>, 
+        for_lorry: Option<comms::LorryPath>,
         timestamp: super::comms::TimeStamp,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         sqlx::query!(
-            "INSERT INTO errors ( error, time_occurred, in_endpoint,for_lorry) VALUES (?,?,?,?)",
+            "INSERT INTO errors (error, time_occurred, in_endpoint, for_lorry) VALUES (?, ?, ?, ?)",
             error,
             timestamp,
             endpoint,
@@ -677,7 +677,7 @@ impl StateDatabase {
             .fetch_all(&self.0)
             .await
             .map_err(|e| {
-                tracing::debug!("DB operation failed:{}", e);
+                tracing::warn!("DB operation failed:{}", e);
                 e
             })
     }

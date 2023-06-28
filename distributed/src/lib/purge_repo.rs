@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
-pub const PATH: &'static str = "/1.0/purge";
+pub const PATH: &str = "/1.0/purge";
 
 use super::state_db;
 

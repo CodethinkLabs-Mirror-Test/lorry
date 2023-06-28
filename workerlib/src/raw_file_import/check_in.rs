@@ -54,7 +54,7 @@ pub(crate) async fn check_file_into_lfs(
     gitdir: &crate::InternalGitDirectory,
     transmitter: &logging::Sender,
 ) -> Result<(), CheckInError> {
-    let debug = |s: String| async move { logging::debug(&s, &transmitter).await };
+    let debug = |s: String| async move { logging::debug(&s, transmitter).await };
 
     //get the hash of the last commit
     let parsed_revisions = CommandBuilder::new("git")

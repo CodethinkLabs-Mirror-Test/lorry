@@ -5,7 +5,7 @@ use super::comms;
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
 
-pub const PATH: &'static str = "/1.0/list-lorries";
+pub const PATH: &str = "/1.0/list-lorries";
 
 #[axum_macros::debug_handler]
 #[tracing::instrument]
@@ -35,7 +35,7 @@ impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
         //TODO is it worth logging this error to the database?
         //Firstly, it's not critical to operation.
         //Secondly, the only possible error is a DB error, so odds are the write will fail too.
-        tracing::error!(endpoint =%PATH, "Error at listing all lorries: {}", err_msg);
+        tracing::error!(endpoint = %PATH, "Error at listing all lorries: {}", err_msg);
 
         (status, err_msg).into_response()
     }

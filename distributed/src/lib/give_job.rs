@@ -300,7 +300,7 @@ pub(crate) enum JobGivingError {
 
 impl JobGivingError {
     fn trace_error(self, request: &comms::JobRequest) -> () {
-        let (status, err_msg) = match &self {
+        let (path, status, err_msg) = match &self {
             JobGivingError::FailedToGetUpstreamMetadata(e, path) => (
                 Some(path),
                 StatusCode::INTERNAL_SERVER_ERROR,

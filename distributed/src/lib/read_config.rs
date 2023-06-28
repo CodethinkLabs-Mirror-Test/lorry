@@ -260,13 +260,13 @@ fn read_config_file(
         Ok(s) => match serde_json::from_str::<Vec<Config>>(&s) {
             Ok(j) => Ok(j),
             Err(e) => {
-                tracing::error!(endpoint =%PATH, "Error parsing config: {}", e);
+                tracing::error!(endpoint = %PATH, "Error parsing config: {}", e);
                 Err(Box::new(e)) //TODO test this error case
             }
         },
         Err(e) => {
             tracing::error!(
-                endpoint =%PATH,"There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
+                endpoint = %PATH,"There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
             Err(Box::new(e)) //TODO test this error case
         }
     }

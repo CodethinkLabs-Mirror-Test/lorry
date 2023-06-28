@@ -119,7 +119,6 @@ fn create_logger(
     (
         tokio::task::spawn(async move {
             while let Some(e) = rx.recv().await {
-                eprintln!("Writing to the DB...");
                 db.record_error(&e.error_message, &e.endpoint, e.for_lorry, e.timestamp)
                     .await
                     .ok();

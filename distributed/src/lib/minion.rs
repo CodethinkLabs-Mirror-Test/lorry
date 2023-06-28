@@ -106,7 +106,7 @@ async fn run_job(
                 .transmitter
                 .send((
                     logging::LogLevel::Debug,
-                    "--RECIEVED KILL SIGNAL FROM CONTROLLER--".to_string(),
+                    "--RECEIVED KILL SIGNAL FROM CONTROLLER--".to_string(),
                 ))
                 .ok();
             reciever.close();

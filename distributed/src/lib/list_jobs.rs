@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
 
-pub const PATH: &'static str = "/1.0/list-jobs";
+pub const PATH: &str = "/1.0/list-jobs";
 
 #[axum_macros::debug_handler]
 #[tracing::instrument]

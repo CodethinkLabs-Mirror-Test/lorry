@@ -43,7 +43,7 @@ impl Workspace<'_> {
         lorry_spec: &LorrySpec,
         arguments: &Arguments,
     ) -> Result<(), crate::MirroringError> {
-        crate::try_mirror(lorry_spec, &self.name, &self.temp_repo, arguments, &self.path)
+        crate::try_mirror(lorry_spec, self.name, &self.temp_repo, arguments, &self.path)
         .and_then(|_| async{
             //update update count file with new count
             fs::write(
@@ -91,7 +91,7 @@ impl Workspace<'_> {
         lorry_spec: &LorrySpec,
         arguments: &Arguments,
     ) -> Result<(), PushToMirrorError> {
-        crate::push_to_mirror_server(lorry_spec, &self.name, &self.active_repo, arguments).await
+        crate::push_to_mirror_server(lorry_spec, self.name, &self.active_repo, arguments).await
     }
 }
 
@@ -155,7 +155,7 @@ impl InternalGitDirectory {
         transmitter: &logging::Sender,
     ) -> Result<bool, EnsureGitRepoError> {
         //TODO given the only use of transmitter is for this fn copied all over the place, what if we move it up so that it is held by Arguments?
-        let debug = |s: String| async move { logging::debug(&s, &transmitter).await };
+        let debug = |s: String| async move { logging::debug(&s, transmitter).await };
 
         if !self.exists() {
             progress(

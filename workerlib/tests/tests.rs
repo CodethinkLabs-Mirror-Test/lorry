@@ -44,7 +44,7 @@ fn get_all_relative_paths<P: AsRef<Path>>(p: P, top_level: bool) -> Vec<String> 
         .map(|r| r.unwrap().path())
         .filter(|f| f.is_dir());
 
-    let f = dirs.map(|d| get_all_relative_paths(&d, false)).flatten();
+    let f = dirs.flat_map(|d| get_all_relative_paths(d, false));
     //.collect::<Vec<_>>();
 
     if !top_level {
@@ -77,7 +77,7 @@ fn create_upstream(bare: bool) -> TempDir {
     }
 
     run_cmd(
-        &upstream_dir.path(),
+        upstream_dir.path(),
         "git",
         if !bare {
             &["init", "-b", workerlib::DEFAULT_BRANCH_NAME]
@@ -226,7 +226,7 @@ async fn mirroring_creates_downstream() {
     let lorry_dir: TempDir = prep_temp_folder("lorry");
 
     let repo_name = "test";
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: git
     url: {}",
@@ -281,7 +281,7 @@ async fn mirroring_creates_downstream() {
     )
     .unwrap();
 
-    commit_changes(&upstream_dir.path());
+    commit_changes(upstream_dir.path());
     mirror(repo_name, lorry, &args).await.unwrap();
     run_cmd(&clientside_dir, "git", &["pull"]);
 
@@ -300,7 +300,7 @@ async fn a_b_switching_creates_repos() {
 
     let repo_name = "test";
     run_cmd(
-        &developer_dir.path(),
+        developer_dir.path(),
         "git",
         &["clone", upstream_dir.path().to_str().unwrap(), repo_name],
     );
@@ -312,7 +312,7 @@ async fn a_b_switching_creates_repos() {
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
 
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "{repo_name}:
     type: git
     url: {}",
@@ -346,14 +346,14 @@ async fn a_b_switching_creates_repos() {
 
     let client_a: TempDir = prep_temp_folder("client_a");
     run_cmd(
-        &client_a.path(),
+        client_a.path(),
         "git",
         &["clone", mirror_repo_a.to_str().unwrap(), repo_name],
     );
 
     assert_repos_equal!(&developer_repo, client_a.path().join(repo_name));
     run_cmd(
-        &client_dir.path(),
+        client_dir.path(),
         "git",
         &[
             "clone",
@@ -369,8 +369,8 @@ async fn a_b_switching_creates_repos() {
     run_cmd(&developer_repo, "git", &["push"]);
     mirror(repo_name, lorry, &args).await.unwrap();
     //these changes should show up in `git-b` but not `git-a`
-    run_cmd(&client_a.path().join(repo_name), "git", &["pull"]);
-    assert_repos_not_equal!(&developer_repo, &client_a.path());
+    run_cmd(client_a.path().join(repo_name), "git", &["pull"]);
+    assert_repos_not_equal!(&developer_repo, client_a.path());
     //but they should be on the mirror!
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
@@ -378,8 +378,8 @@ async fn a_b_switching_creates_repos() {
     mirror(repo_name, lorry, &args).await.unwrap();
 
     //The changes are now in git-a, so should show up in both git-a and the mirror
-    run_cmd(&client_a.path().join(repo_name), "git", &["pull"]);
-    assert_repos_not_equal!(&developer_repo, &client_a.path());
+    run_cmd(client_a.path().join(repo_name), "git", &["pull"]);
+    assert_repos_not_equal!(&developer_repo, client_a.path());
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
 }
@@ -395,7 +395,7 @@ async fn a_b_switching_preserves_a_repo() {
 
     let repo_name = "test";
     run_cmd(
-        &developer_dir.path(),
+        developer_dir.path(),
         "git",
         &["clone", upstream_dir.path().to_str().unwrap(), repo_name],
     );
@@ -407,7 +407,7 @@ async fn a_b_switching_preserves_a_repo() {
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
 
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "{repo_name}:
     type: git
     url: {}",
@@ -437,7 +437,7 @@ async fn a_b_switching_preserves_a_repo() {
 
     mirror(repo_name, lorry, &args).await.unwrap(); //creates git-a
     run_cmd(
-        &client_dir.path(),
+        client_dir.path(),
         "git",
         &[
             "clone",
@@ -464,15 +464,15 @@ async fn a_b_switching_preserves_a_repo() {
 
     let bkup_a: TempDir = prep_temp_folder("bkup_a");
     assert!(run_cmd(
-        &bkup_a.path(),
+        bkup_a.path(),
         "git",
-        &["clone", &internal_repo_a.to_str().unwrap(),],
+        &["clone", internal_repo_a.to_str().unwrap(),],
     ));
     let bkup_b: TempDir = prep_temp_folder("bkup_b");
     assert!(run_cmd(
-        &bkup_b.path(),
+        bkup_b.path(),
         "git",
-        &["clone", &internal_repo_b.to_str().unwrap(),],
+        &["clone", internal_repo_b.to_str().unwrap(),],
     ));
 
     let mirror_repo_backup = lorry_dir.path().join("test").join("git-post-fail");
@@ -492,10 +492,7 @@ async fn a_b_switching_preserves_a_repo() {
     //this should fail to mirror to git-a.
     assert!(match mirror(repo_name, lorry, &args).await {
         Ok(_) => false,
-        Err(e) => match e {
-            MirroringError::GitMirrorFailed(_) => true,
-            _ => false,
-        },
+        Err(e) => matches!(e, MirroringError::GitMirrorFailed(_)),
     });
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
@@ -515,10 +512,7 @@ async fn a_b_switching_preserves_a_repo() {
     assert_repos_equal!(&developer_repo, &bkup_b_repo);
     assert!(match mirror(repo_name, lorry, &args).await {
         Ok(_) => false,
-        Err(e) => match e {
-            MirroringError::GitMirrorFailed(_) => true,
-            _ => false,
-        },
+        Err(e) => matches!(e, MirroringError::GitMirrorFailed(_)),
     });
     run_cmd(&client_repo, "git", &["pull"]);
 
@@ -553,12 +547,12 @@ async fn keep_multiple_backups_on() {
     )
     .unwrap();
 
-    commit_changes(&upstream_dir.path());
+    commit_changes(upstream_dir.path());
 
     let mirror_dir: TempDir = prep_temp_folder("a_b_switching");
 
     let repo_name = "test";
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: git
     url: {}",
@@ -608,7 +602,7 @@ async fn keep_multiple_backups_on() {
     mirror(repo_name, lorry, &args).await.unwrap();
     //git-a and git-b directories should be set up
 
-    let mirror_local_dirname = working_area.join(repo_name.replace("/", "_"));
+    let mirror_local_dirname = working_area.join(repo_name.replace('/', "_"));
 
     assert_eq!(
         8,
@@ -632,12 +626,12 @@ async fn keep_multiple_backups_off() {
     )
     .unwrap();
 
-    commit_changes(&upstream_dir.path());
+    commit_changes(upstream_dir.path());
 
     let mirror_dir: TempDir = prep_temp_folder("a_b_switching");
 
     let repo_name = "test";
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: git
     url: {}",
@@ -687,7 +681,7 @@ async fn keep_multiple_backups_off() {
     mirror(repo_name, lorry, &args).await.unwrap();
     //git-a and git-b directories should be set up
 
-    let mirror_local_dirname = working_area.join(repo_name.replace("/", "_"));
+    let mirror_local_dirname = working_area.join(repo_name.replace('/', "_"));
 
     assert_eq!(
         2,
@@ -712,12 +706,12 @@ async fn push_mirror_downstream() {
     )
     .unwrap();
 
-    commit_changes(&upstream_dir.path());
+    commit_changes(upstream_dir.path());
 
     let mirror_dir: TempDir = prep_temp_folder("downstream_mirroring");
 
     let repo_name = "test";
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: git
     url: {}",
@@ -759,7 +753,7 @@ async fn push_mirror_downstream() {
     let clientside_dir = clientside_repo.path().join("my_test");
     fs::create_dir(&clientside_dir).unwrap();
     assert!(run_cmd(
-        &clientside_repo.path(),
+        clientside_repo.path(),
         "git",
         &[
             "clone",
@@ -780,7 +774,7 @@ async fn no_push_mirror_downstream() {
 
     let developer_dir: TempDir = prep_temp_folder("dev");
     run_cmd(
-        &developer_dir.path(),
+        developer_dir.path(),
         "git",
         &["clone", upstream_dir.path().to_str().unwrap(), repo_name],
     );
@@ -791,7 +785,7 @@ async fn no_push_mirror_downstream() {
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
 
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "{repo_name}:
     type: git
     url: {}",
@@ -844,12 +838,12 @@ async fn migration() {
     )
     .unwrap();
 
-    commit_changes(&upstream_dir.path());
+    commit_changes(upstream_dir.path());
 
     let mirror_dir: TempDir = prep_temp_folder("mirror_that_will_migrate");
 
     let repo_name = "test";
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: git
     url: {}",
@@ -875,9 +869,9 @@ async fn migration() {
     )
     .unwrap();
 
-    commit_changes(&upstream_dir.path());
+    commit_changes(upstream_dir.path());
 
-    assert!(run_cmd(&working_area.join("my_test"), "git", &["pull"]));
+    assert!(run_cmd(working_area.join("my_test"), "git", &["pull"]));
 
     //we now move to using lorry, so we expect to see the repo migrated to have a git-a and git-b repo!
 
@@ -966,12 +960,12 @@ async fn error_on_rewritten_history() {
     let force_pusher_dir: TempDir = prep_temp_folder("force_pusher");
     let upstream_dir = create_upstream(true);
     run_cmd(
-        &developer_dir.path(),
+        developer_dir.path(),
         "git",
         &["clone", upstream_dir.path().to_str().unwrap(), "test"],
     );
     run_cmd(
-        &force_pusher_dir.path(),
+        force_pusher_dir.path(),
         "git",
         &["clone", upstream_dir.path().to_str().unwrap(), "test"],
     );
@@ -985,7 +979,7 @@ async fn error_on_rewritten_history() {
     run_cmd(&developer_repo, "git", &["push"]);
 
     let repo_name = "test";
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: git
     url: {}",
@@ -1017,7 +1011,7 @@ async fn error_on_rewritten_history() {
     mirror(repo_name, lorry, &args).await.unwrap();
 
     run_cmd(
-        &client_dir.path(),
+        client_dir.path(),
         "git",
         &[
             "clone",
@@ -1052,7 +1046,7 @@ async fn error_on_rewritten_history() {
     run_cmd(&developer_repo, "git", &["push"]);
     mirror(repo_name, lorry, &args).await.unwrap();
 
-    write_to_file(&&force_pusher_repo.join("file"), "Third commit".as_bytes()).unwrap();
+    write_to_file(&force_pusher_repo.join("file"), "Third commit".as_bytes()).unwrap();
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push", "--force"]);
     mirror(repo_name, lorry, &args).await.unwrap();
@@ -1109,7 +1103,7 @@ async fn raw_files() {
 
     write_to_file(&upstream_dir.path().join("atroot"), "VFASFSFSDF".as_bytes()).unwrap();
 
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: raw-file
     urls:
@@ -1232,7 +1226,7 @@ async fn raw_files() {
     )
     .unwrap();
 
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: raw-file
     urls:
@@ -1264,7 +1258,7 @@ async fn raw_files() {
         eprintln!("'success': {:?}", source);
     } else {
         eprintln!("{:?}", res);
-        assert!(false);
+        panic!();
     }
 
     let res = mirror(repo_name, lorry, &args).await;
@@ -1274,7 +1268,7 @@ async fn raw_files() {
         eprintln!("'success': {:?}", source);
     } else {
         eprintln!("{:?}", res);
-        assert!(false);
+        panic!();
     }
 
     run_cmd(&client_git_dir, "git", &["pull"]);
@@ -1311,7 +1305,7 @@ async fn raw_files() {
         fs::read(upstream_dir.path().join("atroot")).unwrap()
     );
 
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "test:
     type: raw-file
     urls:
@@ -1335,7 +1329,7 @@ async fn raw_files() {
         eprintln!("'success': {:?}", source);
     } else {
         eprintln!("{:?}", res);
-        assert!(false);
+        panic!();
     }
 
     let res = mirror(repo_name, lorry, &args).await;
@@ -1344,8 +1338,7 @@ async fn raw_files() {
     {
         eprintln!("'success': {:?}", source);
     } else {
-        eprintln!("{:?}", res);
-        assert!(false);
+        panic!("{:?}", res);
     }
 
     run_cmd(&client_git_dir, "git", &["pull"]);
@@ -1386,7 +1379,7 @@ async fn update_count() {
 
     let repo_name = "test";
     run_cmd(
-        &developer_dir.path(),
+        developer_dir.path(),
         "git",
         &["clone", upstream_dir.path().to_str().unwrap(), repo_name],
     );
@@ -1397,7 +1390,7 @@ async fn update_count() {
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
 
-    let lorry = &extract_lorry_specs(&format!(
+    let lorry = &extract_lorry_specs(format!(
         "{repo_name}:
     type: git
     url: {}",

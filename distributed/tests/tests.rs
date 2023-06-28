@@ -3,7 +3,6 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    str::FromStr,
     sync::atomic::{AtomicU16, Ordering},
 };
 
@@ -66,7 +65,7 @@ fn get_all_relative_paths<P: AsRef<Path>>(p: P, top_level: bool) -> Vec<String> 
         .map(|r| r.unwrap().path())
         .filter(|f| f.is_dir());
 
-    let f = dirs.map(|d| get_all_relative_paths(&d, false)).flatten();
+    let f: _ = dirs.flat_map(|d| get_all_relative_paths(d, false));
     //.collect::<Vec<_>>();
 
     if !top_level {
@@ -219,8 +218,8 @@ async fn wait_for_mirror(
             .filter(|r| r.path == distributed::comms::LorryPath::new(job_path.to_string()))
             .collect::<Vec<_>>();
         assert_eq!(my_lorry.len(), 1);
-        let my_lorry = my_lorry.into_iter().nth(0).unwrap();
-        my_lorry
+
+        my_lorry.into_iter().next().unwrap()
     };
 
     let tester_handle = tokio::spawn({
@@ -378,7 +377,7 @@ async fn one_mirror_one_job() {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .open(&upstream.join("tracked_file"))
+            .open(upstream.join("tracked_file"))
             .unwrap();
 
         write!(f, "tracked data is here and it should be mirrored").unwrap();
@@ -464,7 +463,7 @@ async fn one_mirror_one_job() {
     .is_success());
 
     //then, check that the mirror is in fact correct
-    repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+    repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream)
         .expect("Upstream not equal to downstream!");
     tracing::info!("Done!");
 }
@@ -584,7 +583,7 @@ async fn purge() {
         .last_run_results
         .is_success());
         //then, check that the mirror is in fact correct
-        repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+        repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream)
             .expect("Upstream not equal to downstream!");
 
         if iter >= 1 {
@@ -646,7 +645,7 @@ async fn purge() {
         tracing::debug!("output: {}", mirror_results.last_run_output.unwrap());
         assert!(!mirror_results.last_run_results.is_success());
         //then, check that the mirror is in fact correct
-        repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream).expect(
+        repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream).expect(
             "Downstream does not mirror upstream; lorry is failing to do it's basic function!",
         );
 
@@ -667,7 +666,7 @@ async fn purge() {
         .expect_err("Working area was corrected?");
 
         repos_equal(
-            &downstream.join(format!("{}", TEST_LORRY_PATH)),
+            &downstream.join(TEST_LORRY_PATH),
             &minion_working_area
                 .join(TEST_LORRY_PATH.replace('/', "_"))
                 .join("git-a"),
@@ -675,7 +674,7 @@ async fn purge() {
         .expect_err("Downstream got corrupted!");
 
         repos_equal(
-            &downstream.join(format!("{}", TEST_LORRY_PATH)),
+            &downstream.join(TEST_LORRY_PATH),
             &minion_working_area
                 .join(TEST_LORRY_PATH.replace('/', "_"))
                 .join("git-b"),
@@ -713,7 +712,7 @@ async fn purge() {
     //tracing::debug!("mirror_results:{:?}", mirror_results);
     assert!(mirror_results.last_run_results.is_success());
 
-    repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+    repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream)
         .expect("Downstream does not mirror upstream; lorry is failing to do it's basic function!");
 
     repos_equal(
@@ -759,7 +758,7 @@ async fn remove_ghost_jobs() {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .open(&upstream.join("tracked_file"))
+            .open(upstream.join("tracked_file"))
             .unwrap();
 
         write!(f, "tracked data is here and it should be mirrored").unwrap();
@@ -1040,7 +1039,7 @@ async fn error_logging() {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .open(&upstream.join("tracked_file"))
+            .open(upstream.join("tracked_file"))
             .unwrap();
 
         write!(f, "tracked data is here and it should be mirrored").unwrap();
@@ -1131,7 +1130,7 @@ async fn error_logging() {
         .expect("Could not create the full request URL");
     get_job_url
         .set_port(Some(controller_addr.port().unwrap()))
-        .unwrap(); //TODO is this line necessary
+        .unwrap();
     let get_job_url = get_job_url;
 
     let client = reqwest::Client::new();
@@ -1164,7 +1163,7 @@ async fn error_logging() {
         .expect("Could not create the full request URL");
     update_job_url
         .set_port(Some(controller_addr.port().unwrap()))
-        .unwrap(); //TODO is this line necessary
+        .unwrap(); 
     let update_job_url = update_job_url;
     const ERR_MSG: &str = "Oh no an error occurred!";
     let request = client
@@ -1206,7 +1205,7 @@ async fn error_logging() {
 
     get_errors_url
         .set_port(Some(controller_addr.port().unwrap()))
-        .unwrap(); //TODO is this line necessary
+        .unwrap();
     let get_errors_url = get_errors_url;
 
     let request = client

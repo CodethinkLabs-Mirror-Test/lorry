@@ -2,6 +2,8 @@ use futures::StreamExt;
 use futures::TryStreamExt;
 use gitlab::api::AsyncQuery;
 
+use crate::{comms, upstream};
+
 #[derive(Clone, Debug)]
 pub struct GitLabDownstream {
     pub downstream_visibility: gitlab::api::common::VisibilityLevel,
@@ -12,8 +14,8 @@ impl GitLabDownstream {
     #[tracing::instrument]
     pub(crate) async fn prepare_repo(
         &self,
-        repo_path: &super::super::comms::LorryPath,
-        metadata: super::super::upstream::UpstreamRepoMetadata,
+        repo_path: &comms::LorryPath,
+        metadata: upstream::UpstreamRepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match gitlab::api::projects::Project::builder()
             .project(repo_path)
