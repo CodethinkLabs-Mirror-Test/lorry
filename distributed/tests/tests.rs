@@ -196,7 +196,7 @@ async fn wait_for_mirror(
     job_path: &'static str,
 ) -> distributed::list_lorries::LorryResult {
     let mut url = controller_addr
-        .join("/1.0/list-lorries")
+        .join(distributed::list_lorries::PATH)
         .expect("Could not create the full request URL");
     url.set_port(Some(controller_addr.port().unwrap())).unwrap(); //TODO is this line necessary
     let url = url;
@@ -262,7 +262,7 @@ async fn update_controller_config(controller_addr: &url::Url) {
         tracing::info!("telling server to update conf");
         let client = reqwest::Client::new();
         let mut url = controller_addr
-            .join("/1.0/read-configuration")
+            .join(distributed::read_config::PATH)
             .expect("Could not create the full request URL");
         url.set_port(Some(controller_addr.port().unwrap())).unwrap();
 
@@ -685,7 +685,7 @@ async fn purge() {
 
     //notify the deletion access point that we would like to  get rid of this repo so we can repopulate it
     let mut url = controller_addr
-        .join("/1.0/purge")
+        .join(distributed::purge_repo::PATH)
         .expect("Could not create the full request URL");
     url.set_port(Some(controller_addr.port().unwrap())).unwrap(); //TODO is this line necessary
     let url = url;
@@ -917,7 +917,7 @@ async fn remove_ghost_jobs() {
 
     //call list_jobs to check that the job is considered running (it isn't being run since it isn't a real minion...)
 
-    let list_jobs_url = controller_addr.join("/1.0/list-jobs").unwrap();
+    let list_jobs_url = controller_addr.join(distributed::list_jobs::PATH).unwrap();
     let request = client
         .get(list_jobs_url)
         .header("content-type", "application/json");
@@ -938,7 +938,11 @@ async fn remove_ghost_jobs() {
 
     //Call the remove-ghost-jobs endpoint and check we didn't recieve any errors
     let request = client
-        .get(controller_addr.join("/1.0/remove-ghost-jobs").unwrap())
+        .get(
+            controller_addr
+                .join(distributed::remove_ghost_jobs::PATH)
+                .unwrap(),
+        )
         .header("content-type", "application/json");
 
     let response = request.send().await.unwrap();
@@ -952,7 +956,7 @@ async fn remove_ghost_jobs() {
     assert!(body.stopped_ghosts.iter().all(|j| j.id == assigned_job.id));
 
     // call list-jobs again to verify the job is no lionger considered running
-    let list_jobs_url = controller_addr.join("/1.0/list-jobs").unwrap();
+    let list_jobs_url = controller_addr.join(distributed::list_jobs::PATH).unwrap();
     let request = client
         .get(list_jobs_url)
         .header("content-type", "application/json");

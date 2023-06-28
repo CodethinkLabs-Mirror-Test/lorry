@@ -3,6 +3,8 @@ use std::sync::Arc;
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
+pub const PATH: &'static str = "/1.0/purge";
+
 use super::state_db;
 
 #[axum_macros::debug_handler]
@@ -34,10 +36,12 @@ impl axum::response::IntoResponse for PurgeError {
         };
 
         tracing::error!(
+            endpoint = PATH,
             "Failed to set this repo to be deleted from disks: {}",
             err_msg
         ); //TODO get the path of the lorry that was accessed, so that the DB logger will also know
-        //Then again, thsi would be called from the purge_repo span
+           //Then again, this would be called from the purge_repo span
+           //Yes but it won't be logged to the `from_path` field in the DB
 
         (status, err_msg).into_response()
     }

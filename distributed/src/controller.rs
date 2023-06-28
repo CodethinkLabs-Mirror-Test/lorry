@@ -34,13 +34,9 @@ struct ControllerArguments {
 async fn main() {
     let args = ControllerArguments::parse();
 
+    let db_url = args.state_db; //TODO allow DB to be configurable: i.e could be SQLite, could be Postgres
+                                //TODO fetch this from the enviroement vars or .env file rather than just the CLI.
 
-    let db_url = args.state_db;//TODO allow DB to be configurable: i.e could be SQLite, could be Postgres
-    //TODO fetch this from the enviroement vars or .env file rather than just the CLI.
-
-   
-
-    
     let settings: distributed::ControllerSettings = distributed::ControllerSettings {
         downstream: async_convert::TryInto::<distributed::downstream::Downstream>::try_into(
             args.downstream,

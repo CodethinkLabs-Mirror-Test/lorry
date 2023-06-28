@@ -650,8 +650,9 @@ impl StateDatabase {
         timestamp: super::comms::TimeStamp,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         sqlx::query!(
-            "INSERT INTO errors ( error, occurred_at, for_lorry) VALUES (?,?,?)",
+            "INSERT INTO errors ( error, time_occurred, in_endpoint,for_lorry) VALUES (?,?,?,?)",
             error,
+            timestamp,
             endpoint,
             for_lorry
         )
@@ -667,11 +668,10 @@ impl StateDatabase {
     #[tracing::instrument]
     pub(crate) async fn fetch_errors(&self) -> Result<Vec<super::ErrorLog>, sqlx::Error> {
         sqlx::query!("SELECT * FROM errors")
-            //TODO get a real value for endpoint
             .map(|r| super::ErrorLog {
                 error_message: r.error,
-                endpoint: "".to_string(), //TODO fill this in
-                timestamp: super::comms::TimeStamp::new(r.occurred_at),
+                endpoint: r.in_endpoint.unwrap_or("".to_string()),
+                timestamp: super::comms::TimeStamp::new(r.time_occurred),
                 for_lorry: r.for_lorry.map(super::comms::LorryPath::new),
             })
             .fetch_all(&self.0)

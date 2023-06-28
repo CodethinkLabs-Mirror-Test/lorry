@@ -3,6 +3,8 @@ use std::sync::Arc;
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
 
+pub const PATH: &'static str = "/1.0/list-jobs";
+
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn list_all_jobs(
@@ -29,11 +31,7 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
             ),
         };
 
-        //TODO is it worth logging this error to the database?
-        //Firstly, it's not critical to operation.
-        //Secondly, the only possible error is a DB error, so odds are the write will fail too.
-
-        tracing::error!("Error at listing jobs: {}", err_msg);
+        tracing::error!(endpoint = PATH, "Error at listing jobs: {}", err_msg);
 
         (status, err_msg).into_response()
     }

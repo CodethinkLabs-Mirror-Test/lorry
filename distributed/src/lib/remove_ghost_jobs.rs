@@ -17,6 +17,8 @@ use super::comms::JobId;
 
 use super::state_db;
 
+pub const PATH: &str = "/1.0/remove-ghost-jobs";
+
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn remove_ghost_jobs(
@@ -142,7 +144,7 @@ pub struct GhostBustingResults {
     pub failed_to_stop: Vec<FailedJob>,
     ///Jobs that we could not ascertain if they were ghosts or not
     pub failed_to_check: Vec<UnknownJob>,
-}
+} //TODO is stopped_ghosts is empty, shouldn't that count as an error...?
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct StoppedJob {
@@ -177,7 +179,11 @@ impl axum::response::IntoResponse for GhostBustingError {
             ),
         };
 
-        tracing::error!("Failed to ");
+        tracing::error!(
+            endpoint = PATH,
+            "Failed to carry out ghost-job-clearing operation:{}",
+            err_msg
+        );
 
         (status, err_msg).into_response()
     }

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 
+pub const PATH: &str = "/1.0/errors";
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn report_errors(
@@ -29,7 +30,7 @@ impl axum::response::IntoResponse for ErrorReportError {
             ),
         };
 
-        tracing::error!("Error at listing errors: {}", err_msg);
+        tracing::error!(endpoint = PATH, "Error at listing errors: {}", err_msg);
 
         (status, err_msg).into_response()
     }

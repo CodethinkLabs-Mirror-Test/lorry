@@ -1,4 +1,4 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use axum::{
     routing::{get, post},
@@ -49,22 +49,21 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     tracing::info!("finished connecting to DB");
     let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
 
-    //TODO our POST requests use JSON for the body. This is not the same as the python version, as urlencode does not make JSON.
     let router = Router::new()
         .route(
             comms::StatusUpdate::PATH,
             post(update_lorry_status::update_lorry_status),
         )
         .route(comms::JobRequest::PATH, post(give_job::give_job_to_worker))
-        .route("/1.0/read-configuration", get(read_config::read_config))
-        .route("/1.0/list-lorries", get(list_lorries::list_all_lorries))
-        .route("/1.0/list-jobs", get(list_jobs::list_all_jobs))
-        .route("/1.0/purge", post(purge_repo::purge_repo))
+        .route(read_config::PATH, get(read_config::read_config))
+        .route(list_lorries::PATH, get(list_lorries::list_all_lorries))
+        .route(list_jobs::PATH, get(list_jobs::list_all_jobs))
+        .route(purge_repo::PATH, post(purge_repo::purge_repo))
         .route(
-            "/1.0/remove-ghost-jobs",
+            remove_ghost_jobs::PATH,
             get(remove_ghost_jobs::remove_ghost_jobs),
         )
-        .route("/1.0/errors", get(report_errors::report_errors))
+        .route(report_errors::PATH, get(report_errors::report_errors))
         .with_state((pool, app_settings));
 
     ControllerComponents {
@@ -120,7 +119,6 @@ fn create_logger(
     (
         tokio::task::spawn(async move {
             while let Some(e) = rx.recv().await {
-                //TODO fill in for_lorry
                 db.record_error(&e.error_message, &e.endpoint, e.for_lorry, e.timestamp)
                     .await
                     .ok();
@@ -148,19 +146,22 @@ impl Logger {
 }
 
 struct ConcatVisitor<'a> {
-    concatted: Vec<(&'a str, comms::LorryPath)>,
+    concatted: BTreeMap<&'a str, String>,
 }
 
 impl ConcatVisitor<'_> {
     pub fn new() -> Self {
-        ConcatVisitor { concatted: vec![] }
+        ConcatVisitor {
+            concatted: BTreeMap::new(),
+        }
     }
 }
 
 impl tracing::field::Visit for ConcatVisitor<'_> {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.concatted
-            .push((field.name(), comms::LorryPath::new(format!("{:?}", value))))
+        //if two fields have the same name, this can overwrite the first.
+        //however, I don't think tracing events allow that to occur in the first place, so this should be OK
+        self.concatted.insert(field.name(), format!("{:?}", value));
     }
 }
 
@@ -174,27 +175,21 @@ where
 
         //eprintln!("# of fields: {}", concat_visitor.concatted.len());
 
-        let error_msg = concat_visitor
-            .concatted
-            .iter()
-            .map(|(k, v)| format!("{} : {}", k, v))
-            .collect::<Vec<_>>()
-            .join(",\n");
+        //TODO what about other fields? We aren't recording them, if the caller happens to give them...
         //TODO also use CTX to get the span this occured in
         //TODO turns out we can't actually do that since tracing doesn't store that into; the subscriber has to implement keeping track of that!
-        let lorry_we_errored_on = concat_visitor
+        let lorry_we_errored_on = concat_visitor.concatted.remove("lorry");
+
+        let endpoint_we_errored_on = concat_visitor.concatted.remove("endpoint");
+
+        let message = concat_visitor
             .concatted
-            .into_iter()
-            .find(|(k, _)| k == &"lorry")
-            .map(|(_, v)| v);
+            .remove("message")
+            .expect("tracing log can't not have a message");
 
-        println!("errored on lorry: {:?}", lorry_we_errored_on);
-        eprintln!("{}", error_msg);
-
-        //TODO fill in `endpoint`
         let message = ErrorLog {
-            error_message: error_msg,
-            endpoint: "".to_string(),
+            error_message: message,
+            endpoint: endpoint_we_errored_on.unwrap_or("".to_string()),
             timestamp: comms::TimeStamp::new(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -203,7 +198,7 @@ where
                     .try_into()
                     .expect("timestamp too big, consider upping the size of internal timestamps!"),
             ),
-            for_lorry: lorry_we_errored_on,
+            for_lorry: lorry_we_errored_on.map(comms::LorryPath::new),
         };
         self.tx.send(message).expect("Logger reciever shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
     }

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use utils::command_wrapper::CommandBuilder;
 
 use super::state_db;
-//TODO this mirrors the python version rn but it could be refactored, and should be
+
+pub const PATH: &str = "/1.0/read-configuration";
 
 #[axum_macros::debug_handler]
 #[tracing::instrument]
@@ -103,7 +104,7 @@ impl axum::response::IntoResponse for ReadConfigError {
             ),
         };
 
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
+        (status, err_msg).into_response()
     }
 }
 
@@ -154,7 +155,11 @@ async fn add_matching_lorries_to_statedb(
                     Some(b)
                 }
                 Err(e) => {
-                    tracing::error!("There was an error trying to read the lorry spec: {}", e); //Just skip the spec; we shouldn't return an Error if just *one* lorry is malformed, we should process the rest!
+                    tracing::error!(
+                        endpoint = PATH,
+                        "There was an error trying to read the lorry spec: {}",
+                        e
+                    ); //Just skip the spec; we shouldn't return an Error if just *one* lorry is malformed, we should process the rest!
                     None
                 }
             }
@@ -255,12 +260,13 @@ fn read_config_file(
         Ok(s) => match serde_json::from_str::<Vec<Config>>(&s) {
             Ok(j) => Ok(j),
             Err(e) => {
-                tracing::error!("Error parsing config: {}", e);
+                tracing::error!(endpoint = PATH, "Error parsing config: {}", e);
                 Err(Box::new(e)) //TODO test this error case
             }
         },
         Err(e) => {
-            tracing::error!("There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
+            tracing::error!(
+                endpoint = PATH,"There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
             Err(Box::new(e)) //TODO test this error case
         }
     }

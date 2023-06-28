@@ -9,8 +9,6 @@ use workerlib::lorry_specs::SingleLorry;
 
 use super::comms;
 
-//TODO: what if, instead of returning an Option<Job>, we treated None as a non-OK response type?
-
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn give_job_to_worker(
@@ -50,14 +48,21 @@ async fn get_job(
                 match issue_job(db, lorry_row, app_settings, job_request, now).await {
                     Ok(j) => return Ok(Some(j)),
                     Err(e) => {
-                        tracing::warn!("Failed to issue job {}. Error was: {}", &path, e);
+                        tracing::warn!(
+                            endpoint = <comms::JobRequest as comms::Communication>::PATH,
+                            "Failed to issue job {}. Error was: {}",
+                            &path,
+                            e
+                        );
                         // If we failed to issue this job, then we should set it as if it was run now. Otherwise,
                         // it will be legal to issue, and thus we'll likely try and fail to issue it next time
                         // a minion asks for a job, at which point we'll likely keep hitting the same errors
                         db.set_last_run_time(&path,now)
                         .await
                         .map_err(|e|{
-                            tracing::warn!("Ran into an error trying to updating the last run time of job {} to prevent it from being constantly issued: {e}",path);
+                            tracing::warn!(
+                                endpoint = <comms::JobRequest as comms::Communication>::PATH,
+                                "Ran into an error trying to updating the last run time of job {} to prevent it from being constantly issued: {e}",path);
                             JobGivingError::DBOperationErrorDuringIssue(e, path)})?;
                         return Err(e);
                     }
@@ -324,6 +329,7 @@ impl JobGivingError {
 
         tracing::error!(
             lorry = path.map(|p| p.clone().unwrap_for_tracing()),
+            endpoint = <comms::JobRequest as comms::Communication>::PATH,
             "Error at giving job to worker {}:{} : {}",
             request.host,
             request.pid,
