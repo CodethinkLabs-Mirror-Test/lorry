@@ -662,6 +662,25 @@ impl StateDatabase {
             e
         })
     }
+
+    //TODO perhaps a param like cutoff date? Or will that be handled by the cleanup endpoint
+    #[tracing::instrument]
+    pub(crate) async fn fetch_errors(&self) -> Result<Vec<super::ErrorLog>, sqlx::Error> {
+        sqlx::query!("SELECT * FROM errors")
+            //TODO get a real value for endpoint
+            .map(|r| super::ErrorLog {
+                error_message: r.error,
+                endpoint: "".to_string(), //TODO fill this in
+                timestamp: super::comms::TimeStamp::new(r.occurred_at),
+                for_lorry: r.for_lorry.map(super::comms::LorryPath::new),
+            })
+            .fetch_all(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::debug!("DB operation failed:{}", e);
+                e
+            })
+    }
 }
 
 #[derive(PartialEq, Eq)]

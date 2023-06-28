@@ -134,7 +134,7 @@ struct Logger {
     tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 struct ErrorLog {
     error_message: String,
     endpoint: String,
@@ -191,11 +191,18 @@ where
         println!("errored on lorry: {:?}", lorry_we_errored_on);
         eprintln!("{}", error_msg);
 
-        //TODO fill in `endpoint` and `timestamp`
+        //TODO fill in `endpoint`
         let message = ErrorLog {
             error_message: error_msg,
             endpoint: "".to_string(),
-            timestamp: comms::TimeStamp::new(0),
+            timestamp: comms::TimeStamp::new(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("This should not be run on pre-1970 times")
+                    .as_secs()
+                    .try_into()
+                    .expect("timestamp too big, consider upping the size of internal timestamps!"),
+            ),
             for_lorry: lorry_we_errored_on,
         };
         self.tx.send(message).expect("Logger reciever shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
