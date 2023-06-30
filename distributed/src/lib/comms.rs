@@ -2,16 +2,26 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
+
+
+/// Represents a request made by the minion of the controller. Is a `serde` type so that it can be encoded and sent over a network,
+/// and requires the same of the response type. This gives garuantees as to the layout and type of the messages sent between the 
+/// two components.
 pub trait Communication: serde::de::DeserializeOwned + serde::Serialize + std::fmt::Debug {
+    /// The structure of the message that should be sent by the controller as a response to the request.
     type Response: serde::de::DeserializeOwned + serde::Serialize;
+    /// The name of the endpoint on the controller that accepts this Communication as its input.
     const PATH: &'static str;
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 /// Sent by the worker to the controller to inform on the status of its current job
 pub struct StatusUpdate {
+    /// Which job is the minion carring out?
     pub job_id: JobId,
+    /// Are we informing the controller that the job was finished, and if so, what the exit code was.
     pub exit_status: JobExitStatus,
+    /// The logs that have been emitted by the mirroring process since this minion last checked in.
     pub stdout: String,
 }
 
@@ -21,15 +31,23 @@ impl Communication for StatusUpdate {
     const PATH: &'static str = "/1.0/job-update";
 }
 
+
+
+/// The status of a given job; either it is running (or has never been completed before), or it is completed, 
+/// with some exit status, and disk usage value.
 #[derive(Serialize, Deserialize, PartialEq, Copy, Clone, Debug)]
 pub enum JobExitStatus {
     Finished(JobFinishedResults), //TODO perhaps this could further be broken into a Success and Failure tuple
     Running,
 }
 
+
+
 #[derive(Copy, Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct JobFinishedResults {
+    /// The exit code the job finished with
     pub exit_code: i64,
+    /// The space on disk the internal repos take up
     pub disk_usage: DiskUsage,
 }
 
@@ -51,6 +69,7 @@ impl JobExitStatus {
         }
     }
 
+    /// Construct a struct representing a sucessful mirror job
     pub fn success(usage: DiskUsage) -> Self {
         JobExitStatus::Finished(JobFinishedResults {
             exit_code: 0,
@@ -58,6 +77,7 @@ impl JobExitStatus {
         })
     }
 
+    /// Construct a struct represneting a generic failed mirror
     pub fn failure(usage: DiskUsage) -> Self {
         JobExitStatus::Finished(JobFinishedResults {
             exit_code: 1,
@@ -276,19 +296,4 @@ impl TimeStamp {
     pub fn new(now: i64) -> Self {
         Self(now)
     }
-}
-
-#[derive(Deserialize)]
-pub struct ProxyConfig {
-    pub hostname: String,
-    pub port: u16,
-    pub username: Option<String>,
-    pub password: Option<String>,
-}
-
-/// quotes the input string so it can be used as the host in a proxy URL
-pub fn url_quote(hostname: &str) -> String {
-    let mut hostname_clean = String::with_capacity(hostname.len());
-    url_escape::encode_path_to_string(hostname, &mut hostname_clean);
-    hostname_clean
 }
