@@ -9,19 +9,32 @@ use tracing_subscriber::{prelude::*, Layer};
 
 use sqlx::migrate::MigrateDatabase;
 
-pub mod give_job;
-pub mod state_db;
+/// Send mirror specifications to minion instances to carry out.
+mod give_job;
+
+/// Operations for the backing database
+mod state_db;
+
+/// Recieve updates on how a job is going, including recieving logs from the minion program denoting mirror status.
 mod update_lorry_status;
 
 //TODO make these pub(crate) instead and figure out which types specifically need to be made public
+/// Common types used for communications between controller and minion.
 pub mod comms;
+/// Link to downstream mirror hosts. Used to manage the hosts, like creating empty repositories to mirror to.
 pub mod downstream;
 pub mod hosts;
+/// Give a list of all jobs that have been or are running, as well as status information on them.
 pub mod list_jobs;
+/// Give a list of all lorries, as well as status information, such as the last run results, or the mirroring interval.
 pub mod list_lorries;
+/// Program that requests work from the controller application and carries out mirroring tasks appropriately.
 pub mod minion;
+/// Tell minions that check in to delete old copies of a mirror, because it is believed that corruption or other unrecoverable error occurred.
 pub mod purge_repo;
-pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
+/// Update the controller's configuration by reading from the external configuration repository.
+pub mod read_config; //TODO it's only pub so we can test, find a way to make this non-pub again
+/// Mark jobs that have been running for too long as not running, to allow them to be scheduled again.
 pub mod remove_ghost_jobs;
 pub mod report_errors;
 
@@ -35,7 +48,10 @@ pub struct ControllerComponents {
     pub logger_lifetime: tracing::subscriber::DefaultGuard,
 }
 
-//TODO should DB setup be here? This breaking up just really exists for testing puposes anyway...
+//TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
+/// Constructs an `axum` Router object that can be awaited on to run the controller server.
+/// * `db_url` - connect to a database at this location as the backing store. Currently, this can only handle SQLite database files.
+/// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration; rather, it is the data necessary to fetch configuration later.
 pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerComponents {
     if !sqlx::Sqlite::database_exists(db_url).await.unwrap() {
         sqlx::Sqlite::create_database(db_url).await.unwrap();
@@ -77,21 +93,26 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     //TODO shouldn't I change the 1.0's to 2.0's, given this is, well, Lorry 2? Or even drop them all together?
 }
 
+/// Settings for the creating the lorry controller server.
 #[derive(Clone, Debug)]
 pub struct ControllerSettings {
+    /// Representation of some connection to the host of the downstream git mirrors. This could be git forge instance, a local filesystem, or something else.
+    /// This is responsible for creating the downstream git mirrors for worker instances to mirror to.
     pub downstream: downstream::Downstream, //TODO as it stands, we open a session (say, of a gitlab connection) and hold it while the program runs, rather than only opening and closing when needed. Is this the best practice to follow?
 
+    /// When the server updates its configuration, it does so by mirroring the config repository into this folder.
     pub configuration_directory: PathBuf,
 
-    ///URL the configuartions are stored at
-    pub confgit_url: String, //TODO make it a URL type?
+    /// Git URL/path pointing to a git repository containing the server configuration. When instructed to update configuration, the server will
+    /// git pull from the git repository located here.
+    pub confgit_url: String, //TODO make it a URL type? While I don't think anyone is using a local filesystem config in production, it *is* useful for testing to allow for local repos.
 
-    ///branch of the repo containing the config
+    /// Inspect the branch with this name when pulling in `confgit_url` for configuration files.
     pub confgit_branch: String,
 }
 
 //TODO place this in some common functions module
-/// This is used so we can return sqlx::Error s wrapped nicely as a JSON value
+/// This is used so we can return sqlx::Error s wrapped nicely as a JSON value in our errors.
 pub(crate) fn dump_debug<S>(val: impl std::fmt::Debug, s: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
