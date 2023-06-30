@@ -51,7 +51,7 @@ pub enum PartialDownstreamSetup {
     Local {
         base_dir: Option<std::path::PathBuf>,
     },
-    /// Use a downstream git server running GitLab
+    /// Use a downstream git server running GitLab to host mirrors.
     #[command(name = "gitlab")]
     #[serde(rename = "gitlab")]
     Gitlab {
