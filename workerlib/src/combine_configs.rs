@@ -29,12 +29,7 @@ where
         .into_iter()
         .fold(PartialArguments::default(), |acc, cur| PartialArguments {
             working_area: cur.working_area.or(acc.working_area),
-            mirror_server_base_push_url: cur
-                .mirror_server_base_push_url
-                .or(acc.mirror_server_base_push_url),
-            mirror_server_base_fetch_url: cur
-                .mirror_server_base_fetch_url
-                .or(acc.mirror_server_base_fetch_url),
+            mirror_base_url: cur.mirror_base_url.or(acc.mirror_base_url),
             pull_only: cur.pull_only.or(acc.pull_only),
             verbose: cur.verbose.or(acc.verbose),
             repack: cur.repack.or(acc.repack),
@@ -54,8 +49,7 @@ where
     (
         crate::Arguments {
             working_area: ensure_path_exists(&final_args.working_area.unwrap()),
-            mirror_server_base_push_url: final_args.mirror_server_base_push_url.unwrap(),
-            mirror_server_base_fetch_url: final_args.mirror_server_base_fetch_url.unwrap(),
+            mirror_server_base_url: final_args.mirror_base_url.unwrap(),
             pull_only: final_args.pull_only.unwrap(),
             verbose_logging: final_args.verbose.unwrap(),
             repack: final_args.repack.unwrap(),
@@ -92,17 +86,10 @@ pub struct PartialArguments {
     #[serde(rename = "working-area")]
     pub working_area: Option<PathBuf>,
 
-    // TODO these two are always set to the same value; minion explcitly sets them that way, might be worth merging them
-    // especially given that these names are hardly the clearest in the world, they could use a rename
-    ///base URL to use for pushing to mirror server
-    #[arg(long = "mirror-base-url-push")]
-    #[serde(rename = "mirror-base-url-push")]
-    pub mirror_server_base_push_url: Option<String>,
-
-    ///base URL to use for fetching from mirror server
-    #[arg(long = "mirror-base-url-fetch")]
-    #[serde(rename = "mirror-base-url-fetch")]
-    pub mirror_server_base_fetch_url: Option<String>,
+    ///base URL to use for the mirror server
+    #[arg(long = "downstream-base-url")]
+    #[serde(rename = "downstream-base-url")]
+    pub mirror_base_url: Option<String>,
 
     ///only pull from upstreams, do not push to mirror server (default:disabled)
     #[arg(long = "pull-only")]
@@ -231,8 +218,7 @@ impl Default for PartialArguments {
     fn default() -> PartialArguments {
         PartialArguments {
             working_area: Some(PathBuf::from("workd")),
-            mirror_server_base_push_url: Some("".to_string()),
-            mirror_server_base_fetch_url: Some("".to_string()),
+            mirror_base_url: Some("".to_string()),
             pull_only: Some(false),
             verbose: Some(false),
             repack: Some(true),

@@ -43,10 +43,7 @@ pub struct Arguments {
     /// Directory for holding intermediate git repos and other internal data
     pub working_area: PathBuf,
     /// base URL to use for pushing to mirror server. Could also be a filepath.
-    pub mirror_server_base_push_url: String,
-
-    /// base URL to use for fetching from mirror server.
-    pub mirror_server_base_fetch_url: String,
+    pub mirror_server_base_url: String,
 
     /// only mirror from upstreams, do not push to downstream mirror server
     pub pull_only: bool,
@@ -241,10 +238,7 @@ async fn push_to_mirror_server(
     .as_ref()
     .map(|v| v.iter().map(AsRef::as_ref).collect())
     .unwrap_or(vec!["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]);
-    let url_to_push_to = format!(
-        "{}/{}.git",
-        arguments.mirror_server_base_push_url, lorry_name
-    );
+    let url_to_push_to = format!("{}/{}.git", arguments.mirror_server_base_url, lorry_name);
     if url_to_push_to.starts_with('/') {
         //this repo is bieng pushed to the local filesystem
         //make sure it exists first
@@ -378,7 +372,7 @@ async fn try_mirror(
 //TODO this will be depreceated.
 async fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
     //bundle the temporary repo
-    let bundle_name = format!("{}/{}", arguments.mirror_server_base_fetch_url, lorry_name);
+    let bundle_name = format!("{}/{}", arguments.mirror_server_base_url, lorry_name);
     let bundle_path = arguments
         .bundle_destination
         .join(quote_url(&bundle_name))
@@ -386,7 +380,7 @@ async fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
     //bundle the temp repo
     let ok_to_bundle = match (
         arguments.should_we_bundle,
-        arguments.mirror_server_base_fetch_url.is_empty(),
+        arguments.mirror_server_base_url.is_empty(),
     ) {
         (_, true) => false,
         (WhenToOperate::Never, _) => false,
@@ -452,14 +446,14 @@ async fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
     //TODO or not since Ben Brown suggests removing these features
 
     //make tarball
-    let tarball_name = format!("{}/{}", arguments.mirror_server_base_fetch_url, lorry_name);
+    let tarball_name = format!("{}/{}", arguments.mirror_server_base_url, lorry_name);
     let tarball_path = arguments
         .tarball_destination
         .join(quote_url(&tarball_name))
         .with_extension("tar");
     let ok_to_tar = match (
         arguments.should_we_tarball,
-        arguments.mirror_server_base_fetch_url.is_empty(),
+        arguments.mirror_server_base_url.is_empty(),
     ) {
         (_, true) => false,
         (WhenToOperate::Never, _) => false,

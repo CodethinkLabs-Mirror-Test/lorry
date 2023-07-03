@@ -27,13 +27,6 @@ struct MinionCommandLineArgs {
     #[arg(long = "sleep")]
     sleep: Option<u64>, //if set to 0, or unset, set to random 30-60s
 
-    //TODO this is the same as settings.mirror_server_base_push_url: I'd like to rename the latter and have it replace this because it's such an awful name
-    // It's rather difficult to figure out what it means. But that would require making the `lorry` binary not drop-in... is that important anymore?
-    // Then again, we'd like to axe some features so it isn't 1:1 anyway...
-    /// Address of the server to push repositories to.
-    #[arg(long = "downstream-server")]
-    downstream_server: Option<String>,
-
     /// Can specify further configuration in this file. Options here correspond to most of the options that can be used on the command line
     /// With the exception of `controller-address`, `controller-port`, `controller-timeout`, and `sleep`
     #[arg(long = "lorry-config")]

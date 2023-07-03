@@ -301,8 +301,7 @@ async fn set_up_minion(
                 sleep: std::time::Duration::from_secs(5),
                 mirroring_settings: workerlib::Arguments {
                     working_area: workd.clone(),
-                    mirror_server_base_push_url: downstream.clone().to_str().unwrap().to_string(),
-                    mirror_server_base_fetch_url: downstream.clone().to_str().unwrap().to_string(),
+                    mirror_server_base_url: downstream.clone().to_str().unwrap().to_string(),
                     pull_only: false,
                     verbose_logging: false,
                     repack: false,
@@ -1163,7 +1162,7 @@ async fn error_logging() {
         .expect("Could not create the full request URL");
     update_job_url
         .set_port(Some(controller_addr.port().unwrap()))
-        .unwrap(); 
+        .unwrap();
     let update_job_url = update_job_url;
     const ERR_MSG: &str = "Oh no an error occurred!";
     let request = client

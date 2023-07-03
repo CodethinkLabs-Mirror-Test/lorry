@@ -248,8 +248,7 @@ async fn mirroring_creates_downstream() {
     });
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
-        mirror_server_base_push_url: mirror_dir.path().to_str().unwrap().to_string(),
-        mirror_server_base_fetch_url: mirror_dir.path().to_str().unwrap().to_string(),
+        mirror_server_base_url: mirror_dir.path().to_str().unwrap().to_string(),
         pull_only: false,
         verbose_logging: true,
         repack: false, //TODO test this flag at another point
@@ -325,8 +324,7 @@ async fn a_b_switching_creates_repos() {
     });
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
-        mirror_server_base_push_url: mirror_dir.path().to_str().unwrap().to_string(),
-        mirror_server_base_fetch_url: mirror_dir.path().to_str().unwrap().to_string(),
+        mirror_server_base_url: mirror_dir.path().to_str().unwrap().to_string(),
         pull_only: false,
         verbose_logging: true,
         repack: false,
@@ -420,8 +418,7 @@ async fn a_b_switching_preserves_a_repo() {
     });
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
-        mirror_server_base_push_url: mirror_dir.path().to_str().unwrap().to_string(),
-        mirror_server_base_fetch_url: mirror_dir.path().to_str().unwrap().to_string(),
+        mirror_server_base_url: mirror_dir.path().to_str().unwrap().to_string(),
         pull_only: false,
         verbose_logging: true,
         repack: false,
@@ -569,8 +566,7 @@ async fn keep_multiple_backups_on() {
     });
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
-        mirror_server_base_push_url: "".to_string(),
-        mirror_server_base_fetch_url: "".to_string(),
+        mirror_server_base_url: "".to_string(),
         pull_only: true,
         verbose_logging: true,
         repack: false,
@@ -648,8 +644,7 @@ async fn keep_multiple_backups_off() {
     });
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
-        mirror_server_base_push_url: "".to_string(),
-        mirror_server_base_fetch_url: "".to_string(),
+        mirror_server_base_url: "".to_string(),
         pull_only: true,
         verbose_logging: true,
         repack: false,
@@ -729,8 +724,7 @@ async fn push_mirror_downstream() {
     });
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
-        mirror_server_base_push_url: downstream.path().to_str().unwrap().to_string(),
-        mirror_server_base_fetch_url: "".to_string(),
+        mirror_server_base_url: downstream.path().to_str().unwrap().to_string(),
         pull_only: false, //We are testing this param
         verbose_logging: true,
         repack: false,
@@ -799,8 +793,7 @@ async fn no_push_mirror_downstream() {
     });
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
-        mirror_server_base_push_url: mirror_dir.path().to_str().unwrap().to_string(),
-        mirror_server_base_fetch_url: mirror_dir.path().to_str().unwrap().to_string(),
+        mirror_server_base_url: mirror_dir.path().to_str().unwrap().to_string(),
         pull_only: true, //testing that that stops mirroring
         verbose_logging: true,
         repack: false,
@@ -881,8 +874,7 @@ async fn migration() {
     });
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
-        mirror_server_base_push_url: "".to_string(),
-        mirror_server_base_fetch_url: "".to_string(),
+        mirror_server_base_url: "".to_string(),
         pull_only: true,
         verbose_logging: true,
         repack: false,
@@ -993,8 +985,7 @@ async fn error_on_rewritten_history() {
     });
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
-        mirror_server_base_push_url: mirror_dir.path().to_str().unwrap().to_string(),
-        mirror_server_base_fetch_url: mirror_dir.path().to_str().unwrap().to_string(),
+        mirror_server_base_url: mirror_dir.path().to_str().unwrap().to_string(),
         pull_only: false,
         verbose_logging: true,
         repack: false,
@@ -1130,8 +1121,7 @@ async fn raw_files() {
     });
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
-        mirror_server_base_push_url: mirror_dir.path().to_str().unwrap().to_string(),
-        mirror_server_base_fetch_url: mirror_dir.path().to_str().unwrap().to_string(),
+        mirror_server_base_url: mirror_dir.path().to_str().unwrap().to_string(),
         pull_only: false,
         verbose_logging: true,
         repack: false, //TODO test this flag at another point
@@ -1403,8 +1393,7 @@ async fn update_count() {
     });
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
-        mirror_server_base_push_url: mirror_dir.path().to_str().unwrap().to_string(),
-        mirror_server_base_fetch_url: mirror_dir.path().to_str().unwrap().to_string(),
+        mirror_server_base_url: mirror_dir.path().to_str().unwrap().to_string(),
         pull_only: true,
         verbose_logging: true,
         repack: false,
