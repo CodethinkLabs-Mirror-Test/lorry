@@ -25,7 +25,7 @@ impl LocalDownstream {
         let cwd = std::env::current_dir()
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
         utils::command_wrapper::CommandBuilder::new("git")
-            //TODO this code is not ideal: (see how if metadate.head is None then we create the repo with the default branch but then only call git-dir if it was set...), I have a feeling in practice head should never be None and it's just defensive programming on the part of the old version; we can ascertain this when we implement concrete upstreams.
+            //TODO this code is not ideal: (see how if metadata.head is None then we create the repo with the default branch but then only call git-dir if it was set...), I have a feeling in practice head should never be None and it's just defensive programming on the part of the old version; we can ascertain this when we implement concrete upstreams.
             .args(&[
                 "init",
                 "--bare",
@@ -34,7 +34,7 @@ impl LocalDownstream {
                     .head
                     .as_deref()
                     .unwrap_or(workerlib::DEFAULT_BRANCH_NAME),
-            ]) //TODO The original also passes in tempates, but they're empty in the repo so I'm just ignoreign them for now becuase I assume they do nothing
+            ])
             .arg(&repo_path)
             .execute(&cwd, debug)
             .await
@@ -65,5 +65,3 @@ impl LocalDownstream {
         Ok(())
     }
 }
-
-//TODO we're starting to run into a lot of super::super::s, try to restructre to make the paths more sane...

@@ -1,5 +1,5 @@
 //TODO this mess might be a good usecase for dyn Trait objects
-
+//TODO I can't remember, did we want to remove this? Can't rmember if this just encapsulates some ancient legacy
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]

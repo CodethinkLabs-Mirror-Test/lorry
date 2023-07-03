@@ -6,8 +6,6 @@ use crate::upstream;
 
 #[derive(Clone, Debug)]
 pub enum Downstream {
-    Gerrit,
-    Gitea,
     GitLab(hosts::gitlab::GitLabDownstream),
     Local(hosts::local::LocalDownstream),
 }
@@ -19,8 +17,6 @@ impl Downstream {
         metadata: upstream::UpstreamRepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match self {
-            Downstream::Gerrit => todo!(),
-            Downstream::Gitea => todo!(),
             Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata).await,
             Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await,
         }
