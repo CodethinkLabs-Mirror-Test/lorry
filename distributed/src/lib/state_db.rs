@@ -65,7 +65,7 @@ impl StateDatabase {
                         .next()
                         .unwrap(); // Lorry entry should only ever hold ONE lorry spec
                 LorriesRow {
-                    path: l.path,
+                    path: comms::LorryPath::new(l.path),
                     name: name,
                     spec: spec,
                     from_trovehost: l.from_trovehost,
@@ -139,7 +139,7 @@ impl StateDatabase {
     pub(crate) async fn find_lorry_running_job(
         &self,
         job_id: &comms::JobId,
-    ) -> Result<String, FindLorryRunningJobError> {
+    ) -> Result<comms::LorryPath, FindLorryFromJobError> {
         let mut paths = sqlx::query!("SELECT path FROM lorries WHERE running_job is ?", job_id)
             .fetch_all(&self.0)
             .await
@@ -149,11 +149,13 @@ impl StateDatabase {
             })?;
 
         match paths.len() {
-            0 => Err(FindLorryRunningJobError::NoLorryRunningThisJob),
-            1 => Ok(paths
-                .pop()
-                .expect("Have already verified we have an element")
-                .path),
+            0 => Err(FindLorryFromJobError::NoLorryRunningThisJob),
+            1 => Ok(comms::LorryPath::new(
+                paths
+                    .pop()
+                    .expect("Have already verified we have an element")
+                    .path,
+            )),
             _ => {
                 let runners = paths.into_iter().map(|r| r.path).collect::<Vec<_>>();
 
@@ -162,13 +164,16 @@ impl StateDatabase {
                     runners.len(),
                     runners
                 );
-                Err(FindLorryRunningJobError::MultipleLorriesRunningJob(runners))
+                Err(FindLorryFromJobError::MultipleLorriesRunningJob(runners))
             }
         }
     }
 
     #[tracing::instrument]
-    pub(crate) async fn get_lorry_info(&self, path: &str) -> Result<LorryEntry, sqlx::Error> {
+    pub(crate) async fn get_lorry_info(
+        &self,
+        path: &comms::LorryPath,
+    ) -> Result<LorryEntry, sqlx::Error> {
         let l = sqlx::query!("SELECT * FROM lorries WHERE path is ?", path)
             .fetch_one(&self.0)
             .await?;
@@ -181,7 +186,7 @@ impl StateDatabase {
             .next()
             .unwrap(); // Lorry entry should only ever hold ONE lorry spec
         let ret = LorriesRow {
-            path: l.path,
+            path: comms::LorryPath::new(l.path),
             name: name,
             spec: spec,
             from_trovehost: l.from_trovehost,
@@ -221,7 +226,7 @@ impl StateDatabase {
                 0 => false,
                 _ => panic!("bad value for kill placed in DB"),
             },
-            path: r.path,
+            path: comms::LorryPath::new(r.path),
             exit: r.exit,
             disk_usage: r.disk_usage,
             //output: "dummy value do not keep".to_string(), // TODO getting output is going to be a bit more complex than this, so we're passing some dummy values r.output.unwrap(),
@@ -290,7 +295,7 @@ impl StateDatabase {
     #[tracing::instrument]
     pub(crate) async fn set_lorry_last_run_status(
         &self,
-        path: &str,
+        path: &comms::LorryPath,
         exit_status: &comms::JobFinishedResults,
         job_output: &str,
         disk_usage: comms::DiskUsage,
@@ -340,8 +345,8 @@ impl StateDatabase {
     #[tracing::instrument]
     pub(crate) async fn add_to_lorries(
         &self,
-        path: &str,
-        text: &std::collections::BTreeMap<&str, workerlib::LorrySpec>,
+        path: &comms::LorryPath,
+        text: &std::collections::BTreeMap<&comms::LorryPath, workerlib::LorrySpec>,
         from_host: &str,
         from_path: &str,
         interval: comms::Interval,
@@ -372,7 +377,7 @@ impl StateDatabase {
     #[tracing::instrument]
     pub(crate) async fn set_running_job(
         &self,
-        path: &str,
+        path: &comms::LorryPath,
         job_id: Option<comms::JobId>,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         //TODO debug
@@ -504,7 +509,7 @@ impl StateDatabase {
         job_id: comms::JobId,
         host: &str,
         pid: u32,
-        path: &str,
+        path: &comms::LorryPath,
         started: comms::TimeStamp,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         sqlx::query!("INSERT INTO jobs (job_id, host, pid, path, started,updated, kill,output) VALUES (?, ?, ?, ?, ?, ?, ?,?)", job_id, host, pid, path, started, started, 0,"")
@@ -517,9 +522,11 @@ impl StateDatabase {
     }
 
     #[tracing::instrument]
-    pub(crate) async fn get_lorries_paths(&self) -> Result<Vec<String>, sqlx::Error> {
+    pub(crate) async fn get_lorries_paths(
+        &self,
+    ) -> Result<Vec<super::comms::LorryPath>, sqlx::Error> {
         sqlx::query!("SELECT path FROM lorries ORDER BY (last_run + interval)")
-            .map(|r| r.path)
+            .map(|r| super::comms::LorryPath::new(r.path))
             .fetch_all(&self.0)
             .await
             .map_err(|e| {
@@ -528,6 +535,7 @@ impl StateDatabase {
             })
     }
 
+    //TODO might make sense to have this return a "HostName" type instead of String, for robustness sake
     #[tracing::instrument]
     pub(crate) async fn get_hosts(&self) -> Result<Vec<String>, sqlx::Error> {
         sqlx::query!("SELECT host FROM hosts")
@@ -541,7 +549,10 @@ impl StateDatabase {
     }
 
     #[tracing::instrument]
-    pub(crate) async fn remove_lorry(&self, path: &str) -> Result<SqliteQueryResult, sqlx::Error> {
+    pub(crate) async fn remove_lorry(
+        &self,
+        path: &super::comms::LorryPath,
+    ) -> Result<SqliteQueryResult, sqlx::Error> {
         sqlx::query!("DELETE FROM lorries WHERE path IS ?", path)
             .execute(&self.0)
             .await
@@ -614,7 +625,7 @@ impl StateDatabase {
 
     pub(crate) async fn set_last_run_time(
         &self,
-        path: &str,
+        path: &comms::LorryPath,
         now: comms::TimeStamp,
     ) -> Result<(), sqlx::Error> {
         sqlx::query!("UPDATE lorries SET last_run = ? WHERE path = ?", now, path)
@@ -625,6 +636,50 @@ impl StateDatabase {
                 e
             })
             .map(|_| ())
+    }
+
+    // UNDER ***NO*** CIRCUMSTANCE SHOULD YOU PUT A `tracing::error!` or `tracing::warn!` HERE
+    // BECUASE THE SYSTEM WILL ATTEMPT TO LOG THOSE TO DB, USING THIS VERY FUNCTION
+    // WHICH CAN RESULT IN AN INFINITE LOOP AS IT ERRORS AGAIN TRYING LOG ITS OWN ERROR
+    #[tracing::instrument]
+    pub(crate) async fn record_error(
+        &self,
+        error: &str,
+        endpoint: &str,
+        for_lorry: Option<comms::LorryPath>,
+        timestamp: super::comms::TimeStamp,
+    ) -> Result<SqliteQueryResult, sqlx::Error> {
+        sqlx::query!(
+            "INSERT INTO errors (error, time_occurred, in_endpoint, for_lorry) VALUES (?, ?, ?, ?)",
+            error,
+            timestamp,
+            endpoint,
+            for_lorry
+        )
+        .execute(&self.0)
+        .await
+        .map_err(|e| {
+            tracing::debug!("DB operation failed:{}", e);
+            e
+        })
+    }
+
+    //TODO perhaps a param like cutoff date? Or will that be handled by the cleanup endpoint
+    #[tracing::instrument]
+    pub(crate) async fn fetch_errors(&self) -> Result<Vec<super::ErrorLog>, sqlx::Error> {
+        sqlx::query!("SELECT * FROM errors")
+            .map(|r| super::ErrorLog {
+                error_message: r.error,
+                endpoint: r.in_endpoint.unwrap_or("".to_string()),
+                timestamp: super::comms::TimeStamp::new(r.time_occurred),
+                for_lorry: r.for_lorry.map(super::comms::LorryPath::new),
+            })
+            .fetch_all(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::warn!("DB operation failed:{}", e);
+                e
+            })
     }
 }
 
@@ -654,13 +709,13 @@ pub(crate) struct JobRow {
     ended: Option<comms::TimeStamp>,
     updated: comms::TimeStamp,
     kill: bool,
-    path: String,
+    path: comms::LorryPath,
     exit: Option<i64>,
     disk_usage: Option<i64>,
     //output: todo!()
 }
 impl JobRow {
-    pub fn path(&self) -> &str {
+    pub fn path(&self) -> &comms::LorryPath {
         &self.path
     }
 
@@ -680,7 +735,7 @@ impl From<JobRow> for comms::JobInfo {
 
 #[derive(sqlx::FromRow, Debug)] //TODO remove FromRow?
 struct LorriesRow {
-    pub path: String,
+    pub path: comms::LorryPath,
     pub name: String,
     pub spec: workerlib::LorrySpec,
     pub from_trovehost: String,
@@ -697,7 +752,7 @@ struct LorriesRow {
 
 #[derive(Debug)]
 pub(crate) struct LorryEntry {
-    pub path: String,
+    pub path: comms::LorryPath,
     pub lorry_name: String,
     pub lorry_spec: workerlib::LorrySpec,
     pub from_trovehost: String,
@@ -750,9 +805,11 @@ pub(crate) struct HostRow {
     pub ignore: String,
 }
 
+//TODO should these be errors? I feel the DB schema+ code is supposed to prevent any of these cases from ever happening
+// perhaps they should be panics instead?
 #[derive(thiserror::Error, Debug, serde::Serialize)]
-pub(crate) enum FindLorryRunningJobError {
-    #[error("There are multiple lorries running this job")]
+pub(crate) enum FindLorryFromJobError {
+    #[error("There are multiple lorries that claim this job")]
     MultipleLorriesRunningJob(Vec<String>),
     #[error("DB backend access failed")]
     DBOperationError(
@@ -760,7 +817,7 @@ pub(crate) enum FindLorryRunningJobError {
         #[serde(serialize_with = "super::dump_debug")]
         sqlx::Error,
     ),
-    #[error("No lorry is running this job")]
+    #[error("No lorry is linked to this job")]
     NoLorryRunningThisJob,
 }
 

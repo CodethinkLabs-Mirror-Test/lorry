@@ -2,6 +2,8 @@ use futures::StreamExt;
 use futures::TryStreamExt;
 use gitlab::api::AsyncQuery;
 
+use crate::{comms, upstream};
+
 #[derive(Clone, Debug)]
 pub struct GitLabDownstream {
     pub downstream_visibility: gitlab::api::common::VisibilityLevel,
@@ -12,8 +14,8 @@ impl GitLabDownstream {
     #[tracing::instrument]
     pub(crate) async fn prepare_repo(
         &self,
-        repo_path: &str,
-        metadata: super::super::upstream::UpstreamRepoMetadata,
+        repo_path: &comms::LorryPath,
+        metadata: upstream::UpstreamRepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match gitlab::api::projects::Project::builder()
             .project(repo_path)
@@ -108,7 +110,7 @@ impl GitLabDownstream {
 
             Err(e) => {
                 tracing::info!("Need to create {repo_path} on local GitLab due to err: {e}");
-                let path_components = repo_path.split('/').collect::<Vec<_>>();
+                let path_components = repo_path.components();
 
                 if path_components.len() < 2 {
                     return Err(Box::new(PrepareRepoError::ProjectPathTooShort)

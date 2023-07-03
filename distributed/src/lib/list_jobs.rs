@@ -1,24 +1,25 @@
+use std::sync::Arc;
+
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
+
+pub const PATH: &str = "/1.0/list-jobs";
 
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn list_all_jobs(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Json<Result<Vec<JobResult>, ListAllJobsAsJsonError>> {
-    get_all_jobs(db, app_settings)
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
+    //TODO: perhaps pre-sort to put running jobs up top and then sort by date issued?
+    get_all_jobs(&db, app_settings)
         .await
         .map_err(ListAllJobsAsJsonError::DBError)
-        .into()
+        .map(Json::from)
 }
-#[derive(thiserror::Error, Debug, serde::Serialize)]
+#[derive(thiserror::Error, Debug)]
 pub(crate) enum ListAllJobsAsJsonError {
     #[error("Error occurred during database operation")]
-    DBError(
-        #[from]
-        #[serde(serialize_with = "super::dump_debug")]
-        sqlx::Error,
-    ),
+    DBError(#[from] sqlx::Error),
 }
 
 impl axum::response::IntoResponse for ListAllJobsAsJsonError {
@@ -30,9 +31,9 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
             ),
         };
 
-        tracing::error!("Error at giving job: {}", err_msg);
+        tracing::error!(endpoint =%PATH, "Error at listing jobs: {}", err_msg);
 
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
+        (status, err_msg).into_response()
     }
 }
 
@@ -52,7 +53,7 @@ pub struct JobResult {
 
 #[tracing::instrument]
 async fn get_all_jobs(
-    db: state_db::StateDatabase,
+    db: &state_db::StateDatabase,
     app_settings: super::ControllerSettings,
 ) -> Result<Vec<JobResult>, sqlx::Error> {
     //let now = db.get_current_time().await;

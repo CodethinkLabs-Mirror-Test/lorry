@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
@@ -6,12 +9,13 @@ use serde::{Deserialize, Serialize};
 use utils::command_wrapper::CommandBuilder;
 
 use super::state_db;
-//TODO this mirrors the python version rn but it could be refactored, and should be
+
+pub const PATH: &str = "/1.0/read-configuration";
 
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn read_config(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<String>, ReadConfigError> {
     get_confgit(&app_settings)
         .await
@@ -100,7 +104,7 @@ impl axum::response::IntoResponse for ReadConfigError {
             ),
         };
 
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
+        (status, err_msg).into_response()
     }
 }
 
@@ -115,7 +119,7 @@ async fn add_matching_lorries_to_statedb(
     db: &state_db::StateDatabase,
     l: LorryConfig,
     app_settings: &super::ControllerSettings,
-) -> Result<std::collections::HashSet<String>, AddLorryToDbError> {
+) -> Result<std::collections::HashSet<super::comms::LorryPath>, AddLorryToDbError> {
     let filenames = l
         .globs
         .into_iter()
@@ -124,7 +128,7 @@ async fn add_matching_lorries_to_statedb(
                 .configuration_directory
                 .join(CONFIG_FILENAME)
                 .parent()
-                .expect("We should have a parent, we JUST APPENDED SOEMTHING TO IT") 
+                .expect("We should have a parent, we JUST APPENDED SOEMTHING TO IT")
                 .join(i); //This may seem a bit circuiticious; the rationalse is that CONFIG_FILENAME may have multiple components, so the call to parent() won't necessarily just pop it off
 
             tracing::debug!("path= {:?}", &l);
@@ -151,7 +155,11 @@ async fn add_matching_lorries_to_statedb(
                     Some(b)
                 }
                 Err(e) => {
-                    tracing::error!("There was an error trying to read the lorry spec: {}", e); //Just skip the spec; we shouldn't return an Error if just *one* lorry is malformed, we should process the rest!
+                    tracing::error!(
+                        endpoint =%PATH,
+                        "There was an error trying to read the lorry spec: {}",
+                        e
+                    ); //Just skip the spec; we shouldn't return an Error if just *one* lorry is malformed, we should process the rest!
                     None
                 }
             }
@@ -172,10 +180,10 @@ async fn add_matching_lorries_to_statedb(
     let prefix = &l.prefix;
 
     let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
-        let path = format!("{}/{}", &prefix, subpath);
+        let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
 
         let mut b = std::collections::BTreeMap::new();
-        b.insert(path.as_str(), obj);
+        b.insert(&path, obj);
         //let text = serde_json::to_string(&b).map_err(AddLorryToDbError::ConfigParseError)?;
         let spec = b;
         //TODO now that path and name columns are awlays equal, why not just merge the two columns?
@@ -183,7 +191,8 @@ async fn add_matching_lorries_to_statedb(
             .await
             .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a asingle object?
 
-        Ok::<String, AddLorryToDbError>(path)
+        //Ok::<_, AddLorryToDbError>(path)
+        Ok(path)
     });
 
     let added_paths = futures::future::join_all(added_paths)
@@ -193,7 +202,7 @@ async fn add_matching_lorries_to_statedb(
 
     Ok(added_paths
         .into_iter()
-        .collect::<std::collections::HashSet<String>>())
+        .collect::<std::collections::HashSet<_>>())
 }
 
 fn add_refspecs_if_missing(l: workerlib::LorrySpec) -> workerlib::LorrySpec {
@@ -251,12 +260,13 @@ fn read_config_file(
         Ok(s) => match serde_json::from_str::<Vec<Config>>(&s) {
             Ok(j) => Ok(j),
             Err(e) => {
-                tracing::error!("Error parsing config: {}", e);
+                tracing::error!(endpoint = %PATH, "Error parsing config: {}", e);
                 Err(Box::new(e)) //TODO test this error case
             }
         },
         Err(e) => {
-            tracing::error!("There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
+            tracing::error!(
+                endpoint = %PATH,"There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
             Err(Box::new(e)) //TODO test this error case
         }
     }

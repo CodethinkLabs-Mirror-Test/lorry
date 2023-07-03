@@ -8,6 +8,8 @@
 //TODO call this on startup; when we are started there is the possibility a job was running when the whole system was
 // previously shut down, which would leave a job as a ghost
 
+use std::sync::Arc;
+
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
@@ -15,11 +17,13 @@ use super::comms::JobId;
 
 use super::state_db;
 
+pub const PATH: &str = "/1.0/remove-ghost-jobs";
+
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn remove_ghost_jobs(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Json<Result<GhostBustingResults, GhostBustingError>> {
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+) -> Result<Json<GhostBustingResults>, GhostBustingError> {
     let running_jobs = match db
         .get_running_jobs()
         .await
@@ -27,7 +31,7 @@ pub(crate) async fn remove_ghost_jobs(
     {
         Ok(v) => v,
         Err(e) => {
-            return Err(e).into();
+            return Err(e);
         }
     };
 
@@ -122,14 +126,14 @@ pub(crate) async fn remove_ghost_jobs(
         stopped_ghosts: succeeded_ghost_jobs,
         failed_to_stop: failed_ghosts,
         failed_to_check: uncertain_jobs,
-    })
-    .into()
+    }
+    .into())
 }
 
-#[derive(thiserror::Error, Debug, serde::Serialize)]
+#[derive(thiserror::Error, Debug)]
 pub(crate) enum GhostBustingError {
     #[error(transparent)]
-    CouldNotGetRunningJobs(#[serde(serialize_with = "super::dump_debug")] sqlx::Error),
+    CouldNotGetRunningJobs(sqlx::Error),
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -140,7 +144,7 @@ pub struct GhostBustingResults {
     pub failed_to_stop: Vec<FailedJob>,
     ///Jobs that we could not ascertain if they were ghosts or not
     pub failed_to_check: Vec<UnknownJob>,
-}
+} //TODO is stopped_ghosts is empty, shouldn't that count as an error...?
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct StoppedJob {
@@ -175,6 +179,12 @@ impl axum::response::IntoResponse for GhostBustingError {
             ),
         };
 
-        (status, axum::Json(serde_json::json!({ "error": err_msg }))).into_response()
+        tracing::error!(
+            endpoint =%PATH,
+            "Failed to carry out ghost-job-clearing operation:{}",
+            err_msg
+        );
+
+        (status, err_msg).into_response()
     }
 }

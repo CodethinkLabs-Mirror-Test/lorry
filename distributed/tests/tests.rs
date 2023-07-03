@@ -3,7 +3,6 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    str::FromStr,
     sync::atomic::{AtomicU16, Ordering},
 };
 
@@ -66,7 +65,7 @@ fn get_all_relative_paths<P: AsRef<Path>>(p: P, top_level: bool) -> Vec<String> 
         .map(|r| r.unwrap().path())
         .filter(|f| f.is_dir());
 
-    let f = dirs.map(|d| get_all_relative_paths(&d, false)).flatten();
+    let f: _ = dirs.flat_map(|d| get_all_relative_paths(d, false));
     //.collect::<Vec<_>>();
 
     if !top_level {
@@ -196,7 +195,7 @@ async fn wait_for_mirror(
     job_path: &'static str,
 ) -> distributed::list_lorries::LorryResult {
     let mut url = controller_addr
-        .join("/1.0/list-lorries")
+        .join(distributed::list_lorries::PATH)
         .expect("Could not create the full request URL");
     url.set_port(Some(controller_addr.port().unwrap())).unwrap(); //TODO is this line necessary
     let url = url;
@@ -210,19 +209,17 @@ async fn wait_for_mirror(
         let r = response.status().is_success();
         assert!(r);
         let jsons = response.text().await.unwrap();
-        let lorries = serde_json::from_str::<
-            Result<Vec<distributed::list_lorries::LorryResult>, String>,
-        >(jsons.as_str())
-        .unwrap()
-        .unwrap();
+        let lorries =
+            serde_json::from_str::<Vec<distributed::list_lorries::LorryResult>>(jsons.as_str())
+                .unwrap();
         tracing::debug!("lorries returned: {:?}", lorries);
         let my_lorry = lorries
             .into_iter()
-            .filter(|r| r.path == job_path)
+            .filter(|r| r.path == distributed::comms::LorryPath::new(job_path.to_string()))
             .collect::<Vec<_>>();
         assert_eq!(my_lorry.len(), 1);
-        let my_lorry = my_lorry.into_iter().nth(0).unwrap();
-        my_lorry
+
+        my_lorry.into_iter().next().unwrap()
     };
 
     let tester_handle = tokio::spawn({
@@ -264,7 +261,7 @@ async fn update_controller_config(controller_addr: &url::Url) {
         tracing::info!("telling server to update conf");
         let client = reqwest::Client::new();
         let mut url = controller_addr
-            .join("/1.0/read-configuration")
+            .join(distributed::read_config::PATH)
             .expect("Could not create the full request URL");
         url.set_port(Some(controller_addr.port().unwrap())).unwrap();
 
@@ -282,7 +279,6 @@ async fn update_controller_config(controller_addr: &url::Url) {
         assert!(r);
     }
 }
-
 
 async fn set_up_minion(
     temp_dir: &TempDir,
@@ -348,21 +344,6 @@ fn create_lorry_files(
     dot_lorry_files_container
 }
 
-fn set_up_tracing_subscriber() {
-    tracing_subscriber::fmt()
-        .with_span_events(
-            tracing_subscriber::fmt::format::FmtSpan::NEW
-                | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
-        )
-        .with_file(true)
-        .with_line_number(true)
-        .with_max_level(tracing::Level::DEBUG)
-        .without_time()
-        .compact()
-        .try_init()
-        .ok();
-}
-
 fn get_controller_base_address() -> reqwest::Url {
     static PORT: AtomicU16 = AtomicU16::new(8080);
     let this_port = PORT.fetch_add(1, Ordering::AcqRel);
@@ -375,7 +356,6 @@ async fn one_mirror_one_job() {
     const TEST_LORRY_NAME: &str = "mrorr";
     const TEST_LORRY_PREFIX: &str = "upstream";
     const TEST_LORRY_PATH: &str = "upstream/mrorr";
-    set_up_tracing_subscriber();
 
     let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("1m1j");
@@ -397,7 +377,7 @@ async fn one_mirror_one_job() {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .open(&upstream.join("tracked_file"))
+            .open(upstream.join("tracked_file"))
             .unwrap();
 
         write!(f, "tracked data is here and it should be mirrored").unwrap();
@@ -457,9 +437,8 @@ async fn one_mirror_one_job() {
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
     };
 
-    let app = distributed::app(&db_url, app_settings)
-        .await
-        .into_make_service();
+    let controller = distributed::app(&db_url, app_settings).await;
+    let app = controller.router.into_make_service();
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     let mut server_handle = tokio::spawn(async move {
@@ -484,7 +463,7 @@ async fn one_mirror_one_job() {
     .is_success());
 
     //then, check that the mirror is in fact correct
-    repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+    repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream)
         .expect("Upstream not equal to downstream!");
     tracing::info!("Done!");
 }
@@ -495,7 +474,6 @@ async fn purge() {
     const TEST_LORRY_PREFIX: &str = "prefix";
     const TEST_LORRY_PATH: &str = "prefix/mrorr";
 
-    set_up_tracing_subscriber();
     let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("purge");
 
@@ -553,7 +531,7 @@ async fn purge() {
                     .to_str()
                     .unwrap()
                     .to_string()],
-                timeout: distributed::comms::Interval::new(60), 
+                timeout: distributed::comms::Interval::new(60),
             },
         )],
     );
@@ -576,9 +554,8 @@ async fn purge() {
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
     };
 
-    let app = distributed::app(&db_url, app_settings)
-        .await
-        .into_make_service();
+    let controller = distributed::app(&db_url, app_settings).await;
+    let app = controller.router.into_make_service();
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     //TODO I hope communication over localhost works...
@@ -606,7 +583,7 @@ async fn purge() {
         .last_run_results
         .is_success());
         //then, check that the mirror is in fact correct
-        repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+        repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream)
             .expect("Upstream not equal to downstream!");
 
         if iter >= 1 {
@@ -651,7 +628,7 @@ async fn purge() {
             .write(true)
             .open(f)
             .unwrap()
-            .write("CORRUPTED FILE".as_bytes())
+            .write_all("CORRUPTED FILE".as_bytes())
             .unwrap();
     });
 
@@ -668,7 +645,7 @@ async fn purge() {
         tracing::debug!("output: {}", mirror_results.last_run_output.unwrap());
         assert!(!mirror_results.last_run_results.is_success());
         //then, check that the mirror is in fact correct
-        repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream).expect(
+        repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream).expect(
             "Downstream does not mirror upstream; lorry is failing to do it's basic function!",
         );
 
@@ -689,7 +666,7 @@ async fn purge() {
         .expect_err("Working area was corrected?");
 
         repos_equal(
-            &downstream.join(format!("{}", TEST_LORRY_PATH)),
+            &downstream.join(TEST_LORRY_PATH),
             &minion_working_area
                 .join(TEST_LORRY_PATH.replace('/', "_"))
                 .join("git-a"),
@@ -697,7 +674,7 @@ async fn purge() {
         .expect_err("Downstream got corrupted!");
 
         repos_equal(
-            &downstream.join(format!("{}", TEST_LORRY_PATH)),
+            &downstream.join(TEST_LORRY_PATH),
             &minion_working_area
                 .join(TEST_LORRY_PATH.replace('/', "_"))
                 .join("git-b"),
@@ -707,7 +684,7 @@ async fn purge() {
 
     //notify the deletion access point that we would like to  get rid of this repo so we can repopulate it
     let mut url = controller_addr
-        .join("/1.0/purge")
+        .join(distributed::purge_repo::PATH)
         .expect("Could not create the full request URL");
     url.set_port(Some(controller_addr.port().unwrap())).unwrap(); //TODO is this line necessary
     let url = url;
@@ -735,7 +712,7 @@ async fn purge() {
     //tracing::debug!("mirror_results:{:?}", mirror_results);
     assert!(mirror_results.last_run_results.is_success());
 
-    repos_equal(&downstream.join(format!("{}", TEST_LORRY_PATH)), &upstream)
+    repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream)
         .expect("Downstream does not mirror upstream; lorry is failing to do it's basic function!");
 
     repos_equal(
@@ -761,7 +738,6 @@ async fn remove_ghost_jobs() {
     const TEST_LORRY_PREFIX: &str = "upstream";
     const TEST_LORRY_PATH: &str = "prefix/mrorr";
 
-    set_up_tracing_subscriber();
     let controller_addr = get_controller_base_address();
     let temp_dir: TempDir = prep_temp_folder("purge");
 
@@ -782,7 +758,7 @@ async fn remove_ghost_jobs() {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .open(&upstream.join("tracked_file"))
+            .open(upstream.join("tracked_file"))
             .unwrap();
 
         write!(f, "tracked data is here and it should be mirrored").unwrap();
@@ -821,7 +797,7 @@ async fn remove_ghost_jobs() {
                     .to_str()
                     .unwrap()
                     .to_string()],
-                timeout: distributed::comms::Interval::new(60), 
+                timeout: distributed::comms::Interval::new(60),
             },
         )],
     );
@@ -843,9 +819,8 @@ async fn remove_ghost_jobs() {
         ),
     };
 
-    let app = distributed::app(&db_url, app_settings)
-        .await
-        .into_make_service();
+    let controller = distributed::app(&db_url, app_settings).await;
+    let app = controller.router.into_make_service();
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     let mut server_handle = tokio::spawn(async move {
@@ -899,8 +874,6 @@ async fn remove_ghost_jobs() {
             .expect("This request should not fail!")
             .expect("Should get a job!");
 
-    dbg!(&assigned_job);
-
     // wait some time, let the server run, for say,3 MIRRORING_INTERVALs. If we miss 3 mirroring cycles we certainly should be considered a ghost job!
     match tokio::time::timeout(
         std::time::Duration::from_secs(MIRRORING_INTERVAL as u64 * 3),
@@ -932,7 +905,7 @@ async fn remove_ghost_jobs() {
 
     let response = request.send().await.unwrap();
     let body = response.text().await.unwrap();
-    dbg!(&body);
+
     assert!(!server_handle.is_finished());
 
     assert!(
@@ -943,7 +916,7 @@ async fn remove_ghost_jobs() {
 
     //call list_jobs to check that the job is considered running (it isn't being run since it isn't a real minion...)
 
-    let list_jobs_url = controller_addr.join("/1.0/list-jobs").unwrap();
+    let list_jobs_url = controller_addr.join(distributed::list_jobs::PATH).unwrap();
     let request = client
         .get(list_jobs_url)
         .header("content-type", "application/json");
@@ -952,10 +925,8 @@ async fn remove_ghost_jobs() {
     let body = response.text().await.unwrap();
 
     //We treat the error type as a string, becuase we don't want to parse it anyway, and it would require implementing Deserialize on it.
-    let body =
-        serde_json::from_str::<Result<Vec<distributed::list_jobs::JobResult>, String>>(&body)
-            .expect("should not fail to parse!")
-            .expect("Should not be err!");
+    let body = serde_json::from_str::<Vec<distributed::list_jobs::JobResult>>(&body)
+        .expect("should not fail to parse!");
 
     assert!(body.len() == 1);
 
@@ -966,16 +937,17 @@ async fn remove_ghost_jobs() {
 
     //Call the remove-ghost-jobs endpoint and check we didn't recieve any errors
     let request = client
-        .get(controller_addr.join("/1.0/remove-ghost-jobs").unwrap())
+        .get(
+            controller_addr
+                .join(distributed::remove_ghost_jobs::PATH)
+                .unwrap(),
+        )
         .header("content-type", "application/json");
 
     let response = request.send().await.unwrap();
     let body = response.text().await.unwrap();
-    let body = serde_json::from_str::<
-        Result<distributed::remove_ghost_jobs::GhostBustingResults, String>,
-    >(&body)
-    .unwrap()
-    .unwrap();
+    let body =
+        serde_json::from_str::<distributed::remove_ghost_jobs::GhostBustingResults>(&body).unwrap();
 
     assert_eq!(body.failed_to_check.len(), 0);
     assert_eq!(body.failed_to_stop.len(), 0);
@@ -983,7 +955,7 @@ async fn remove_ghost_jobs() {
     assert!(body.stopped_ghosts.iter().all(|j| j.id == assigned_job.id));
 
     // call list-jobs again to verify the job is no lionger considered running
-    let list_jobs_url = controller_addr.join("/1.0/list-jobs").unwrap();
+    let list_jobs_url = controller_addr.join(distributed::list_jobs::PATH).unwrap();
     let request = client
         .get(list_jobs_url)
         .header("content-type", "application/json");
@@ -992,10 +964,8 @@ async fn remove_ghost_jobs() {
     let body = response.text().await.unwrap();
 
     //We treat the error type as a string, becuase we don't want to parse it anyway, and it would require implementing Deserialize on it.
-    let body =
-        serde_json::from_str::<Result<Vec<distributed::list_jobs::JobResult>, String>>(&body)
-            .expect("should not fail to parse!")
-            .expect("Should not be err!");
+    let body = serde_json::from_str::<Vec<distributed::list_jobs::JobResult>>(&body)
+        .expect("should not fail to parse!");
 
     assert!(body.len() == 1);
 
@@ -1041,6 +1011,224 @@ async fn remove_ghost_jobs() {
     )
     .expect("This request should not fail!")
     .is_some());
+}
+
+#[tokio::test]
+async fn error_logging() {
+    const TEST_LORRY_NAME: &str = "mrorr";
+    const TEST_LORRY_PREFIX: &str = "upstream";
+    const TEST_LORRY_PATH: &str = "prefix/mrorr";
+
+    let controller_addr = get_controller_base_address();
+    let temp_dir: TempDir = prep_temp_folder("error_logging");
+
+    //Set up the controller area
+    let controller_dir = temp_dir.path().join("controller");
+    std::fs::create_dir(&controller_dir).unwrap();
+    let db_url = format!("sqlite:{}/lorries.db", controller_dir.to_str().unwrap());
+
+    //set up the remote upstream
+    let upstream = temp_dir.path().join("upstream");
+    {
+        std::fs::create_dir(&upstream).unwrap();
+        run_cmd(
+            &upstream,
+            "git",
+            &["init", "-b", workerlib::DEFAULT_BRANCH_NAME],
+        );
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .open(upstream.join("tracked_file"))
+            .unwrap();
+
+        write!(f, "tracked data is here and it should be mirrored").unwrap();
+
+        run_cmd(&upstream, "git", &["add", "*"]);
+        run_cmd(&upstream, "git", &["commit", "-a", "-m", "Commited file."]);
+    }
+
+    // Set up the lorry-pointer upstream
+    let dot_lorry_files_container = create_lorry_files(
+        &temp_dir,
+        &vec![(format!("{}.lorry", TEST_LORRY_NAME), {
+            let lorry_contents = workerlib::LorrySpec::Git(workerlib::lorry_specs::SingleLorry {
+                url: upstream.to_str().unwrap().to_string(),
+                check_ssl_certificates: false,
+                refspecs: None,
+            });
+
+            let mut b = std::collections::BTreeMap::new();
+            b.insert(TEST_LORRY_PATH, lorry_contents);
+            b
+        })],
+    );
+
+    const MIRRORING_INTERVAL: i64 = 5;
+
+    //Set up the CONFGIT repo
+    let confgit_dir = create_config(
+        &temp_dir,
+        &vec![distributed::read_config::Config::Lorries(
+            distributed::read_config::LorryConfig {
+                interval: distributed::comms::Interval::new(MIRRORING_INTERVAL),
+                prefix: TEST_LORRY_PREFIX.to_string(),
+                globs: vec![dot_lorry_files_container
+                    .join("*.lorry")
+                    .to_str()
+                    .unwrap()
+                    .to_string()],
+                timeout: distributed::comms::Interval::new(60),
+            },
+        )],
+    );
+
+    //set up the "remote" downstream - this is isrrelevant but required for config. If the minion were real, it would mirror to here
+    let downstream = temp_dir.path().join("downstream");
+    std::fs::create_dir_all(&downstream).unwrap();
+
+    //Set up the server
+    let controller_config_dir = controller_dir.join("config");
+    let app_settings = ControllerSettings {
+        configuration_directory: controller_config_dir,
+        confgit_url: confgit_dir.to_str().unwrap().to_string(),
+        confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        downstream: distributed::downstream::Downstream::Local(
+            distributed::hosts::local::LocalDownstream {
+                base_dir: downstream,
+            },
+        ),
+    };
+
+    let controller = distributed::app(&db_url, app_settings).await;
+    let app = controller.router.into_make_service();
+
+    let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
+    let mut server_handle = tokio::spawn(async move {
+        server.await.expect("Failed to run server..");
+    });
+    // ping the read_config endpoint so update CONFGIT
+
+    update_controller_config(&controller_addr).await;
+
+    //give the server time to update its config
+
+    match tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::select!(
+            _ = &mut server_handle => panic!("Server shouldn't exit!"),
+        )
+    })
+    .await
+    {
+        Ok(_) => panic!("This shouldn't happen"),
+        Err(_) => tracing::debug!("The server should have updated by now"),
+    }
+
+    //now we pretend to be a minion, and ask the controller for a job. We have no intention of working on it though...
+    let mut get_job_url = controller_addr
+        .join(<distributed::comms::JobRequest as distributed::comms::Communication>::PATH)
+        .expect("Could not create the full request URL");
+    get_job_url
+        .set_port(Some(controller_addr.port().unwrap()))
+        .unwrap();
+    let get_job_url = get_job_url;
+
+    let client = reqwest::Client::new();
+    let request = client
+        .post(get_job_url.clone())
+        .header("content-type", "application/json")
+        .body(
+            serde_json::to_string(&distributed::comms::JobRequest {
+                host: gethostname::gethostname()
+                    .to_str()
+                    .expect("My HostName is not a valid string.")
+                    .to_string(),
+                pid: std::process::id(),
+            })
+            .expect("failed to serdify"),
+        );
+
+    let response = request.send().await.unwrap();
+    assert!(response.status().is_success());
+    let assigned_job =
+        serde_json::from_str::<Option<distributed::comms::Job>>(&response.text().await.unwrap())
+            .expect("This request should not fail!")
+            .expect("Should get a job!");
+
+    //Now we respond with a request of a job update that says an error occurred.
+    //The controller should log that as an error.
+
+    let mut update_job_url = controller_addr
+        .join(<distributed::comms::StatusUpdate as distributed::comms::Communication>::PATH)
+        .expect("Could not create the full request URL");
+    update_job_url
+        .set_port(Some(controller_addr.port().unwrap()))
+        .unwrap(); 
+    let update_job_url = update_job_url;
+    const ERR_MSG: &str = "Oh no an error occurred!";
+    let request = client
+        .post(update_job_url.clone())
+        .header("content-type", "application/json")
+        .body(
+            serde_json::to_string(&distributed::comms::StatusUpdate {
+                job_id: assigned_job.id,
+                exit_status: distributed::comms::JobExitStatus::Finished(
+                    distributed::comms::JobFinishedResults {
+                        exit_code: 127,
+                        disk_usage: distributed::comms::DiskUsage::new(3),
+                    },
+                ),
+                stdout: ERR_MSG.to_string(),
+            })
+            .expect("failed to serdify"),
+        );
+
+    let response = request.send().await.unwrap();
+    assert!(response.status().is_success()); // Remember; the controller won't send errors to minions.
+                                             //Now check that the  error has been logged to the DB
+
+    //wait for it to propagate first; I've run into issues with the DB not getting populated yet
+    match tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::select!(
+            _ = &mut server_handle => panic!("Server shouldn't exit!"),
+        )
+    })
+    .await
+    {
+        Ok(_) => panic!("This shouldn't happen"),
+        Err(_) => tracing::debug!("The server should have updated by now"),
+    }
+
+    let mut get_errors_url = controller_addr
+        .join(distributed::report_errors::PATH)
+        .expect("Could not create the full request URL");
+
+    get_errors_url
+        .set_port(Some(controller_addr.port().unwrap()))
+        .unwrap();
+    let get_errors_url = get_errors_url;
+
+    let request = client
+        .get(get_errors_url.clone())
+        .header("content-type", "application/json");
+
+    let response = request.send().await.unwrap();
+    assert!(response.status().is_success());
+
+    let errors =
+        serde_json::from_str::<Vec<distributed::ErrorLog>>(dbg!(&response.text().await.unwrap()))
+            .expect("Should not fail to deserialize");
+    dbg!(&assigned_job);
+    dbg!(&errors);
+
+    eprintln!("{}", assigned_job.path.clone());
+    //Check that the error we generated appears in the log
+    assert!(errors.iter().any(|e| {
+        eprintln!("{}", &e.for_lorry.clone().unwrap());
+        e.for_lorry == Some(assigned_job.path.clone())
+            && e.endpoint
+                == <distributed::comms::StatusUpdate as distributed::comms::Communication>::PATH
+    }));
 }
 
 //TODO tests to make:

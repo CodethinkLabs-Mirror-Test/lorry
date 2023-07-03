@@ -8,7 +8,7 @@ use clap::{arg, Parser};
 struct ControllerArguments {
     ///use this file as the state database
     #[arg(long = "statedb")]
-    state_db: PathBuf, //TODO should this be a PathBuf and not just a string? Otherwise we can't specifty a remote DB i.e the postgres one we want ot use
+    state_db: String, //TODO this could be a URL or a path, can we enforce this?
 
     /// Local directory that contains lorry config files
     #[arg(long = "configuration-directory", default_value = ".")]
@@ -18,12 +18,10 @@ struct ControllerArguments {
     #[arg(long = "confgit-url")]
     confgit_url: String, //TODO use a URL?
 
-
     /// The branch of the configuration git repo that will be checked for the configuration files
     #[arg(long = "confgit-branch")]
     confgit_branch: String,
 
-   
     #[command(subcommand)]
     downstream: distributed::downstream::DownstreamSetup,
 
@@ -36,26 +34,8 @@ struct ControllerArguments {
 async fn main() {
     let args = ControllerArguments::parse();
 
-    tracing_subscriber::fmt()
-        .with_span_events(
-            tracing_subscriber::fmt::format::FmtSpan::NEW
-                | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
-        )
-        .with_file(true)
-        .with_line_number(true)
-        .with_max_level(tracing::Level::DEBUG)
-        .without_time()
-        .compact()
-        .try_init()
-        .ok();
-
-    work(args).await
-}
-
-pub(crate) async fn work(args: ControllerArguments) {
-    let db_url = "sqlite:lorries.db"; //TODO allow DB to be configurable: i.e could be SQLite, could be Postgres
-                                      //TODO fetch this from the enviroement vars or .env file
-                                      //TODO set this from args.state_db.
+    let db_url = args.state_db; //TODO allow DB to be configurable: i.e could be SQLite, could be Postgres
+                                //TODO fetch this from the enviroement vars or .env file rather than just the CLI.
 
     let settings: distributed::ControllerSettings = distributed::ControllerSettings {
         downstream: async_convert::TryInto::<distributed::downstream::Downstream>::try_into(
@@ -67,10 +47,10 @@ pub(crate) async fn work(args: ControllerArguments) {
         confgit_url: args.confgit_url,
         confgit_branch: args.confgit_branch,
     };
-
     let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
-    axum::Server::bind(&addr)
-        .serve(distributed::app(db_url, settings).await.into_make_service())
-        .await
-        .expect("Failed to run server..");
+    let app = distributed::app(&db_url, settings).await;
+    let server_future = axum::Server::bind(&addr).serve(app.router.into_make_service());
+    let db_writer_future = app.writer;
+    server_future.await.expect("Failed to run server..");
+    //TODO run the logger future too
 }

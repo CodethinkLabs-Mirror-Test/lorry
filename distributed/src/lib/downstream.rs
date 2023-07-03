@@ -1,18 +1,22 @@
 //TODO the way this is implemnted, it might make more sense to use a Trait Object instead of an enum?
 
+use crate::comms;
+use crate::hosts;
+use crate::upstream;
+
 #[derive(Clone, Debug)]
 pub enum Downstream {
     Gerrit,
     Gitea,
-    GitLab(super::hosts::gitlab::GitLabDownstream),
-    Local(super::hosts::local::LocalDownstream),
+    GitLab(hosts::gitlab::GitLabDownstream),
+    Local(hosts::local::LocalDownstream),
 }
 
 impl Downstream {
     pub async fn prepare_repo(
         &self,
-        repo_path: &str,
-        metadata: super::upstream::UpstreamRepoMetadata,
+        repo_path: &comms::LorryPath,
+        metadata: upstream::UpstreamRepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match self {
             Downstream::Gerrit => todo!(),
@@ -33,7 +37,7 @@ pub enum DownstreamSetup {
     /// Use a downstream git server running GitLab
     #[command(name = "gitlab")]
     Gitlab {
-        /// The base URL of the server. 
+        /// The base URL of the server.
         /// If you would like to mirror only within a certain subgroup, make sure to include the path to that group in the URL.
         /// Please do not include a scheme identifier.
         #[arg(long = "host-url")]
@@ -63,7 +67,7 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
     async fn try_from(value: DownstreamSetup) -> Result<Self, Self::Error> {
         match value {
             DownstreamSetup::Local { base_dir } => {
-                Ok(Downstream::Local(super::hosts::local::LocalDownstream {
+                Ok(Downstream::Local(hosts::local::LocalDownstream {
                     base_dir: base_dir,
                 }))
             }
@@ -71,7 +75,7 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                 host_url,
                 downstream_visibility,
                 private_token,
-            } => Ok(Downstream::GitLab(super::hosts::gitlab::GitLabDownstream {
+            } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
                 gitlab_instance: gitlab::GitlabBuilder::new(host_url, private_token)
                     .build_async()

@@ -1,21 +1,24 @@
+use std::sync::Arc;
+
 use super::comms;
 
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
 
+pub const PATH: &str = "/1.0/list-lorries";
+
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn list_all_lorries(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> Json<Result<Vec<LorryResult>, ListAllLorriesAsJsonError>> {
-    get_all_lorries(db, app_settings)
+    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+) -> Result<Json<Vec<LorryResult>>, ListAllLorriesAsJsonError> {
+    get_all_lorries(&db, app_settings)
         .await
         .map_err(ListAllLorriesAsJsonError::DBError)
-        .into()
+        .map(Json::from)
 }
-#[derive(thiserror::Error, Debug, serde::Serialize)]
+#[derive(thiserror::Error, Debug)]
 pub(crate) enum ListAllLorriesAsJsonError {
-    #[serde(serialize_with = "super::dump_debug")]
     #[error("Error occurred during database operation")]
     DBError(#[from] sqlx::Error),
 }
@@ -29,9 +32,12 @@ impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
             ),
         };
 
-        tracing::error!("Error at giving job: {}", err_msg);
+        //TODO is it worth logging this error to the database?
+        //Firstly, it's not critical to operation.
+        //Secondly, the only possible error is a DB error, so odds are the write will fail too.
+        tracing::error!(endpoint = %PATH, "Error at listing all lorries: {}", err_msg);
 
-        (status, Json(serde_json::json!({ "error": err_msg }))).into_response()
+        (status, err_msg).into_response()
     }
 }
 
@@ -44,7 +50,7 @@ pub(crate) async fn list_all_lorries_pretty(
 //TODO why am I copying around a struct nigh-identical to LorryEntry... largely becuase I haven't committed to which fields should or should not be shown so I guess I'll just show all of them!
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct LorryResult {
-    pub path: String,
+    pub path: comms::LorryPath,
     pub name: String,
     pub spec: workerlib::LorrySpec,
     pub from_trovehost: String,
@@ -60,7 +66,7 @@ pub struct LorryResult {
 
 #[tracing::instrument]
 async fn get_all_lorries(
-    db: state_db::StateDatabase,
+    db: &state_db::StateDatabase,
     app_settings: super::ControllerSettings,
 ) -> Result<Vec<LorryResult>, sqlx::Error> {
     //let now = db.get_current_time().await;
