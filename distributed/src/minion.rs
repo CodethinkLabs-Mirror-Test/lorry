@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{io::Read, path::PathBuf};
 
 use clap::Parser;
 use distributed::minion::MinionArguments;
@@ -50,9 +50,17 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                             tracing::warn!("The config file {} could not be opened.", p.display());
                             return None;
                         }
-                        let file = r.unwrap(); //This unwrap is OK since we just checked r is not err
+                        let mut file = r.unwrap(); //This unwrap is OK since we just checked r is not err
+                        let mut contents: String = String::new();
+                        let r = file.read_to_string(&mut contents);
+
+                        if r.is_err() {
+                            tracing::warn!("The config file {} could not be read.", p.display());
+                            return None;
+                        }
+
                         let r: Result<workerlib::combine_configs::ConfigFile, _> =
-                            serde_ini::from_read(file);
+                            toml::from_str(&contents);
                         if r.is_err() {
                             tracing::warn!(
                                 "The config file {} was invalid: {:?}",

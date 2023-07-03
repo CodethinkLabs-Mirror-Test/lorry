@@ -2,6 +2,7 @@ use clap::Parser;
 use logging::progress;
 use std::{
     fs::{self},
+    io::Read,
     path::PathBuf,
     pin::Pin,
 };
@@ -136,14 +137,22 @@ fn process_arguments(
     logging::Sender,
     JoinHandle<()>,
 ) {
-    let config_files = vec![PathBuf::from("/etc/lorry.conf")]
+    let config_files = vec![]
         .into_iter()
         .chain(args.config_files)
         .filter_map(|p| {
             let r = fs::OpenOptions::new().read(true).open(&p);
             match r {
-                Ok(file) => {
-                    let r: Result<ConfigFile, _> = serde_ini::from_read(file);
+                Ok(mut file) => {
+                    let mut contents: String = String::new();
+                    let f = match file.read_to_string(&mut contents) {
+                        Ok(_) => &contents,
+                        Err(e) => {
+                            eprintln!("The config file {} was invalid: {:?}", p.display(), e);
+                            return None;
+                        }
+                    };
+                    let r: Result<ConfigFile, _> = toml::from_str(f);
                     //TODO also read from YAML files, is anyone is using them?
                     match r {
                         Ok(r) => Some(r),
