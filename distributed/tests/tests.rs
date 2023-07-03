@@ -305,10 +305,6 @@ async fn set_up_minion(
                     pull_only: false,
                     verbose_logging: false,
                     repack: false,
-                    should_we_bundle: workerlib::WhenToOperate::Never,
-                    bundle_destination: workd.clone(), //isn't used anyway so may as well pass it this
-                    should_we_tarball: workerlib::WhenToOperate::Never,
-                    tarball_destination: workd.clone(), //isn't used anyway so may as well pass it this
                     keep_multiple_backups: false,
                     push_options: vec![],
                     check_ssl_certificates: false,

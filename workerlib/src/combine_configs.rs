@@ -33,10 +33,6 @@ where
             pull_only: cur.pull_only.or(acc.pull_only),
             verbose: cur.verbose.or(acc.verbose),
             repack: cur.repack.or(acc.repack),
-            bundle: cur.bundle.or(acc.bundle),
-            bundle_dest: cur.bundle_dest.or(acc.bundle_dest),
-            tarball: cur.tarball.or(acc.tarball),
-            tarball_destination: cur.tarball_destination.or(acc.tarball_destination),
             keep_multiple_backups: cur.keep_multiple_backups.or(acc.keep_multiple_backups),
             push_options: cur.push_options.or(acc.push_options), //TODO should push-options be concatted? old cliapp code didn't, but maybe that is more logical
             check_certs: cur.check_certs.or(acc.check_certs),
@@ -53,12 +49,6 @@ where
             pull_only: final_args.pull_only.unwrap(),
             verbose_logging: final_args.verbose.unwrap(),
             repack: final_args.repack.unwrap(),
-            should_we_bundle: final_args.bundle.unwrap(),
-            bundle_destination: final_args
-                .bundle_dest
-                .unwrap_or(std::env::current_dir().unwrap()), //TODO yes, this is disgusting, but we're going to drop this soon anyway, and I needed to do it to stop clap yelling at me that I "need" this argument during the interoperation testing
-            should_we_tarball: final_args.tarball.unwrap(),
-            tarball_destination: ensure_path_exists(&final_args.tarball_destination.unwrap()),
             keep_multiple_backups: final_args.keep_multiple_backups.unwrap(),
             push_options: final_args.push_options.unwrap(),
             check_ssl_certificates: final_args.check_certs.unwrap(),
@@ -117,27 +107,6 @@ pub struct PartialArguments {
         default
     )]
     pub repack: Option<bool>,
-
-    //TODO Conversation with benbrown about https://gitlab.com/CodethinkLabs/lorry/lorry/-/issues/32 suggeted that we remove the tarball and bundle options as they are purely historical and unused
-    ///create bundles of git repositories. `first` will only bundle if there is not already a bundle in BUNDLES (default:first)
-    #[arg(value_enum, long = "bundle")]
-    #[serde(rename = "bundle")]
-    pub bundle: Option<crate::WhenToOperate>,
-
-    ///put created bundles in BUNDLES
-    #[arg(long = "bundle-dest")]
-    #[serde(rename = "bundle-dest")]
-    pub bundle_dest: Option<PathBuf>,
-
-    ///create tarballs of git repositories. `first` will only tar if there is not already a tarball in TARBALLS (default:first)
-    #[arg(value_enum, long = "tarball")]
-    #[serde(rename = "tarball")]
-    pub tarball: Option<crate::WhenToOperate>,
-
-    ///put created tarballs in DIR (default: git-tars/)
-    #[arg(long = "tarball-dest")]
-    #[serde(rename = "tarball-dest")]
-    pub tarball_destination: Option<PathBuf>,
 
     ///keep multiple timestamped backups (default:disabled)
     #[arg(long = "keep-multiple-backups")]
@@ -222,10 +191,6 @@ impl Default for PartialArguments {
             pull_only: Some(false),
             verbose: Some(false),
             repack: Some(true),
-            bundle: Some(crate::WhenToOperate::First),
-            bundle_dest: Some(std::env::current_dir().unwrap()),
-            tarball: Some(crate::WhenToOperate::First),
-            tarball_destination: Some(PathBuf::from("git-tars")),
             keep_multiple_backups: Some(false),
             push_options: Some(vec![]),
             check_certs: Some(true),

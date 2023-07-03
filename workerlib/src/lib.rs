@@ -54,19 +54,6 @@ pub struct Arguments {
     /// Repack git repos when an import has been updated.
     pub repack: bool,
 
-    //TODO Conversation with benbrown about https://gitlab.com/CodethinkLabs/lorry/lorry/-/issues/32 suggeted that we remove the tarball and bundle options as they are purely historical and unused
-    ///create bundles of git repositories. `first` will only bundle if there is not already a bundle in BUNDLES (default:first)
-    pub should_we_bundle: WhenToOperate,
-
-    ///put created bundles in BUNDLES
-    pub bundle_destination: PathBuf,
-
-    ///create tarballs of git repositories. `first` will only tar if there is not already a tarball in TARBALLS (default:first)
-    pub should_we_tarball: WhenToOperate,
-
-    ///put created tarballs in DIR
-    pub tarball_destination: PathBuf,
-
     /// Keep multiple timestamped backups
     pub keep_multiple_backups: bool,
 
@@ -125,10 +112,6 @@ pub enum MirroringError {
         source: CommandExecutionError,
         repo: InternalGitDirectory,
     },
-    #[error("Could not bundle the repo as requested - THIS WILL BE DEPRECATED SOON")]
-    CouldNotBundle(CommandExecutionError),
-    #[error("Could not tarball the repo as requested - THIS WILL BE DEPRECATED SOON")]
-    CouldNotTar(CommandExecutionError),
 
     /// There was a problem creating a directory to house the working area of this lorry.
     #[error("Could create the dir corresponding to the working area for the given repository")]
@@ -297,7 +280,7 @@ async fn push_to_mirror_server(
 ///
 /// Takes in the less up-to-date internal git repo that we are allowed to modify,
 /// and carries out the approprate operations to update the it, depending on the type of repository the upstream takes, indicated by the lorry spec passed.
-/// Also carries out some post-processing (repacking,tarring and bundling) if required by arguments. TODO we're going to drop the latter two!
+/// Also carries out some post-processing (repacking) if required by arguments.
 /// These can also result in errors, not just the core mirror and update operations!
 async fn try_mirror(
     lorry_details: &LorrySpec,
@@ -364,184 +347,10 @@ async fn try_mirror(
             })?;
     }
 
-    bundle_and_tarball(arguments, lorry_name).await;
-
     Ok(())
 }
 
-//TODO this will be depreceated.
-async fn bundle_and_tarball(arguments: &Arguments, lorry_name: &str) {
-    //bundle the temporary repo
-    let bundle_name = format!("{}/{}", arguments.mirror_server_base_url, lorry_name);
-    let bundle_path = arguments
-        .bundle_destination
-        .join(quote_url(&bundle_name))
-        .with_extension("bndl");
-    //bundle the temp repo
-    let ok_to_bundle = match (
-        arguments.should_we_bundle,
-        arguments.mirror_server_base_url.is_empty(),
-    ) {
-        (_, true) => false,
-        (WhenToOperate::Never, _) => false,
-        (WhenToOperate::First, false) => !bundle_path.exists(),
-        (WhenToOperate::Always, false) => true,
-    };
-
-    if ok_to_bundle {
-        progress(
-            "Bundle functionality has been deprecated!",
-            arguments.verbose_logging,
-            &arguments.transmitter,
-        )
-        .await;
-        /*
-        progress(
-            &format!("Building bundle {}", bundle_name),
-            arguments.verbose_logging,
-        );
-        execute_cmd(
-            "git",
-            &[
-                "bundle",
-                "create",
-                bundle_path.to_str().unwrap(), //TODO verify that it is not possible for this to return None. Docs suggest this is when the string is not UTF-8 valid
-                "--branches",
-                "--tags",
-            ],
-            temp_repo,
-            &[],
-            arguments,
-        )
-        .and_then(|_|
-
-        //this sed program is intended to avoid the bundle having an unrecognisedd error.
-        //This was present in the old `lorry` with comment:
-        /*# FIXME this is a hack to avoid unrecognized headers in bundles,
-        # which happens with some repositories. See
-        #
-        #   http://marc.info/?l=git&m=132992959317420&w=2
-        #
-        # for more information. From the bundle's header section, the
-        # expression below will remove all garbage lines that appear
-        # between the first line (the bundle format meta comment) and
-        # the list of refs. */
-
-        execute_cmd(
-            "sed",
-            &[
-                "-i",
-                "-e",
-                r"1,/^[0-9a-f]\{40\}/{ /^[0-9a-f]\{40\}/!{/^[^#]/d}}",
-                bundle_path.to_str().unwrap(), //This should never fail; docs say failure only occurs if the underlying path was non UTF-8. I don't think this is the case on the systems this is intended to run on
-            ],
-            temp_repo,
-            &[],
-            arguments,
-        ))
-        .map_err(MirroringError::CouldNotBundle)?;*/
-    }
-
-    //TODO the above is similair to the below. try to compress them
-    //TODO or not since Ben Brown suggests removing these features
-
-    //make tarball
-    let tarball_name = format!("{}/{}", arguments.mirror_server_base_url, lorry_name);
-    let tarball_path = arguments
-        .tarball_destination
-        .join(quote_url(&tarball_name))
-        .with_extension("tar");
-    let ok_to_tar = match (
-        arguments.should_we_tarball,
-        arguments.mirror_server_base_url.is_empty(),
-    ) {
-        (_, true) => false,
-        (WhenToOperate::Never, _) => false,
-        (WhenToOperate::First, false) => !tarball_path.exists(),
-        (WhenToOperate::Always, false) => true,
-    };
-
-    if ok_to_tar {
-        progress(
-            "Tar functionality has been deprecated",
-            arguments.verbose_logging,
-            &arguments.transmitter,
-        )
-        .await;
-        /*
-            progress(
-                &format!("Building tarball {}", tarball_name),
-                arguments.verbose_logging,
-            );
-            let git_repo_dir = temp_repo.join(".git");
-
-            if git_repo_dir.join("config").exists() {
-                helpers::rename(
-                    git_repo_dir.join("config"),
-                    git_repo_dir.join("config.lorrytmp"),
-                )?;
-                write!(
-                    File::create(git_repo_dir.join("config")).map_err(|e| {
-                        MirroringError::CouldNotCreate {
-                            source: e,
-                            target: git_repo_dir.join("config"),
-                        }
-                    })?,
-                    "[core]
-        repositoryformatversion = 0
-        filemode = true
-        bare = true"
-                )
-                .map_err(|e| MirroringError::CouldNotWrite {
-                    source: e,
-                    target: git_repo_dir.join("config"),
-                })?;
-            }
-            //TODO again, this unwrap shouldn't ever panic, but would rather eliminate the unwrap call...
-            let args = ["cf", tarball_path.to_str().unwrap()]
-                .into_iter()
-                .chain(
-                    [
-                        "HEAD",
-                        "objects",
-                        "refs",
-                        "info",
-                        "packed-refs",
-                        "config",
-                        "branches",
-                        "description",
-                    ]
-                    .into_iter()
-                    .filter(|e| git_repo_dir.join(e).exists()),
-                )
-                .collect::<Vec<&str>>();
-
-            execute_cmd("tar", &args, &git_repo_dir, &[], arguments)
-                .map_err(MirroringError::CouldNotTar)?;
-
-            if git_repo_dir.join("config").join("config.lorrytmp").exists() {
-                helpers::rename(
-                    git_repo_dir.join("config.lorrytmp"),
-                    git_repo_dir.join("config"),
-                )?
-            }*/
-    }
-}
-
-///convert illegal characters in the git URL to path-friendly ones. will be deprecated when `bundle-and-tarball` is likely, becuase only it calls this
-fn quote_url(path: &str) -> String {
-    path.chars()
-        .map(|c| {
-            if c.is_ascii_digit() || c.is_ascii_alphabetic() || c == '%' || c == '_' {
-                c.to_string()
-            } else {
-                "_".to_string()
-            }
-        })
-        .collect()
-}
-
-//Returns a vector of all the results of the mirroring operations
+/// Returns a vector of all the results of the mirroring operations
 pub async fn mirror_many(
     lorry_specification_files: Vec<std::collections::BTreeMap<String, LorrySpec>>,
     mirroring_args: &Arguments,
