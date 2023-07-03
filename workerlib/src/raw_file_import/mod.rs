@@ -20,7 +20,7 @@ mod remove_unwanted;
 const COMMITTER_NAME: &str = "Lorry Raw File Importer";
 const COMMITTER_EMAIL: &str = "lorry-raw-file-importer@lorry";
 
-//TODO should I pass URLs instead of RawFileULRMappings? They arent public so the caller gets less info.
+//TODO should I pass URLs instead of RawFileURLMappings? They arent public so the caller gets less info.
 #[derive(Error, Debug)]
 pub enum RawFileMirrorError {
     /// Checking in raw files requires git LFS. When attempting to make sure that LFS is installed for the internal repo, an error occurred.
@@ -116,16 +116,13 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         })
         .unwrap_or(vec![]);
 
-    //TODO the Rcs have becoem Arcs now, which are a bit expsnive. Figure out a way aroundd this!
+    //TODO the Rcs have become Arcs now, which are a bit expsnive. Figure out a way around this!
     let mut new_files = Vec::<(&RelativePath, Arc<PathBuf>)>::new();
     let mut desired_files = vec![RelativePathBuf::from(".gitattributes")];
     let urls = &specs.urls;
     for pair in urls {
         let url = &pair.url;
-        //TODO could we not squash UnparseableURL and UrlHasNoFilenameComponent together?
-        let parsed_url = url;
-
-        let base_filename = parsed_url
+        let base_filename = url
             .path_segments()
             .and_then(|spl| spl.last())
             .ok_or_else(|| RawFileMirrorError::UrlHasNoFilenameComponent { url: url.clone() })?;

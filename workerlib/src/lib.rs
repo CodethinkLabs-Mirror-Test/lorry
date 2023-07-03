@@ -1,5 +1,4 @@
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
-//TODO there are a pile of uses of printign paths that could use `.display()` instead of messy to_str
 use std::{
     path::{Path, PathBuf},
     str::FromStr,
@@ -106,7 +105,7 @@ pub enum MirroringError {
     DownstreamPushFailed(PushToMirrorError),
 
     /// lorry was told to repack the git repository after carrying out the mirror, but this operation failed. It was not pushed.
-    // TODO maybe it should be pushed and this error ignored?
+    // TODO maybe it should be pushed, and this error ignored?
     #[error("Could not repack the repo before pushing as requested")]
     CouldNotRepack {
         source: CommandExecutionError,

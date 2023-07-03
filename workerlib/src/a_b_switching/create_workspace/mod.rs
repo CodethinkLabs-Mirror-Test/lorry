@@ -290,7 +290,7 @@ pub(crate) async fn migrate_repos(
         let new_repo = local_dirname.join("git-a");
         if new_repo.exists() {
             //this repo is already migrated, but the old version still exists.
-            progress(format!("You have an old-style and a A/B switched copy of the repository  at {}, consider deleting the non-switching version.",local_dirname.to_str().unwrap()), arguments.verbose_logging,&arguments.transmitter).await
+            progress(format!("You have an old-style and a A/B switched copy of the repository  at {}, consider deleting the non-switching version.",local_dirname.display()), arguments.verbose_logging,&arguments.transmitter).await
         } else {
             let old_git_dir = {
                 let candidate = old_repo.join(".git");

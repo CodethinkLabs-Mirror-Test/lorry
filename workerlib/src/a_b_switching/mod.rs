@@ -189,11 +189,9 @@ impl AsRef<Path> for InternalGitDirectory {
     }
 }
 
-//TODO read up more becuase this does not seem efficient
-//only used for debug iirc but even so...
 impl std::fmt::Display for InternalGitDirectory {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0.display().to_string())
+        self.0.display().fmt(f)
     }
 }
 

@@ -34,7 +34,7 @@ where
             verbose: cur.verbose.or(acc.verbose),
             repack: cur.repack.or(acc.repack),
             keep_multiple_backups: cur.keep_multiple_backups.or(acc.keep_multiple_backups),
-            push_options: cur.push_options.or(acc.push_options), //TODO should push-options be concatted? old cliapp code didn't, but maybe that is more logical
+            push_options: cur.push_options.or(acc.push_options), //TODO should push-options be concatted rather than substituted? old cliapp code didn't, but maybe that is more logical
             check_certs: cur.check_certs.or(acc.check_certs),
             test_parsing_only: cur.test_parsing_only.or(acc.test_parsing_only),
             log: cur.log.or(acc.log),
