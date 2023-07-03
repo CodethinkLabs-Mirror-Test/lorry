@@ -4,7 +4,7 @@ use super::upstream;
 
 use super::comms::Communication;
 use super::state_db;
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{extract::State, Json};
 use workerlib::lorry_specs::SingleLorry;
 
 use super::comms;
@@ -299,11 +299,10 @@ pub(crate) enum JobGivingError {
 }
 
 impl JobGivingError {
-    fn trace_error(self, request: &comms::JobRequest) -> () {
-        let (path, status, err_msg) = match &self {
+    fn trace_error(self, request: &comms::JobRequest) {
+        let (path, err_msg) = match &self {
             JobGivingError::FailedToGetUpstreamMetadata(e, path) => (
                 Some(path),
-                StatusCode::INTERNAL_SERVER_ERROR,
                 format!(
                     "Failed to get metadata from the upstream repo for lorry {}: {}",
                     path, e
@@ -311,20 +310,17 @@ impl JobGivingError {
             ),
             JobGivingError::PreparingDownstreamError(e, path) => (
                 Some(path),
-                StatusCode::INTERNAL_SERVER_ERROR,
                 format!(
                     "Failed to get prepare the downstream repo for lorry {}: {}",
                     path, e
                 ),
             ),
-            JobGivingError::DBOperationErrorBeforeFindingALorry(e) => (
-                None,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Internal database error: {}", e),
-            ),
+            JobGivingError::DBOperationErrorBeforeFindingALorry(e) => {
+                (None, format!("Internal database error: {}", e))
+            }
+
             JobGivingError::DBOperationErrorDuringIssue(e, path) => (
                 Some(path),
-                StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Internal database error while issuing {}: {}", path, e),
             ),
         };

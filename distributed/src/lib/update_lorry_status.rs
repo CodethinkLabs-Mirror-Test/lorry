@@ -4,7 +4,7 @@ use crate::comms::Communication;
 
 use super::comms;
 use super::state_db;
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{extract::State, Json};
 
 // TODO handle failure to parse status_msg
 // TODO unsure as to if this is a good way to handle errors. Return status codes? that's not useful to the reciver though.  "Fallible handler"? axum::error_handling::HandleError::new()?
@@ -143,18 +143,13 @@ pub(crate) enum UpdateLorryStatusError {
 
 impl UpdateLorryStatusError {
     async fn trace_error(self) {
-        let (path, status, err_msg) = match self {
-            UpdateLorryStatusError::DBOperationError(e, path) => (
-                Some(path),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("{}", e),
-            ),
+        let (path, err_msg) = match self {
+            UpdateLorryStatusError::DBOperationError(e, path) => (Some(path), format!("{}", e)),
             //TODO we instead impl IntoResponse on FindLorryRunningJobError and just call that instead?
             UpdateLorryStatusError::CouldNotFigureWhichInstanceYouAre(e) => match e {
                 state_db::FindLorryFromJobError::MultipleLorriesRunningJob(runners) => {
                     (
                         None,
-                        StatusCode::INTERNAL_SERVER_ERROR,
                         format!(
                             "There are multiple lorries claiming this job: {:?}",
                             runners
@@ -164,17 +159,14 @@ impl UpdateLorryStatusError {
                 }
                 state_db::FindLorryFromJobError::DBOperationError(e) => (
                     None,
-                    StatusCode::INTERNAL_SERVER_ERROR,
                     format!(
                         "DB operation failed when trying to find lorry this job is running: {}",
                         e
                     ),
                 ),
-                state_db::FindLorryFromJobError::NoLorryRunningThisJob => (
-                    None,
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "No lorry assigned to this job".to_string(),
-                ),
+                state_db::FindLorryFromJobError::NoLorryRunningThisJob => {
+                    (None, "No lorry assigned to this job".to_string())
+                }
             },
         };
 
