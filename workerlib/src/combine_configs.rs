@@ -83,38 +83,22 @@ pub struct PartialArguments {
 
     ///only pull from upstreams, do not push to mirror server (default:disabled)
     #[arg(long = "pull-only")]
-    #[serde(
-        rename = "pull-only",
-        deserialize_with = "deserialize_fancy_bool_opt",
-        default
-    )]
+    #[serde(rename = "pull-only", default)]
     pub pull_only: Option<bool>,
 
     ///report to STDOUT (default:disabled)
     #[arg(long = "verbose", short)]
-    #[serde(
-        rename = "verbose",
-        deserialize_with = "deserialize_fancy_bool_opt",
-        default
-    )]
+    #[serde(rename = "verbose", default)]
     pub verbose: Option<bool>,
 
     ///repack git repos when an import has been updaed (default:enabled)
     #[arg(long = "repack")]
-    #[serde(
-        rename = "repack",
-        deserialize_with = "deserialize_fancy_bool_opt",
-        default
-    )]
+    #[serde(rename = "repack", default)]
     pub repack: Option<bool>,
 
     ///keep multiple timestamped backups (default:disabled)
     #[arg(long = "keep-multiple-backups")]
-    #[serde(
-        rename = "keep-multiple-backups",
-        deserialize_with = "deserialize_fancy_bool_opt",
-        default
-    )]
+    #[serde(rename = "keep-multiple-backups", default)]
     pub keep_multiple_backups: Option<bool>,
 
     ///option for `git push` to pass to the optional server
@@ -124,21 +108,12 @@ pub struct PartialArguments {
 
     ///validate SSL/TLS server certifications (default:enabled)
     #[arg(long = "check-certificates")]
-    #[serde(
-        rename = "check-certificates",
-        deserialize_with = "deserialize_fancy_bool_opt",
-        default
-    )]
-    //TODO: default is here becuase deserialize_fancy)_bool_opt doesn't handle missing keys as None yet. consider fixing that so this can be nicer and not need the default to hardwire to None
+    #[serde(rename = "check-certificates")]
     pub check_certs: Option<bool>,
 
     ///validate `.lorry` files only, do not carry out mirroring operations. (default:disabled)
     #[arg(long = "test-parsing-only")]
-    #[serde(
-        rename = "test-parsing-only",
-        deserialize_with = "deserialize_fancy_bool_opt",
-        default
-    )]
+    #[serde(rename = "test-parsing-only", default)]
     pub test_parsing_only: Option<bool>,
 
     /// The file to which to log to. Use "stderr" to output to standard error, or leave unspecified to suppress logging.
@@ -153,34 +128,6 @@ pub struct PartialArguments {
     #[arg(long = "log-level")]
     #[serde(rename = "log-level")]
     pub log_level: Option<logging::LogLevel>,
-}
-//TODO I do not like these custom deserializers, I quite frankly don't completely understand them. This would be solved if we didn't agree to take "yes" and "no" instead of true/false
-
-fn deserialize_fancy_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
-where
-    D: serde::de::Deserializer<'de>,
-{
-    let s: String = serde::de::Deserialize::deserialize(deserializer)?;
-
-    match s.as_str() {
-        "true" | "yes" => Ok(true),
-        "false" | "no" => Ok(false),
-        _ => Err(serde::de::Error::unknown_variant(
-            s.as_str(),
-            &["true", "yes", "false", "no"],
-        )),
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct WrappedBool(#[serde(deserialize_with = "deserialize_fancy_bool")] bool);
-
-fn deserialize_fancy_bool_opt<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
-where
-    D: serde::de::Deserializer<'de>,
-{
-    Option::<WrappedBool>::deserialize(deserializer)
-        .map(|opt_wrapped: Option<WrappedBool>| opt_wrapped.map(|wrapped: WrappedBool| wrapped.0))
 }
 
 impl Default for PartialArguments {
