@@ -1,0 +1,757 @@
+{
+  "db": "SQLite",
+  "02e59ce39899eb8d9522c164c48dbbf5da905f15567335ac8a51a3afcdda50f5": {
+    "describe": {
+      "columns": [
+        {
+          "name": "job_id",
+          "ordinal": 0,
+          "type_info": "Int64"
+        },
+        {
+          "name": "path",
+          "ordinal": 1,
+          "type_info": "Text"
+        },
+        {
+          "name": "exit",
+          "ordinal": 2,
+          "type_info": "Int64"
+        },
+        {
+          "name": "host",
+          "ordinal": 3,
+          "type_info": "Text"
+        },
+        {
+          "name": "disk_usage",
+          "ordinal": 4,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        false,
+        false,
+        true,
+        false,
+        true
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT job_id, path, exit,host ,disk_usage FROM jobs"
+  },
+  "0a12d232defb2940caec5e9ca2d3a2f9a9d7a9786c8fbabeab72910fdd1dba57": {
+    "describe": {
+      "columns": [
+        {
+          "name": "started",
+          "ordinal": 0,
+          "type_info": "Int64"
+        },
+        {
+          "name": "ended",
+          "ordinal": 1,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        false,
+        true
+      ],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "SELECT started, ended FROM jobs WHERE job_id IS ?"
+  },
+  "0e073f693b895eaf1f9d6228159531e74416b7dc3d4187b37ebc69cbc8e36840": {
+    "describe": {
+      "columns": [
+        {
+          "name": "job_id",
+          "ordinal": 0,
+          "type_info": "Int64"
+        },
+        {
+          "name": "host",
+          "ordinal": 1,
+          "type_info": "Text"
+        },
+        {
+          "name": "pid",
+          "ordinal": 2,
+          "type_info": "Int64"
+        },
+        {
+          "name": "started",
+          "ordinal": 3,
+          "type_info": "Int64"
+        },
+        {
+          "name": "ended",
+          "ordinal": 4,
+          "type_info": "Int64"
+        },
+        {
+          "name": "updated",
+          "ordinal": 5,
+          "type_info": "Int64"
+        },
+        {
+          "name": "kill",
+          "ordinal": 6,
+          "type_info": "Int64"
+        },
+        {
+          "name": "path",
+          "ordinal": 7,
+          "type_info": "Text"
+        },
+        {
+          "name": "exit",
+          "ordinal": 8,
+          "type_info": "Int64"
+        },
+        {
+          "name": "disk_usage",
+          "ordinal": 9,
+          "type_info": "Int64"
+        },
+        {
+          "name": "output",
+          "ordinal": 10,
+          "type_info": "Text"
+        }
+      ],
+      "nullable": [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true,
+        true,
+        false
+      ],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "SELECT * FROM jobs WHERE job_id = ?"
+  },
+  "1261b4fe75e4185d3dbec59e5cbed703f9480934f6850b50c98977cca587e7f0": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 2
+      }
+    },
+    "query": "UPDATE lorries SET last_run = ? WHERE path = ?"
+  },
+  "19edfcbdda98274a02504e579bd1df31dd91c82c7e7d54aef90bb192e11f00a0": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "DELETE FROM lorries WHERE from_trovehost IS ?"
+  },
+  "1d21cb460ce881d7dd69e4f88b24285334791e112fb2247ee8ba7ac472a9f21a": {
+    "describe": {
+      "columns": [
+        {
+          "name": "protocol",
+          "ordinal": 0,
+          "type_info": "Text"
+        },
+        {
+          "name": "username",
+          "ordinal": 1,
+          "type_info": "Text"
+        },
+        {
+          "name": "password",
+          "ordinal": 2,
+          "type_info": "Text"
+        },
+        {
+          "name": "type",
+          "ordinal": 3,
+          "type_info": "Text"
+        },
+        {
+          "name": "type_params",
+          "ordinal": 4,
+          "type_info": "Text"
+        },
+        {
+          "name": "lorry_interval",
+          "ordinal": 5,
+          "type_info": "Int64"
+        },
+        {
+          "name": "lorry_timeout",
+          "ordinal": 6,
+          "type_info": "Int64"
+        },
+        {
+          "name": "ls_interval",
+          "ordinal": 7,
+          "type_info": "Int64"
+        },
+        {
+          "name": "ls_last_run",
+          "ordinal": 8,
+          "type_info": "Int64"
+        },
+        {
+          "name": "prefixmap",
+          "ordinal": 9,
+          "type_info": "Text"
+        },
+        {
+          "name": "ignore",
+          "ordinal": 10,
+          "type_info": "Text"
+        }
+      ],
+      "nullable": [
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        true
+      ],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "SELECT protocol, username, password, type, type_params, lorry_interval, lorry_timeout, ls_interval, ls_last_run, prefixmap, ignore FROM hosts WHERE host IS ?"
+  },
+  "23ab5ba60be0083505921c59fb0597ccf50591857a34b02772c4f18026f9ffb0": {
+    "describe": {
+      "columns": [
+        {
+          "name": "path",
+          "ordinal": 0,
+          "type_info": "Text"
+        }
+      ],
+      "nullable": [
+        false
+      ],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "SELECT path FROM lorries WHERE running_job is ?"
+  },
+  "37029bc2fe490e5d6f0142d8295b1cbb63f1d785a87db1fa625eeb8a60911809": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 6
+      }
+    },
+    "query": "UPDATE lorries SET text=?, from_trovehost=?, from_path=?, interval=?, lorry_timeout=? WHERE path IS ?"
+  },
+  "40f7fe6f162f92505f3d6c961cb8293587020b1336ec0adf4a3604a1e197369b": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "DELETE FROM lorries WHERE path IS ?"
+  },
+  "48e0ca9b924f71505b3110f9e9d5fec1da6e01ba740ac28ad90a615c26d3902a": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 9
+      }
+    },
+    "query": "INSERT INTO lorries    (path, text, from_trovehost, from_path, last_run, interval, lorry_timeout, running_job, purge_from_before) \n                VALUES                              (?,     ?,      ?,              ?,          ?,      ?,          ?,          ?, ?)"
+  },
+  "51ac7c85e53d583b1f3c79b8579e878fc4f2a4780a6e5c3e927a20c8d699a491": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "UPDATE lorries SET purge_from_before = ?"
+  },
+  "54b0920ffe8993608a6725fe74a238e756d3a06f238cb37418ba9a81f4cd798e": {
+    "describe": {
+      "columns": [
+        {
+          "name": "now",
+          "ordinal": 0,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        true
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT * FROM time"
+  },
+  "5744b1db5d6aee59e8168055519bb0848ecd99556de7f0d63f6b87dd8c428956": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 2
+      }
+    },
+    "query": "UPDATE jobs SET output= (output || ?) WHERE job_id = ?"
+  },
+  "614931eee7ebe2a9a09bb52241b830cf5d869c21ba452ac15c26d6e9214a4461": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "UPDATE next_job_id SET job_id=?"
+  },
+  "6217c3dbb97953970f5cffc9c1969b07ad3386ce024a5fd95211b0d24a1f4ad5": {
+    "describe": {
+      "columns": [
+        {
+          "name": "output",
+          "ordinal": 0,
+          "type_info": "Text"
+        }
+      ],
+      "nullable": [
+        false
+      ],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "SELECT output FROM jobs WHERE job_id IS ?"
+  },
+  "68284f714452b4536a79faf7c24f421a73a4866469398197765e454b40a2309c": {
+    "describe": {
+      "columns": [
+        {
+          "name": "id",
+          "ordinal": 0,
+          "type_info": "Int64"
+        },
+        {
+          "name": "error",
+          "ordinal": 1,
+          "type_info": "Text"
+        },
+        {
+          "name": "time_occurred",
+          "ordinal": 2,
+          "type_info": "Int64"
+        },
+        {
+          "name": "in_endpoint",
+          "ordinal": 3,
+          "type_info": "Text"
+        },
+        {
+          "name": "for_lorry",
+          "ordinal": 4,
+          "type_info": "Text"
+        }
+      ],
+      "nullable": [
+        false,
+        false,
+        false,
+        true,
+        true
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT * FROM errors"
+  },
+  "72e0810dd3f6068a9ed3bbf826c84b70fa706509907481d24e906e27a8897b33": {
+    "describe": {
+      "columns": [
+        {
+          "name": "job_id",
+          "ordinal": 0,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        true
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT job_id FROM next_job_id"
+  },
+  "793379d2b12f73336320b38f04dce0a03164543ce1a822aa1edef6efd90e1fc8": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 2
+      }
+    },
+    "query": "UPDATE jobs SET updated=? where job_id IS ?"
+  },
+  "8995a816c583fc94b651a287f945d4536139afca13bc2f6ba96aa8683a5e7ee2": {
+    "describe": {
+      "columns": [
+        {
+          "name": "path",
+          "ordinal": 0,
+          "type_info": "Text"
+        },
+        {
+          "name": "text",
+          "ordinal": 1,
+          "type_info": "Text"
+        },
+        {
+          "name": "from_trovehost",
+          "ordinal": 2,
+          "type_info": "Text"
+        },
+        {
+          "name": "from_path",
+          "ordinal": 3,
+          "type_info": "Text"
+        },
+        {
+          "name": "running_job",
+          "ordinal": 4,
+          "type_info": "Int64"
+        },
+        {
+          "name": "last_run",
+          "ordinal": 5,
+          "type_info": "Int64"
+        },
+        {
+          "name": "interval",
+          "ordinal": 6,
+          "type_info": "Int64"
+        },
+        {
+          "name": "lorry_timeout",
+          "ordinal": 7,
+          "type_info": "Int64"
+        },
+        {
+          "name": "disk_usage",
+          "ordinal": 8,
+          "type_info": "Int64"
+        },
+        {
+          "name": "last_run_exit",
+          "ordinal": 9,
+          "type_info": "Int64"
+        },
+        {
+          "name": "last_run_error",
+          "ordinal": 10,
+          "type_info": "Text"
+        },
+        {
+          "name": "purge_from_before",
+          "ordinal": 11,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        false
+      ],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "SELECT * FROM lorries WHERE path is ?"
+  },
+  "9a1135303d0024fcb0b7eb5a9b371cce5ed1ba76129c49fcd9394541024f2cc9": {
+    "describe": {
+      "columns": [
+        {
+          "name": "path",
+          "ordinal": 0,
+          "type_info": "Text"
+        }
+      ],
+      "nullable": [
+        false
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT path FROM lorries ORDER BY (last_run + interval)"
+  },
+  "9bf389ba235a3fa85900984c09c2d15dbdcc7812d89aac3b6d7659673e0a4218": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 2
+      }
+    },
+    "query": "UPDATE lorries SET running_job=? WHERE path=?"
+  },
+  "a0ebe96025753db0c4a16bbcff65960145dc3dc36d97827801657b49d89a6345": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 1
+      }
+    },
+    "query": "DELETE FROM hosts WHERE host IS ?"
+  },
+  "a835c827e157b0c4a717b39f7bc795dc53044f7060a7463120d7d0e9c3e595f5": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 4
+      }
+    },
+    "query": "INSERT INTO errors (error, time_occurred, in_endpoint, for_lorry) VALUES (?, ?, ?, ?)"
+  },
+  "a9b0fe4842ee9a640151884f81eee5f7bdf1bebd6a6a33af2c7de9a7b24d40d6": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 8
+      }
+    },
+    "query": "INSERT INTO jobs (job_id, host, pid, path, started,updated, kill,output) VALUES (?, ?, ?, ?, ?, ?, ?,?)"
+  },
+  "ac17a27ce421a845b8fe1a139e44661456aa50b3faafc3061ac2eef10eb0b6d0": {
+    "describe": {
+      "columns": [
+        {
+          "name": "max_jobs",
+          "ordinal": 0,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        true
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT max_jobs FROM max_jobs"
+  },
+  "af3a1578e49bdf6ded499cb6d0edc13b10416726eaaa0d7a2654cee69b69079e": {
+    "describe": {
+      "columns": [
+        {
+          "name": "running",
+          "ordinal": 0,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        true
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT running FROM running_queue"
+  },
+  "c8322e32a5c03c9e28665a84063bdfb0b6c9632a18832475734a0e4099c34d7f": {
+    "describe": {
+      "columns": [
+        {
+          "name": "running_job",
+          "ordinal": 0,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        true
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT running_job FROM lorries WHERE running_job IS NOT NULL"
+  },
+  "c9a95b7b3e17e1d370e0305fe468088e453161228981288897571b9a52ae5cfb": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 5
+      }
+    },
+    "query": "UPDATE lorries SET last_run=?, last_run_exit=?, last_run_error=? ,disk_usage=? WHERE path=?"
+  },
+  "dafe3eb362e97b620e3dcc857e6957465f4a686048cab2d59d6ed85f631fcb8d": {
+    "describe": {
+      "columns": [
+        {
+          "name": "host",
+          "ordinal": 0,
+          "type_info": "Text"
+        }
+      ],
+      "nullable": [
+        false
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT host FROM hosts"
+  },
+  "e6091d51e5415cbee04debc759152b5183561301dc085039a2e074342d2b912d": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 2
+      }
+    },
+    "query": "UPDATE jobs SET kill=? WHERE job_id=?"
+  },
+  "ed65be9807ee14a73db1a7252580936cd44e0158de6416a7342f5ac6d06f5cf7": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 4
+      }
+    },
+    "query": "UPDATE jobs SET exit=?, ended=?, disk_usage=? WHERE job_id IS ?"
+  },
+  "f985953d802a66672289aa1728b30daffb84f7340974a492b730f22bf0e0b883": {
+    "describe": {
+      "columns": [
+        {
+          "name": "path",
+          "ordinal": 0,
+          "type_info": "Text"
+        },
+        {
+          "name": "text",
+          "ordinal": 1,
+          "type_info": "Text"
+        },
+        {
+          "name": "from_trovehost",
+          "ordinal": 2,
+          "type_info": "Text"
+        },
+        {
+          "name": "from_path",
+          "ordinal": 3,
+          "type_info": "Text"
+        },
+        {
+          "name": "running_job",
+          "ordinal": 4,
+          "type_info": "Int64"
+        },
+        {
+          "name": "last_run",
+          "ordinal": 5,
+          "type_info": "Int64"
+        },
+        {
+          "name": "interval",
+          "ordinal": 6,
+          "type_info": "Int64"
+        },
+        {
+          "name": "lorry_timeout",
+          "ordinal": 7,
+          "type_info": "Int64"
+        },
+        {
+          "name": "disk_usage",
+          "ordinal": 8,
+          "type_info": "Int64"
+        },
+        {
+          "name": "last_run_exit",
+          "ordinal": 9,
+          "type_info": "Int64"
+        },
+        {
+          "name": "last_run_error",
+          "ordinal": 10,
+          "type_info": "Text"
+        },
+        {
+          "name": "purge_from_before",
+          "ordinal": 11,
+          "type_info": "Int64"
+        }
+      ],
+      "nullable": [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        false
+      ],
+      "parameters": {
+        "Right": 0
+      }
+    },
+    "query": "SELECT * FROM lorries ORDER BY (last_run + interval)"
+  }
+}
