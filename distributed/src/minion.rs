@@ -39,44 +39,39 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
         addr.set_port(Some(value.controller_port))
             .expect("Failed to set up controller address: No idea how this could fail");
 
-        let (mirroring_settings, _, _, _, _, _, rx) = workerlib::combine_configs::combine_configs(
-            std::iter::once(
-                value
-                    .lorry_config_file
-                    .and_then(|p| {
-                        let r = std::fs::OpenOptions::new().read(true).open(&p);
+        let config_fragments = value
+            .lorry_config_file
+            .and_then(|p| {
+                let r = std::fs::OpenOptions::new().read(true).open(&p);
 
-                        if r.is_err() {
-                            tracing::warn!("The config file {} could not be opened.", p.display());
-                            return None;
-                        }
-                        let mut file = r.unwrap(); //This unwrap is OK since we just checked r is not err
-                        let mut contents: String = String::new();
-                        let r = file.read_to_string(&mut contents);
+                if r.is_err() {
+                    tracing::warn!("The config file {} could not be opened.", p.display());
+                    return None;
+                }
+                let mut file = r.unwrap(); //This unwrap is OK since we just checked r is not err
+                let mut contents: String = String::new();
+                let r = file.read_to_string(&mut contents);
 
-                        if r.is_err() {
-                            tracing::warn!("The config file {} could not be read.", p.display());
-                            return None;
-                        }
+                if r.is_err() {
+                    tracing::warn!("The config file {} could not be read.", p.display());
+                    return None;
+                }
 
-                        let r: Result<workerlib::combine_configs::ConfigFile, _> =
-                            toml::from_str(&contents);
-                        if r.is_err() {
-                            tracing::warn!(
-                                "The config file {} was invalid: {:?}",
-                                p.display(),
-                                r.err()
-                            );
-                            return None;
-                        }
-                        //eprintln!("The config file content:{:?}.", r);
-                        r.ok()
-                    })
-                    .map(|c| c.config),
-            )
-            .flatten()
-            .chain(std::iter::once(value.settings)),
-        );
+                let r: Result<workerlib::combine_configs::ConfigFile, _> =
+                    toml::from_str(&contents);
+                if r.is_err() {
+                    tracing::warn!("The config file {} was invalid: {:?}", p.display(), r.err());
+                    return None;
+                }
+                //eprintln!("The config file content:{:?}.", r);
+                r.ok()
+            })
+            .map(|c| c.config)
+            .into_iter()
+            .chain(std::iter::once(value.settings));
+
+        let (mirroring_settings, _, _, _, _, _, rx) =
+            workerlib::combine_configs::combine_configs(config_fragments);
 
         (
             MinionArguments {

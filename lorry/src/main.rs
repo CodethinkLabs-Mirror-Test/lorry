@@ -18,9 +18,9 @@ struct Arguments {
     #[command(flatten)]
     settings: PartialArguments,
 
-    ///extra config files that can contain fragments of arguments
+    ///extra config file that can contain parts of config that were not specified on the CLI
     #[arg(long = "config")]
-    config_files: Vec<PathBuf>,
+    config_file: Option<PathBuf>,
 
     #[arg()]
     lorry_specification_files: Vec<PathBuf>,
@@ -137,9 +137,9 @@ fn process_arguments(
     logging::Sender,
     JoinHandle<()>,
 ) {
-    let config_files = vec![]
+    let config_fragments = args
+        .config_file
         .into_iter()
-        .chain(args.config_files)
         .filter_map(|p| {
             let r = fs::OpenOptions::new().read(true).open(&p);
             match r {
@@ -176,7 +176,7 @@ fn process_arguments(
         .chain(std::iter::once(args.settings));
 
     let (final_args, parsing_only, verbose, log_target, log_level, tx, mut rx) =
-        workerlib::combine_configs::combine_configs(config_files);
+        workerlib::combine_configs::combine_configs(config_fragments);
 
     let log_level = if log_target.is_none() {
         logging::LogLevel::Fatal
