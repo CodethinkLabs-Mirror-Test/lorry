@@ -439,8 +439,8 @@ async fn one_mirror_one_job() {
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
-    // ping the read_config endpoint so update CONFGIT
-
+    
+    // ping the read_config endpoint to update CONFGIT
     update_controller_config(&controller_addr).await;
 
     let (mut client_handle, _minion_config_dir, _minion_working_area) =

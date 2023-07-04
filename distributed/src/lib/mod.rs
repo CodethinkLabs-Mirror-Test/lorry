@@ -24,7 +24,6 @@ pub mod purge_repo;
 pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
 pub mod remove_ghost_jobs;
 pub mod report_errors;
-pub(crate) mod upstream;
 
 use comms::Communication;
 

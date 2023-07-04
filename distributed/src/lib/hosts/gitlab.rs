@@ -2,7 +2,8 @@ use futures::StreamExt;
 use futures::TryStreamExt;
 use gitlab::api::AsyncQuery;
 
-use crate::{comms, upstream};
+use crate::comms;
+use crate::downstream;
 
 #[derive(Clone, Debug)]
 pub struct GitLabDownstream {
@@ -15,7 +16,7 @@ impl GitLabDownstream {
     pub(crate) async fn prepare_repo(
         &self,
         repo_path: &comms::LorryPath,
-        metadata: upstream::UpstreamRepoMetadata,
+        metadata: downstream::RepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match gitlab::api::projects::Project::builder()
             .project(repo_path)

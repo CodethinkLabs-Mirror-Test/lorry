@@ -2,7 +2,6 @@
 
 use crate::comms;
 use crate::hosts;
-use crate::upstream;
 
 #[derive(Clone, Debug)]
 pub enum Downstream {
@@ -14,7 +13,7 @@ impl Downstream {
     pub async fn prepare_repo(
         &self,
         repo_path: &comms::LorryPath,
-        metadata: upstream::UpstreamRepoMetadata,
+        metadata: RepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         match self {
             Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata).await,
@@ -89,4 +88,10 @@ impl From<Visibility> for gitlab::api::common::VisibilityLevel {
             Visibility::Private => gitlab::api::common::VisibilityLevel::Private,
         }
     }
+}
+
+#[derive(Debug)]
+pub struct RepoMetadata {
+    pub head: Option<String>,
+    pub description: Option<String>,
 }
