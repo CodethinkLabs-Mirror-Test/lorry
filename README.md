@@ -11,7 +11,9 @@ It is currently not recommended you use this tool over the previous version as i
 
 # Dependencies
 
-Requires Rust and Cargo. other dependencies are handled by `cargo`. To handle raw-file mirrors, you should also have Git LFS installed on the machine running `lorry` and on your upstream
+Requires Rust and Cargo. other dependencies are handled by `cargo`. To handle raw-file mirrors, you should also have Git LFS installed on the machine running `lorry` and on your upstream.
+
+
 
 
 # Usage
@@ -20,10 +22,15 @@ See [the old README](https://gitlab.com/CodethinkLabs/lorry/lorry/-/blob/master/
 
 
 ## DB setup instructions
-To compile the distributed lorry system, you'll need to set up your DB so that `sqlx` can typecheck against it. This should be handled by the build script at `distributed/build.rs`.
+To compile the distributed lorry system, you may need to rebuild the `sqlx-data.json` file, which contains information about the database necessary for SQLX to typecheck your code against. To do this, you will need to run `cargo sqlx prepare --merged` before compilation. Note that you may need to pass `--workspace`,instead, as SQLX are moving between the two flag names. 
 
 If you're moving from the old python version of lorry-controller, you'll need to first convert the sqlite database backing lorry-controller from being managed by `yoyo` to being managed by` sqlx`. This is done by executing the `patch_column_types.sql` and `convert_from_yoyo.sql` queries on the database: 
 ```
 sqlite3 lorries.db '.read patch_column_types.sql'
 sqlite3 lorries.db '.read convert_from_yoyo.sql'
 ```
+
+
+Contributions that add database migrations or create, modify, or remove queries will be required to regenerate the `sqlx-data.json` file. This can be done by running 
+```sqlx database create
+sqlx migrate run --source distributed/migrations```, to create a database with all the migrations, and then running `cargo sqlx prepare --merged`  as above to generate the JSON. The changes to this file should be tracked in Git.
