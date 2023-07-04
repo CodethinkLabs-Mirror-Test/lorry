@@ -395,32 +395,6 @@ impl StateDatabase {
     }
 
     #[tracing::instrument]
-    pub(crate) async fn max_jobs_reached(&self) -> Result<bool, sqlx::Error> {
-        let max_jobs = self.get_max_jobs().await;
-        let running_jobs = self.get_running_jobs().await?;
-
-        Ok(MaxJobs::Finite(running_jobs.len()) >= max_jobs)
-    }
-
-    #[tracing::instrument]
-    pub(crate) async fn get_max_jobs(&self) -> MaxJobs {
-        //TODO debug
-
-        let r = sqlx::query!("SELECT max_jobs FROM max_jobs")
-            .fetch_one(&self.0)
-            .await; //TODO should errs also be mapped to infinity?
-        match r {
-            Ok(n) => match n.max_jobs {
-                Some(n) => MaxJobs::Finite(n.try_into().expect(
-                    "failed to convert a non-negative i64 (that is presumably not using most of its range) into a usize",
-                )),
-                None => MaxJobs::Infinity,
-            },
-            _ => MaxJobs::Infinity,
-        }
-    }
-
-    #[tracing::instrument]
     pub(crate) async fn get_running_jobs(&self) -> Result<Vec<super::comms::JobId>, sqlx::Error> {
         sqlx::query!("SELECT running_job FROM lorries WHERE running_job IS NOT NULL")
             .map(|r| super::comms::JobId::new(r.running_job.unwrap())) //the SQL query verifies that running_job is not-none so this unwrap is OK

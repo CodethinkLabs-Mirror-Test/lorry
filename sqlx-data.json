@@ -458,24 +458,6 @@
     },
     "query": "INSERT INTO jobs (job_id, host, pid, path, started,updated, kill,output) VALUES (?, ?, ?, ?, ?, ?, ?,?)"
   },
-  "ac17a27ce421a845b8fe1a139e44661456aa50b3faafc3061ac2eef10eb0b6d0": {
-    "describe": {
-      "columns": [
-        {
-          "name": "max_jobs",
-          "ordinal": 0,
-          "type_info": "Int64"
-        }
-      ],
-      "nullable": [
-        true
-      ],
-      "parameters": {
-        "Right": 0
-      }
-    },
-    "query": "SELECT max_jobs FROM max_jobs"
-  },
   "af3a1578e49bdf6ded499cb6d0edc13b10416726eaaa0d7a2654cee69b69079e": {
     "describe": {
       "columns": [

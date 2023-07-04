@@ -32,10 +32,6 @@ async fn get_job(
         .get_running_queue()
         .await
         .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?
-        && !db
-            .max_jobs_reached()
-            .await
-            .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?
     {
         let lorry_infos = db
             .get_all_lorries_info()
