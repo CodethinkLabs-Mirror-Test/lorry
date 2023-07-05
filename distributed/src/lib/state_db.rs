@@ -68,8 +68,6 @@ impl StateDatabase {
                     path: comms::LorryPath::new(l.path),
                     name: name,
                     spec: spec,
-                    from_trovehost: l.from_trovehost,
-                    from_path: l.from_path,
                     running_job: l.running_job,
                     last_run: comms::TimeStamp::new(l.last_run),
                     interval: comms::Interval::new(l.interval),
@@ -189,8 +187,6 @@ impl StateDatabase {
             path: comms::LorryPath::new(l.path),
             name: name,
             spec: spec,
-            from_trovehost: l.from_trovehost,
-            from_path: l.from_path,
             running_job: l.running_job,
             last_run: comms::TimeStamp::new(l.last_run),
             interval: comms::Interval::new(l.interval),
@@ -358,12 +354,12 @@ impl StateDatabase {
         let now = self.get_current_time().await;
         match self.get_lorry_info(path).await {
             Err(_)=>sqlx::query!(
-                "INSERT INTO lorries    (path, text, from_trovehost, from_path, last_run, interval, lorry_timeout, running_job, purge_from_before) 
-                VALUES                              (?,     ?,      ?,              ?,          ?,      ?,          ?,          ?, ?)",
-                                    path, text, from_host, from_path,0,interval,timeout,Option::<i64>::None, now
+                "INSERT INTO lorries    (path, text, last_run, interval, lorry_timeout, running_job, purge_from_before) 
+                VALUES             (?,    ?,   ?,?,       ?,      ?,                   ?)",
+                                    path, text,0,interval,timeout,Option::<i64>::None, now
             ),
             Ok(_)=>
-                sqlx::query!("UPDATE lorries SET text=?, from_trovehost=?, from_path=?, interval=?, lorry_timeout=? WHERE path IS ?",text, from_host, from_path, interval, timeout, path),
+                sqlx::query!("UPDATE lorries SET text=?, interval=?, lorry_timeout=? WHERE path IS ?",text, interval, timeout, path),
         }.execute(&self.0)
         .await
         .map_err(|e| {
@@ -399,32 +395,6 @@ impl StateDatabase {
     }
 
     #[tracing::instrument]
-    pub(crate) async fn max_jobs_reached(&self) -> Result<bool, sqlx::Error> {
-        let max_jobs = self.get_max_jobs().await;
-        let running_jobs = self.get_running_jobs().await?;
-
-        Ok(MaxJobs::Finite(running_jobs.len()) >= max_jobs)
-    }
-
-    #[tracing::instrument]
-    pub(crate) async fn get_max_jobs(&self) -> MaxJobs {
-        //TODO debug
-
-        let r = sqlx::query!("SELECT max_jobs FROM max_jobs")
-            .fetch_one(&self.0)
-            .await; //TODO should errs also be mapped to infinity?
-        match r {
-            Ok(n) => match n.max_jobs {
-                Some(n) => MaxJobs::Finite(n.try_into().expect(
-                    "failed to convert a non-negative i64 (that is presumably not using most of its range) into a usize",
-                )),
-                None => MaxJobs::Infinity,
-            },
-            _ => MaxJobs::Infinity,
-        }
-    }
-
-    #[tracing::instrument]
     pub(crate) async fn get_running_jobs(&self) -> Result<Vec<super::comms::JobId>, sqlx::Error> {
         sqlx::query!("SELECT running_job FROM lorries WHERE running_job IS NOT NULL")
             .map(|r| super::comms::JobId::new(r.running_job.unwrap())) //the SQL query verifies that running_job is not-none so this unwrap is OK
@@ -445,40 +415,6 @@ impl StateDatabase {
             != 0)
     }
 
-    #[tracing::instrument]
-    pub(crate) async fn get_host_info(&self, host: &str) -> Result<HostRow, GetHostInfoError> {
-        let r = sqlx::query!("SELECT protocol, username, password, type, type_params, lorry_interval, lorry_timeout, ls_interval, ls_last_run, prefixmap, ignore FROM hosts WHERE host IS ?",host)
-        .fetch_one(&self.0)
-        .await.map_err(|e| {
-            tracing::error!("DB transaction failed:{}", e);
-            match e {
-                sqlx::Error::RowNotFound => GetHostInfoError::HostNotFound, //TODO should this be an error or a panic? I feel if this happens it's a programming error, not a user error
-                e=>GetHostInfoError::DBOperationError(e),
-            }
-        })?;
-
-        //TODO these unwraps should be OK since the database coloumsn should be non-Null. TODO actually check one wones are never set null
-        let h = HostRow {
-            host: host.to_string(), //TODO a clone! Is this field even necessary?
-            protocol: r
-                .protocol
-                .as_str()
-                .try_into()
-                .map_err(|_| GetHostInfoError::BadProtocolName(r.protocol))?,
-            username: r.username,
-            password: r.password.unwrap(), //TODO or maybe default to empty?
-            host_type: r.r#type.into(),    //TODO rename the column to not be a reserved keyword
-            host_type_params: r.type_params,
-            lorry_interval: comms::Interval::new(r.lorry_interval),
-            lorry_timeout: comms::Interval::new(r.lorry_timeout),
-            ls_interval: comms::Interval::new(r.ls_interval),
-            ls_last_run: comms::TimeStamp::new(r.ls_last_run.unwrap()),
-            prefix_map: r.prefixmap,
-            ignore: r.ignore.unwrap(),
-        };
-
-        Ok(h)
-    }
     #[tracing::instrument]
     pub(crate) async fn get_next_job_id(&self) -> Result<comms::JobId, sqlx::Error> {
         let r = sqlx::query!("SELECT job_id FROM next_job_id",)
@@ -535,19 +471,6 @@ impl StateDatabase {
             })
     }
 
-    //TODO might make sense to have this return a "HostName" type instead of String, for robustness sake
-    #[tracing::instrument]
-    pub(crate) async fn get_hosts(&self) -> Result<Vec<String>, sqlx::Error> {
-        sqlx::query!("SELECT host FROM hosts")
-            .map(|r| r.host)
-            .fetch_all(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-    }
-
     #[tracing::instrument]
     pub(crate) async fn remove_lorry(
         &self,
@@ -560,31 +483,6 @@ impl StateDatabase {
                 tracing::error!("DB operation failed:{}", e);
                 e
             }) //TODO this map_err is everywhere, it's a bit boilerplatey now, no?
-    }
-
-    #[tracing::instrument]
-    pub(crate) async fn remove_host(&self, host: &str) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!("DELETE FROM hosts WHERE host IS ?", host)
-            .execute(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            }) //TODO this map_err is everywhere, it's a bit boilerplatey now, no?
-    }
-
-    #[tracing::instrument]
-    pub(crate) async fn remove_lorries_for_host(
-        &self,
-        host: &str,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!("DELETE FROM lorries WHERE from_trovehost IS ?", host)
-            .execute(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
     }
 
     #[tracing::instrument]
@@ -699,7 +597,6 @@ impl PartialOrd for MaxJobs {
     }
 }
 
-//TODO this struct is a bit of a mess due to some fields being pub. consider tidying this
 #[derive(sqlx::FromRow)]
 pub(crate) struct JobRow {
     job_id: comms::JobId,
@@ -738,8 +635,6 @@ struct LorriesRow {
     pub path: comms::LorryPath,
     pub name: String,
     pub spec: workerlib::LorrySpec,
-    pub from_trovehost: String,
-    pub from_path: String,
     pub running_job: Option<i64>, //TODO give this its own type?
     pub last_run: comms::TimeStamp,
     pub interval: comms::Interval,
@@ -755,8 +650,6 @@ pub(crate) struct LorryEntry {
     pub path: comms::LorryPath,
     pub lorry_name: String,
     pub lorry_spec: workerlib::LorrySpec,
-    pub from_trovehost: String,
-    pub from_path: String,
     pub running_job: Option<i64>, //TODO give this its own type?
     pub last_run: comms::TimeStamp,
     pub interval: comms::Interval,
@@ -772,8 +665,6 @@ impl From<LorriesRow> for LorryEntry {
             path: value.path,
             lorry_name: value.name,
             lorry_spec: value.spec,
-            from_trovehost: value.from_trovehost,
-            from_path: value.from_path,
             running_job: value.running_job,
             last_run: value.last_run,
             interval: value.interval,
@@ -789,23 +680,7 @@ impl From<LorriesRow> for LorryEntry {
     }
 }
 
-#[derive(sqlx::FromRow)]
-pub(crate) struct HostRow {
-    pub host: String,
-    pub protocol: super::hosts::Protocol,
-    pub username: String,
-    pub password: String,
-    pub host_type: super::upstream::UpstreamType,
-    pub host_type_params: String,
-    pub lorry_interval: comms::Interval,
-    pub lorry_timeout: comms::Interval,
-    pub ls_interval: comms::Interval,
-    pub ls_last_run: comms::TimeStamp,
-    pub prefix_map: String,
-    pub ignore: String,
-}
-
-//TODO should these be errors? I feel the DB schema+ code is supposed to prevent any of these cases from ever happening
+//TODO should these be errors? I feel the DB schema + code is supposed to prevent any of these cases from ever happening
 // perhaps they should be panics instead?
 #[derive(thiserror::Error, Debug, serde::Serialize)]
 pub(crate) enum FindLorryFromJobError {
@@ -819,16 +694,4 @@ pub(crate) enum FindLorryFromJobError {
     ),
     #[error("No lorry is linked to this job")]
     NoLorryRunningThisJob,
-}
-
-#[derive(thiserror::Error, Debug)]
-pub(crate) enum GetHostInfoError {
-    #[error("Error occurred during some database operation")]
-    DBOperationError(#[from] sqlx::Error),
-
-    #[error("Host not found in database. TODO this error could be elimiated through DB design")]
-    HostNotFound,
-
-    #[error("Bad protocol value (must be one of ssh,http,https)")]
-    BadProtocolName(String),
 }

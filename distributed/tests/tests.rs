@@ -301,15 +301,10 @@ async fn set_up_minion(
                 sleep: std::time::Duration::from_secs(5),
                 mirroring_settings: workerlib::Arguments {
                     working_area: workd.clone(),
-                    mirror_server_base_push_url: downstream.clone().to_str().unwrap().to_string(),
-                    mirror_server_base_fetch_url: downstream.clone().to_str().unwrap().to_string(),
+                    mirror_server_base_url: downstream.clone().to_str().unwrap().to_string(),
                     pull_only: false,
                     verbose_logging: false,
                     repack: false,
-                    should_we_bundle: workerlib::WhenToOperate::Never,
-                    bundle_destination: workd.clone(), //isn't used anyway so may as well pass it this
-                    should_we_tarball: workerlib::WhenToOperate::Never,
-                    tarball_destination: workd.clone(), //isn't used anyway so may as well pass it this
                     keep_multiple_backups: false,
                     push_options: vec![],
                     check_ssl_certificates: false,
@@ -444,8 +439,8 @@ async fn one_mirror_one_job() {
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
-    // ping the read_config endpoint so update CONFGIT
-
+    
+    // ping the read_config endpoint to update CONFGIT
     update_controller_config(&controller_addr).await;
 
     let (mut client_handle, _minion_config_dir, _minion_working_area) =
@@ -1163,7 +1158,7 @@ async fn error_logging() {
         .expect("Could not create the full request URL");
     update_job_url
         .set_port(Some(controller_addr.port().unwrap()))
-        .unwrap(); 
+        .unwrap();
     let update_job_url = update_job_url;
     const ERR_MSG: &str = "Oh no an error occurred!";
     let request = client

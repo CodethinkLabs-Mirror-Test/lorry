@@ -154,93 +154,15 @@
     },
     "query": "UPDATE lorries SET last_run = ? WHERE path = ?"
   },
-  "19edfcbdda98274a02504e579bd1df31dd91c82c7e7d54aef90bb192e11f00a0": {
+  "20e78f55dd0eb168c46aa24fb7611718b9b6aa86982ecfa6312b6e22c5f6ca35": {
     "describe": {
       "columns": [],
       "nullable": [],
       "parameters": {
-        "Right": 1
+        "Right": 4
       }
     },
-    "query": "DELETE FROM lorries WHERE from_trovehost IS ?"
-  },
-  "1d21cb460ce881d7dd69e4f88b24285334791e112fb2247ee8ba7ac472a9f21a": {
-    "describe": {
-      "columns": [
-        {
-          "name": "protocol",
-          "ordinal": 0,
-          "type_info": "Text"
-        },
-        {
-          "name": "username",
-          "ordinal": 1,
-          "type_info": "Text"
-        },
-        {
-          "name": "password",
-          "ordinal": 2,
-          "type_info": "Text"
-        },
-        {
-          "name": "type",
-          "ordinal": 3,
-          "type_info": "Text"
-        },
-        {
-          "name": "type_params",
-          "ordinal": 4,
-          "type_info": "Text"
-        },
-        {
-          "name": "lorry_interval",
-          "ordinal": 5,
-          "type_info": "Int64"
-        },
-        {
-          "name": "lorry_timeout",
-          "ordinal": 6,
-          "type_info": "Int64"
-        },
-        {
-          "name": "ls_interval",
-          "ordinal": 7,
-          "type_info": "Int64"
-        },
-        {
-          "name": "ls_last_run",
-          "ordinal": 8,
-          "type_info": "Int64"
-        },
-        {
-          "name": "prefixmap",
-          "ordinal": 9,
-          "type_info": "Text"
-        },
-        {
-          "name": "ignore",
-          "ordinal": 10,
-          "type_info": "Text"
-        }
-      ],
-      "nullable": [
-        false,
-        false,
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
-        false,
-        true
-      ],
-      "parameters": {
-        "Right": 1
-      }
-    },
-    "query": "SELECT protocol, username, password, type, type_params, lorry_interval, lorry_timeout, ls_interval, ls_last_run, prefixmap, ignore FROM hosts WHERE host IS ?"
+    "query": "UPDATE lorries SET text=?, interval=?, lorry_timeout=? WHERE path IS ?"
   },
   "23ab5ba60be0083505921c59fb0597ccf50591857a34b02772c4f18026f9ffb0": {
     "describe": {
@@ -260,16 +182,6 @@
     },
     "query": "SELECT path FROM lorries WHERE running_job is ?"
   },
-  "37029bc2fe490e5d6f0142d8295b1cbb63f1d785a87db1fa625eeb8a60911809": {
-    "describe": {
-      "columns": [],
-      "nullable": [],
-      "parameters": {
-        "Right": 6
-      }
-    },
-    "query": "UPDATE lorries SET text=?, from_trovehost=?, from_path=?, interval=?, lorry_timeout=? WHERE path IS ?"
-  },
   "40f7fe6f162f92505f3d6c961cb8293587020b1336ec0adf4a3604a1e197369b": {
     "describe": {
       "columns": [],
@@ -279,16 +191,6 @@
       }
     },
     "query": "DELETE FROM lorries WHERE path IS ?"
-  },
-  "48e0ca9b924f71505b3110f9e9d5fec1da6e01ba740ac28ad90a615c26d3902a": {
-    "describe": {
-      "columns": [],
-      "nullable": [],
-      "parameters": {
-        "Right": 9
-      }
-    },
-    "query": "INSERT INTO lorries    (path, text, from_trovehost, from_path, last_run, interval, lorry_timeout, running_job, purge_from_before) \n                VALUES                              (?,     ?,      ?,              ?,          ?,      ?,          ?,          ?, ?)"
   },
   "51ac7c85e53d583b1f3c79b8579e878fc4f2a4780a6e5c3e927a20c8d699a491": {
     "describe": {
@@ -398,6 +300,16 @@
     },
     "query": "SELECT * FROM errors"
   },
+  "72771a757401c115a27a828cf96dad2aa57d6073a748948f261afa4842fd77ad": {
+    "describe": {
+      "columns": [],
+      "nullable": [],
+      "parameters": {
+        "Right": 7
+      }
+    },
+    "query": "INSERT INTO lorries    (path, text, last_run, interval, lorry_timeout, running_job, purge_from_before) \n                VALUES             (?,    ?,   ?,?,       ?,      ?,                   ?)"
+  },
   "72e0810dd3f6068a9ed3bbf826c84b70fa706509907481d24e906e27a8897b33": {
     "describe": {
       "columns": [
@@ -440,59 +352,47 @@
           "type_info": "Text"
         },
         {
-          "name": "from_trovehost",
-          "ordinal": 2,
-          "type_info": "Text"
-        },
-        {
-          "name": "from_path",
-          "ordinal": 3,
-          "type_info": "Text"
-        },
-        {
           "name": "running_job",
-          "ordinal": 4,
+          "ordinal": 2,
           "type_info": "Int64"
         },
         {
           "name": "last_run",
-          "ordinal": 5,
+          "ordinal": 3,
           "type_info": "Int64"
         },
         {
           "name": "interval",
-          "ordinal": 6,
+          "ordinal": 4,
           "type_info": "Int64"
         },
         {
           "name": "lorry_timeout",
-          "ordinal": 7,
+          "ordinal": 5,
           "type_info": "Int64"
         },
         {
           "name": "disk_usage",
-          "ordinal": 8,
+          "ordinal": 6,
           "type_info": "Int64"
         },
         {
           "name": "last_run_exit",
-          "ordinal": 9,
+          "ordinal": 7,
           "type_info": "Int64"
         },
         {
           "name": "last_run_error",
-          "ordinal": 10,
+          "ordinal": 8,
           "type_info": "Text"
         },
         {
           "name": "purge_from_before",
-          "ordinal": 11,
+          "ordinal": 9,
           "type_info": "Int64"
         }
       ],
       "nullable": [
-        false,
-        false,
         false,
         false,
         true,
@@ -538,16 +438,6 @@
     },
     "query": "UPDATE lorries SET running_job=? WHERE path=?"
   },
-  "a0ebe96025753db0c4a16bbcff65960145dc3dc36d97827801657b49d89a6345": {
-    "describe": {
-      "columns": [],
-      "nullable": [],
-      "parameters": {
-        "Right": 1
-      }
-    },
-    "query": "DELETE FROM hosts WHERE host IS ?"
-  },
   "a835c827e157b0c4a717b39f7bc795dc53044f7060a7463120d7d0e9c3e595f5": {
     "describe": {
       "columns": [],
@@ -567,24 +457,6 @@
       }
     },
     "query": "INSERT INTO jobs (job_id, host, pid, path, started,updated, kill,output) VALUES (?, ?, ?, ?, ?, ?, ?,?)"
-  },
-  "ac17a27ce421a845b8fe1a139e44661456aa50b3faafc3061ac2eef10eb0b6d0": {
-    "describe": {
-      "columns": [
-        {
-          "name": "max_jobs",
-          "ordinal": 0,
-          "type_info": "Int64"
-        }
-      ],
-      "nullable": [
-        true
-      ],
-      "parameters": {
-        "Right": 0
-      }
-    },
-    "query": "SELECT max_jobs FROM max_jobs"
   },
   "af3a1578e49bdf6ded499cb6d0edc13b10416726eaaa0d7a2654cee69b69079e": {
     "describe": {
@@ -632,24 +504,6 @@
     },
     "query": "UPDATE lorries SET last_run=?, last_run_exit=?, last_run_error=? ,disk_usage=? WHERE path=?"
   },
-  "dafe3eb362e97b620e3dcc857e6957465f4a686048cab2d59d6ed85f631fcb8d": {
-    "describe": {
-      "columns": [
-        {
-          "name": "host",
-          "ordinal": 0,
-          "type_info": "Text"
-        }
-      ],
-      "nullable": [
-        false
-      ],
-      "parameters": {
-        "Right": 0
-      }
-    },
-    "query": "SELECT host FROM hosts"
-  },
   "e6091d51e5415cbee04debc759152b5183561301dc085039a2e074342d2b912d": {
     "describe": {
       "columns": [],
@@ -684,59 +538,47 @@
           "type_info": "Text"
         },
         {
-          "name": "from_trovehost",
-          "ordinal": 2,
-          "type_info": "Text"
-        },
-        {
-          "name": "from_path",
-          "ordinal": 3,
-          "type_info": "Text"
-        },
-        {
           "name": "running_job",
-          "ordinal": 4,
+          "ordinal": 2,
           "type_info": "Int64"
         },
         {
           "name": "last_run",
-          "ordinal": 5,
+          "ordinal": 3,
           "type_info": "Int64"
         },
         {
           "name": "interval",
-          "ordinal": 6,
+          "ordinal": 4,
           "type_info": "Int64"
         },
         {
           "name": "lorry_timeout",
-          "ordinal": 7,
+          "ordinal": 5,
           "type_info": "Int64"
         },
         {
           "name": "disk_usage",
-          "ordinal": 8,
+          "ordinal": 6,
           "type_info": "Int64"
         },
         {
           "name": "last_run_exit",
-          "ordinal": 9,
+          "ordinal": 7,
           "type_info": "Int64"
         },
         {
           "name": "last_run_error",
-          "ordinal": 10,
+          "ordinal": 8,
           "type_info": "Text"
         },
         {
           "name": "purge_from_before",
-          "ordinal": 11,
+          "ordinal": 9,
           "type_info": "Int64"
         }
       ],
       "nullable": [
-        false,
-        false,
         false,
         false,
         true,

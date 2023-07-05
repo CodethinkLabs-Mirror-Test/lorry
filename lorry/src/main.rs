@@ -2,6 +2,7 @@ use clap::Parser;
 use logging::progress;
 use std::{
     fs::{self},
+    io::Read,
     path::PathBuf,
     pin::Pin,
 };
@@ -17,9 +18,9 @@ struct Arguments {
     #[command(flatten)]
     settings: PartialArguments,
 
-    ///extra config files that can contain fragments of arguments
+    ///extra config file that can contain parts of config that were not specified on the CLI
     #[arg(long = "config")]
-    config_files: Vec<PathBuf>,
+    config_file: Option<PathBuf>,
 
     #[arg()]
     lorry_specification_files: Vec<PathBuf>,
@@ -136,38 +137,29 @@ fn process_arguments(
     logging::Sender,
     JoinHandle<()>,
 ) {
-    let config_files = vec![PathBuf::from("/etc/lorry.conf")]
-        .into_iter()
-        .chain(args.config_files)
-        .filter_map(|p| {
-            let r = fs::OpenOptions::new().read(true).open(&p);
-            match r {
-                Ok(file) => {
-                    let r: Result<ConfigFile, _> = serde_ini::from_read(file);
-                    //TODO also read from YAML files, is anyone is using them?
-                    match r {
-                        Ok(r) => Some(r),
-                        Err(e) => {
-                            eprintln!("The config file {} was invalid: {:?}", p.display(), e);
-                            None
-                        }
-                    }
-                }
-                Err(e) => {
-                    eprintln!(
-                        "The config file {} could not be opened:{:?}.",
-                        p.display(),
-                        e
-                    );
-                    None
-                }
+    let config_fragments = args
+        .config_file
+        .iter()
+        .filter_map(|p| match fs::read_to_string(p) {
+            Ok(text) => Some((p, text)),
+            Err(e) => {
+                tracing::warn!("Could not read configuration from {}: {}", p.display(), e);
+                None
+            }
+        })
+        //TODO we've considered also loading config as YAML files
+        .filter_map(|(p, s)| match toml::from_str::<ConfigFile>(&s) {
+            Ok(conf) => Some(conf),
+            Err(e) => {
+                tracing::warn!("Could not parse configuration from {}: {}", p.display(), e);
+                None
             }
         })
         .map(|c| c.config)
         .chain(std::iter::once(args.settings));
 
     let (final_args, parsing_only, verbose, log_target, log_level, tx, mut rx) =
-        workerlib::combine_configs::combine_configs(config_files);
+        workerlib::combine_configs::combine_configs(config_fragments);
 
     let log_level = if log_target.is_none() {
         logging::LogLevel::Fatal

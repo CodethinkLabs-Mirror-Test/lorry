@@ -24,7 +24,6 @@ pub mod purge_repo;
 pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
 pub mod remove_ghost_jobs;
 pub mod report_errors;
-pub(crate) mod upstream;
 
 use comms::Communication;
 
@@ -113,7 +112,20 @@ fn create_logger(
                     || m.level() == &tracing::Level::ERROR
                     || m.is_span()
             })),
+        )
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_span_events(
+                    tracing_subscriber::fmt::format::FmtSpan::NEW
+                        | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
+                )
+                .with_file(true)
+                .with_line_number(true)
+                .with_filter(tracing_subscriber::filter::filter_fn(|m| {
+                    m.level() != &tracing::Level::TRACE
+                })),
         );
+
     let g = tracing::subscriber::set_default(subscriber);
 
     (

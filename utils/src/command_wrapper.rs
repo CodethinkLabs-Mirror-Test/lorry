@@ -1,6 +1,6 @@
 use std::{ffi::OsStr, future::Future, path::Path, process::Command};
 
-//use logging::debug; //TODO instead, pass the debug function in: somtimes, we'd like the trasmitter version, sometimes, the tracing version. Bu this means learning async clsurtes!
+
 use thiserror::Error;
 
 #[derive(Error, Debug)]

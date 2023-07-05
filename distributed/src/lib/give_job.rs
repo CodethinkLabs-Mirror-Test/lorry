@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use super::upstream;
+use crate::downstream;
 
 use super::comms::Communication;
 use super::state_db;
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{extract::State, Json};
 use workerlib::lorry_specs::SingleLorry;
 
 use super::comms;
@@ -32,10 +32,6 @@ async fn get_job(
         .get_running_queue()
         .await
         .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?
-        && !db
-            .max_jobs_reached()
-            .await
-            .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?
     {
         let lorry_infos = db
             .get_all_lorries_info()
@@ -85,7 +81,7 @@ async fn issue_job(
     job_request: &comms::JobRequest,
     now: comms::TimeStamp,
 ) -> Result<comms::Job, JobGivingError> {
-    let metadata = get_repo_metadata(db, &lorry_row)
+    let metadata = get_repo_metadata(&lorry_row)
         .await
         .map_err(|e| JobGivingError::FailedToGetUpstreamMetadata(e, lorry_row.path.clone()))?;
 
@@ -123,25 +119,14 @@ async fn issue_job(
 
 //TODO This as well as a bunch of other functions needs a rename to be more descriptive
 async fn get_repo_metadata(
-    db: &state_db::StateDatabase,
     lorry_row: &state_db::LorryEntry,
-) -> Result<upstream::UpstreamRepoMetadata, Box<dyn std::error::Error + Send>> {
-    let host_name = lorry_row.from_trovehost.as_str();
-    let (host_name, metadata) = if host_name.is_empty()
-    //TODO can it be null too? I'm really starting to get unsure of this...
-    {
-        get_single_repo_metadata(&lorry_row.lorry_spec)
-            .await
-            .map(|(h, m)| (h.unwrap_or("".to_string()), m))?
-    } else {
-        (
-            host_name.to_owned(),
-            get_upstream_host_repo_metadata(db, lorry_row).await?,
-        )
-    };
+) -> Result<downstream::RepoMetadata, Box<dyn std::error::Error + Send>> {
+    let (host_name, metadata) = get_single_repo_metadata(&lorry_row.lorry_spec)
+        .await
+        .map(|(h, m)| (h.unwrap_or("".to_string()), m))?;
 
     let metadata = if !host_name.is_empty() {
-        upstream::UpstreamRepoMetadata {
+        downstream::RepoMetadata {
             head: metadata.head,
             description: metadata
                 .description
@@ -158,10 +143,7 @@ async fn get_repo_metadata(
 //TODO This is a source of a frustrating amount of Option<>s,
 async fn get_single_repo_metadata(
     lorry_spec: &workerlib::LorrySpec,
-) -> Result<
-    (Option<String>, super::upstream::UpstreamRepoMetadata),
-    Box<dyn std::error::Error + Send>,
-> {
+) -> Result<(Option<String>, downstream::RepoMetadata), Box<dyn std::error::Error + Send>> {
     //TODO original asserts that  lorry_spec.from_trovehost was not set yet.
 
     let url = match lorry_spec {
@@ -208,11 +190,11 @@ async fn get_single_repo_metadata(
 
     let metadata = match lorry_spec {
         workerlib::LorrySpec::Git(_) => match url {
-            None => upstream::UpstreamRepoMetadata {
+            None => downstream::RepoMetadata {
                 head: None,
                 description: None,
             },
-            Some(url) => upstream::UpstreamRepoMetadata {
+            Some(url) => downstream::RepoMetadata {
                 head: utils::command_wrapper::CommandBuilder::new("git")
                     .args(&["ls-remote", "--symref", "--"])
                     .arg(url)
@@ -234,39 +216,16 @@ async fn get_single_repo_metadata(
             },
         },
 
-        workerlib::LorrySpec::RawFiles(_) => upstream::UpstreamRepoMetadata {
+        workerlib::LorrySpec::RawFiles(_) => downstream::RepoMetadata {
             head: Some(workerlib::DEFAULT_BRANCH_NAME.to_string()),
             description: repo_path,
         },
-        workerlib::LorrySpec::Tarball(_) => upstream::UpstreamRepoMetadata {
+        workerlib::LorrySpec::Tarball(_) => downstream::RepoMetadata {
             head: Some(workerlib::DEFAULT_BRANCH_NAME.to_string()),
             description: repo_path,
         },
     };
     Ok((host_name, metadata))
-}
-
-async fn get_upstream_host_repo_metadata(
-    db: &state_db::StateDatabase,
-    lorry_row: &state_db::LorryEntry,
-) -> Result<upstream::UpstreamRepoMetadata, Box<dyn std::error::Error + Send>> {
-    match db.get_host_info(&lorry_row.from_trovehost).await {
-        Ok(host_info) => {
-            upstream::Upstream::from(host_info)
-                .get_repo_metadata(&lorry_row.from_path)
-                .await
-        }
-        Err(e) => Err(Box::new(e)),
-    }
-}
-
-//TODO would like to move this out into a  different file; I don't think this functionality is specific to give_job
-impl From<state_db::HostRow> for upstream::Upstream {
-    fn from(value: state_db::HostRow) -> Self {
-        match value.host_type {
-            upstream::UpstreamType::GitLab => todo!("GitLab upstream not yet implemented"),
-        }
-    }
 }
 
 fn ready_to_run(lorry_row: &state_db::LorryEntry, now: super::comms::TimeStamp) -> bool {
@@ -299,11 +258,10 @@ pub(crate) enum JobGivingError {
 }
 
 impl JobGivingError {
-    fn trace_error(self, request: &comms::JobRequest) -> () {
-        let (path, status, err_msg) = match &self {
+    fn trace_error(self, request: &comms::JobRequest) {
+        let (path, err_msg) = match &self {
             JobGivingError::FailedToGetUpstreamMetadata(e, path) => (
                 Some(path),
-                StatusCode::INTERNAL_SERVER_ERROR,
                 format!(
                     "Failed to get metadata from the upstream repo for lorry {}: {}",
                     path, e
@@ -311,20 +269,17 @@ impl JobGivingError {
             ),
             JobGivingError::PreparingDownstreamError(e, path) => (
                 Some(path),
-                StatusCode::INTERNAL_SERVER_ERROR,
                 format!(
                     "Failed to get prepare the downstream repo for lorry {}: {}",
                     path, e
                 ),
             ),
-            JobGivingError::DBOperationErrorBeforeFindingALorry(e) => (
-                None,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Internal database error: {}", e),
-            ),
+            JobGivingError::DBOperationErrorBeforeFindingALorry(e) => {
+                (None, format!("Internal database error: {}", e))
+            }
+
             JobGivingError::DBOperationErrorDuringIssue(e, path) => (
                 Some(path),
-                StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Internal database error while issuing {}: {}", path, e),
             ),
         };

@@ -151,13 +151,13 @@ async fn update_controller_about_job(
     match webapp_request(params_to_send, args).await {
         Err(e) => {
             tracing::error!("Error occurred when updating the controller :{}", e);
-            false //TODO not 100% that this is the correct response to give but it seems logical looking at the original.
+            false //If we somehow failed to contact the controller, just keep on working, it would make less sense to fail - how would you even tell the controller?.
         }
         Ok(body) => body.kill,
     }
 }
 
-///TODO with all these `tracing::error`s, I'm begiinning to qwonder if this should nto just return a Result instead... But we can fgail slightly less ahrd if we return a zero for disk usage
+///TODO with all these `tracing::error`s, I'm beginning to wonder if this should not just return a Result instead... But we can fail slightly less hard if we return a zero for disk usage
 ///TODO why does this allow negative values? How do I use negative disk space
 /// FIXME this function is failing because we keep passing it  the job "path" which is it's path on the ustream, not its path in the local working area. This means it looks at the wrong (nonexistent) directory
 async fn get_lorry_disk_usage(job_spec_path: &str, args: &MinionArguments) -> comms::DiskUsage {

@@ -50,7 +50,7 @@ async fn main() {
     let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
     let app = distributed::app(&db_url, settings).await;
     let server_future = axum::Server::bind(&addr).serve(app.router.into_make_service());
-    let db_writer_future = app.writer;
+    let db_writer_handler = app.writer;
     server_future.await.expect("Failed to run server..");
     //TODO run the logger future too
 }

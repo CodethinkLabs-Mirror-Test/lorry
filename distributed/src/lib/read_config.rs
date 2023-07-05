@@ -33,13 +33,6 @@ pub(crate) async fn read_config(
     }
     let mut lorries_to_remove = m;
 
-    let hosts_to_remove = db.get_hosts().await?;
-    let mut m = std::collections::HashSet::new();
-    for i in hosts_to_remove {
-        m.insert(i);
-    }
-    let hosts_to_remove = m;
-
     for section in config_obj {
         match section {
             Config::Lorries(l) => {
@@ -60,15 +53,6 @@ pub(crate) async fn read_config(
     .into_iter()
     .collect::<Result<Vec<_>, _>>()
     .map_err(ReadConfigError::FailedToRemoveLorries)?;
-
-    futures::future::join_all(hosts_to_remove.iter().map(|host| async {
-        db.remove_host(host).await?;
-        db.remove_lorries_for_host(host).await
-    }))
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(ReadConfigError::FailedToRemoveHost)?;
 
     //TODO we may have a redirect in the request, and must handle it?
 
@@ -93,10 +77,6 @@ impl axum::response::IntoResponse for ReadConfigError {
             ReadConfigError::FailedToRemoveLorries(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to remove unneccessary lorries from DB: {}", e),
-            ),
-            ReadConfigError::FailedToRemoveHost(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to remove unneccessary hosts from DB: {}", e),
             ),
             ReadConfigError::FailedDBTransaction(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -305,9 +285,6 @@ pub(crate) enum ReadConfigError {
 
     #[error("An error occurred removing unneeded lorries from config")]
     FailedToRemoveLorries(sqlx::Error),
-
-    #[error("An error occurred removing unneeded hosts from config")]
-    FailedToRemoveHost(sqlx::Error),
 
     #[error(transparent)]
     FailedDBTransaction(#[from] sqlx::Error),
