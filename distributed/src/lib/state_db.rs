@@ -564,9 +564,11 @@ impl StateDatabase {
 
     //TODO perhaps a param like cutoff date? Or will that be handled by the cleanup endpoint
     #[tracing::instrument]
-    pub(crate) async fn fetch_errors(&self) -> Result<Vec<super::ErrorLog>, sqlx::Error> {
+    pub(crate) async fn fetch_errors(
+        &self,
+    ) -> Result<Vec<crate::report_errors::ErrorLog>, sqlx::Error> {
         sqlx::query!("SELECT * FROM errors")
-            .map(|r| super::ErrorLog {
+            .map(|r| crate::report_errors::ErrorLog {
                 error_message: r.error,
                 endpoint: r.in_endpoint.unwrap_or("".to_string()),
                 timestamp: super::comms::TimeStamp::new(r.time_occurred),

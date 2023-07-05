@@ -83,7 +83,6 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     tracing::info!("finished connecting to DB");
     let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
 
-
     //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs
     let router = Router::new()
         .route(
@@ -139,6 +138,7 @@ where
     s.serialize_str(&format!("{:?}", val))
 }
 
+//TODO perhaps more of the error logging functionality should be moved to report_errors?
 fn create_logger(
     db: Arc<state_db::StateDatabase>,
 ) -> (
@@ -186,18 +186,11 @@ fn create_logger(
 }
 
 struct Logger {
-    tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>,
+    tx: tokio::sync::mpsc::UnboundedSender<report_errors::ErrorLog>,
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct ErrorLog {
-    pub error_message: String,
-    pub endpoint: String,
-    pub timestamp: comms::TimeStamp,
-    pub for_lorry: Option<comms::LorryPath>,
-}
 impl Logger {
-    pub fn new(tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>) -> Self {
+    pub fn new(tx: tokio::sync::mpsc::UnboundedSender<report_errors::ErrorLog>) -> Self {
         Self { tx }
     }
 }
@@ -244,7 +237,7 @@ where
             .remove("message")
             .expect("tracing log can't not have a message");
 
-        let message = ErrorLog {
+        let message = report_errors::ErrorLog {
             error_message: message,
             endpoint: endpoint_we_errored_on.unwrap_or("".to_string()),
             timestamp: comms::TimeStamp::new(
