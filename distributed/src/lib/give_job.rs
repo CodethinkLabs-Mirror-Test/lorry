@@ -70,7 +70,6 @@ async fn get_job(
     }
 
     tracing::info!("No job to give to worker");
-    eprintln!("No job to give to worker");
 
     Ok(None)
 }
@@ -292,11 +291,6 @@ impl JobGivingError {
             request.host,
             request.pid,
             err_msg,
-        );
-
-        eprintln!(
-            "Error at giving job to worker {}:{} : {}",
-            request.host, request.pid, err_msg,
         );
     }
 }

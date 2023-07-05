@@ -63,7 +63,6 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                     tracing::warn!("The config file {} was invalid: {:?}", p.display(), r.err());
                     return None;
                 }
-                //eprintln!("The config file content:{:?}.", r);
                 r.ok()
             })
             .map(|c| c.config)
@@ -93,9 +92,7 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
 
 #[tokio::main]
 pub async fn main() {
-    //TODO equivalent for logging.info
     let (args, mut rx) = MinionCommandLineArgs::parse().into();
-    println!("{:?}", args);
 
     tracing_subscriber::fmt()
         .with_file(true)

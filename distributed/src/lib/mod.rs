@@ -112,7 +112,20 @@ fn create_logger(
                     || m.level() == &tracing::Level::ERROR
                     || m.is_span()
             })),
+        )
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_span_events(
+                    tracing_subscriber::fmt::format::FmtSpan::NEW
+                        | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
+                )
+                .with_file(true)
+                .with_line_number(true)
+                .with_filter(tracing_subscriber::filter::filter_fn(|m| {
+                    m.level() != &tracing::Level::TRACE
+                })),
         );
+
     let g = tracing::subscriber::set_default(subscriber);
 
     (
