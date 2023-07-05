@@ -139,37 +139,20 @@ fn process_arguments(
 ) {
     let config_fragments = args
         .config_file
-        .into_iter()
-        .filter_map(|p| {
-            let r = fs::OpenOptions::new().read(true).open(&p);
-            match r {
-                Ok(mut file) => {
-                    let mut contents: String = String::new();
-                    let f = match file.read_to_string(&mut contents) {
-                        Ok(_) => &contents,
-                        Err(e) => {
-                            eprintln!("The config file {} was invalid: {:?}", p.display(), e);
-                            return None;
-                        }
-                    };
-                    let r: Result<ConfigFile, _> = toml::from_str(f);
-                    //TODO also read from YAML files, is anyone is using them?
-                    match r {
-                        Ok(r) => Some(r),
-                        Err(e) => {
-                            eprintln!("The config file {} was invalid: {:?}", p.display(), e);
-                            None
-                        }
-                    }
-                }
-                Err(e) => {
-                    eprintln!(
-                        "The config file {} could not be opened:{:?}.",
-                        p.display(),
-                        e
-                    );
-                    None
-                }
+        .iter()
+        .filter_map(|p| match fs::read_to_string(p) {
+            Ok(text) => Some((p, text)),
+            Err(e) => {
+                tracing::warn!("Could not read configuration from {}: {}", p.display(), e);
+                None
+            }
+        })
+        //TODO we've considered also loading config as YAML files
+        .filter_map(|(p, s)| match toml::from_str::<ConfigFile>(&s) {
+            Ok(conf) => Some(conf),
+            Err(e) => {
+                tracing::warn!("Could not parse configuration from {}: {}", p.display(), e);
+                None
             }
         })
         .map(|c| c.config)

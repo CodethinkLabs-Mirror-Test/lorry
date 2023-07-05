@@ -42,20 +42,13 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
         let config_fragments = value
             .lorry_config_file
             .and_then(|p| {
-                let r = std::fs::OpenOptions::new().read(true).open(&p);
-
-                if r.is_err() {
-                    tracing::warn!("The config file {} could not be opened.", p.display());
-                    return None;
-                }
-                let mut file = r.unwrap(); //This unwrap is OK since we just checked r is not err
-                let mut contents: String = String::new();
-                let r = file.read_to_string(&mut contents);
-
-                if r.is_err() {
-                    tracing::warn!("The config file {} could not be read.", p.display());
-                    return None;
-                }
+                let contents = match std::fs::read_to_string(&p) {
+                    Ok(content) => content,
+                    Err(e) => {
+                        tracing::warn!("Could not read config file {}:\n {}", p.display(), e);
+                        return None;
+                    }
+                };
 
                 let r: Result<workerlib::combine_configs::ConfigFile, _> =
                     toml::from_str(&contents);
