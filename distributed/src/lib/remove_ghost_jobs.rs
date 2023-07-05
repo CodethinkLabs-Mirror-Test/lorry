@@ -17,6 +17,7 @@ use super::comms::JobId;
 
 use super::state_db;
 
+/// Path to the ghost job removal endpoint
 pub const PATH: &str = "/1.0/remove-ghost-jobs";
 
 #[axum_macros::debug_handler]

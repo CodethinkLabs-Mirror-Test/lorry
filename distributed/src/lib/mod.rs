@@ -9,11 +9,11 @@ use tracing_subscriber::{prelude::*, Layer};
 
 use sqlx::migrate::MigrateDatabase;
 
-/// Send mirror specifications to minion instances to carry out.
-mod give_job;
-
 /// Operations for the backing database
 mod state_db;
+
+/// Send mirror specifications to minion instances to carry out.
+mod give_job;
 
 /// Recieve updates on how a job is going, including recieving logs from the minion program denoting mirror status.
 mod update_lorry_status;
@@ -21,31 +21,49 @@ mod update_lorry_status;
 //TODO make these pub(crate) instead and figure out which types specifically need to be made public
 /// Common types used for communications between controller and minion.
 pub mod comms;
-/// Link to downstream mirror hosts. Used to manage the hosts, like creating empty repositories to mirror to.
+
+/// Link to downstream mirror hosts. Used to manage the hosts, for example, creating empty repositories to mirror to.
 pub mod downstream;
+
+/// Specific implementations of downstream operations for different downstream hosts.
 pub mod hosts;
+
 /// Give a list of all jobs that have been or are running, as well as status information on them.
 pub mod list_jobs;
+
 /// Give a list of all lorries, as well as status information, such as the last run results, or the mirroring interval.
 pub mod list_lorries;
+
 /// Program that requests work from the controller application and carries out mirroring tasks appropriately.
 pub mod minion;
+
 /// Tell minions that check in to delete old copies of a mirror, because it is believed that corruption or other unrecoverable error occurred.
 pub mod purge_repo;
+
 /// Update the controller's configuration by reading from the external configuration repository.
 pub mod read_config; //TODO it's only pub so we can test, find a way to make this non-pub again
+
 /// Mark jobs that have been running for too long as not running, to allow them to be scheduled again.
 pub mod remove_ghost_jobs;
+
+/// Public endpoint to view errors that have occurred
 pub mod report_errors;
 
 pub mod health_check;
 
 use comms::Communication;
 
+//TODO this feels a little fragile
+
+/// Concatanation of the major subcomponents of the controller.
 pub struct ControllerComponents {
+    /// The server that listens on endpoints to manage minion instances.
     pub router: Router,
-    pub writer: tokio::task::JoinHandle<()>,
+    /// A tracing subscriber that sends errors and warnings to `writer` to be written to the database.
     pub logger_lifetime: tracing::subscriber::DefaultGuard,
+    /// A thread that runs in parallell with `router` that accepts error messages from `logger_lifetime`
+    /// and logs them to the database.
+    pub writer: tokio::task::JoinHandle<()>,
 }
 
 //TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
@@ -66,6 +84,8 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     tracing::info!("finished connecting to DB");
     let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
 
+
+    //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs
     let router = Router::new()
         .route(
             comms::StatusUpdate::PATH,

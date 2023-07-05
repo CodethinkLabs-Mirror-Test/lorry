@@ -2,7 +2,13 @@ use std::sync::Arc;
 
 use axum::extract::State;
 
+
+/// Path to the error reporting endpoint.
 pub const PATH: &str = "/1.0/errors";
+
+
+
+/// Respond with a list of logged errors, both mirroring erros on the minion end, and internal ones.
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn report_errors(

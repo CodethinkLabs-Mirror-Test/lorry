@@ -13,7 +13,7 @@ struct PartialControllerArguments {
     #[serde(rename = "statedb")]
     state_db: Option<String>, //TODO this could be a URL or a path, can we enforce this?
 
-    /// Local directory populated with configuration files. This will be populated when the /read_config 
+    /// Local directory populated with configuration files. This will be populated when the /read_config
     /// endpoint is called. Initially, this is not read, and the endpoint must be called for controller
     /// to read in the configuration. This includes information about what we want to mirror.
     #[arg(long = "configuration-directory")]
@@ -25,7 +25,6 @@ struct PartialControllerArguments {
     #[arg(long = "confgit-url")]
     #[serde(rename = "confgit-url")]
     confgit_url: Option<String>, //TODO use a URL?
-
 
     /// Name of the branch on `confgit-url` that contains the configuration. The base config file should
     /// be called `lorry-controller.conf`, and in the root of the worktree.

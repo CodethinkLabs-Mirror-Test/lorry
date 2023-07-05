@@ -10,8 +10,13 @@ use utils::command_wrapper::CommandBuilder;
 
 use super::state_db;
 
+
+/// Path to the endpoint to update the controller configuration. 
 pub const PATH: &str = "/1.0/read-configuration";
 
+
+
+/// Pull configuration from the remote configuration repository and update configuration based on it.
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn read_config(

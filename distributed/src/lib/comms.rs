@@ -2,10 +2,8 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-
-
 /// Represents a request made by the minion of the controller. Is a `serde` type so that it can be encoded and sent over a network,
-/// and requires the same of the response type. This gives garuantees as to the layout and type of the messages sent between the 
+/// and requires the same of the response type. This gives garuantees as to the layout and type of the messages sent between the
 /// two components.
 pub trait Communication: serde::de::DeserializeOwned + serde::Serialize + std::fmt::Debug {
     /// The structure of the message that should be sent by the controller as a response to the request.
@@ -28,20 +26,17 @@ pub struct StatusUpdate {
 impl Communication for StatusUpdate {
     type Response = JobInfo;
 
+    /// Path for the endpoint for the minion to update the controller as to the status of the job it is running.
     const PATH: &'static str = "/1.0/job-update";
 }
 
-
-
-/// The status of a given job; either it is running (or has never been completed before), or it is completed, 
+/// The status of a given job; either it is running (or has never been completed before), or it is completed,
 /// with some exit status, and disk usage value.
 #[derive(Serialize, Deserialize, PartialEq, Copy, Clone, Debug)]
 pub enum JobExitStatus {
     Finished(JobFinishedResults), //TODO perhaps this could further be broken into a Success and Failure tuple
     Running,
 }
-
-
 
 #[derive(Copy, Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct JobFinishedResults {
@@ -111,6 +106,7 @@ pub struct JobRequest {
 impl Communication for JobRequest {
     type Response = Option<Job>;
 
+    /// Path for the endpoint for the minion to request a job from the controller.
     const PATH: &'static str = "/1.0/give-me-job";
 }
 

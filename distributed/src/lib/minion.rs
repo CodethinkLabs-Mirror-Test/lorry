@@ -3,14 +3,19 @@ use rand::Rng;
 use std::{str::FromStr, time::Duration};
 use tokio::{task::JoinHandle, time::sleep};
 
+/// Configuration for the minion program.
 #[derive(Debug)]
 pub struct MinionArguments {
+    /// General mirroring settings.
     pub mirroring_settings: workerlib::Arguments,
 
+    /// Controller's address.
     pub controller_address: reqwest::Url,
 
+    /// Timout for requests made to the controller.
     pub controller_timeout: Duration,
 
+    /// How long to wait for if the controller did not give a job.
     pub sleep: Duration,
 }
 
@@ -31,6 +36,9 @@ impl MinionArguments {
     }
 }
 
+/// Run a minion.
+/// * `args` - all the configuration necessary to run the minion program
+/// * `reciever` - should be connected to the transmitter passed into `workerlib`'s logging functionality.
 pub async fn work(args: MinionArguments, reciever: &mut logging::Reciever) {
     let args = std::sync::Arc::new(args);
 
@@ -261,7 +269,6 @@ where
     }
 }
 
-//TODO restructre return value becuase so far there's a pile of guard values here
 #[tracing::instrument]
 async fn poll_job(
     process_handle: &mut JoinHandle<Result<(), workerlib::MirroringError>>,
