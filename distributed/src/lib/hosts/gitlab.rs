@@ -62,7 +62,7 @@ impl GitLabDownstream {
                 if project.default_branch.is_some() {
                     if metadata.head != project.default_branch && metadata.head.is_some() {
                         let new_head = metadata.head.unwrap();
-                        //create the branch in casde it does not already exist
+                        //create the branch in case it does not already exist
 
                         match gitlab::api::projects::repository::branches::CreateBranch::builder()
                             .project(repo_path)
