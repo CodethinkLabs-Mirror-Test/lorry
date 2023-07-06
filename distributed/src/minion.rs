@@ -59,7 +59,7 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                     tracing::warn!("The config file {} was invalid: {:?}", p.display(), r.err());
                     return None;
                 }
-                r.ok()
+                r.ok() //TODO perhaps just fail outright if the file is invalid, rather than ignoring it and continuing?
             })
             .into_iter()
             .chain(std::iter::once(value.settings));
@@ -118,8 +118,6 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
 
 #[tokio::main]
 pub async fn main() {
-    let (args, mut rx) = MinionCommandLineArgs::parse().into();
-
     tracing_subscriber::fmt()
         .with_file(true)
         .with_line_number(true)
@@ -128,6 +126,8 @@ pub async fn main() {
         .compact()
         .try_init()
         .ok();
+
+    let (args, mut rx) = MinionCommandLineArgs::parse().into();
 
     distributed::minion::work(args, &mut rx).await
 }

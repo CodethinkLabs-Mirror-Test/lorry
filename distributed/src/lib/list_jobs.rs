@@ -3,9 +3,6 @@ use std::sync::Arc;
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
 
-
-
-
 /// Path to the endpoint to display all mirroing job's history
 pub const PATH: &str = "/1.0/list-jobs";
 

@@ -6,9 +6,6 @@ use super::comms;
 use super::state_db;
 use axum::{extract::State, Json};
 
-
-
-
 /// The minion calls this endpoint to update the controller about logging that has happened so far. The controller responds
 /// by updating the minion if the job has been cancelled in the mean time since the last check-in.
 #[axum_macros::debug_handler]

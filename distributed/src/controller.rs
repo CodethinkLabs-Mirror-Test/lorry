@@ -3,7 +3,6 @@ use distributed::downstream::PartialDownstreamSetup;
 use serde::Deserialize;
 use std::{net::SocketAddr, path::PathBuf, str::FromStr};
 
-//TODO Could use a rewrite on the doc comments here, given they are printed to the user when they ask for --help
 #[derive(Parser, Debug, Deserialize)]
 #[command(author, version, about, long_about = None)]
 

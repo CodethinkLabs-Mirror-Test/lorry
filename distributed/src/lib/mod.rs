@@ -223,8 +223,6 @@ where
         let mut concat_visitor = ConcatVisitor::new();
         event.record(&mut concat_visitor);
 
-        //eprintln!("# of fields: {}", concat_visitor.concatted.len());
-
         //TODO what about other fields? We aren't recording them, if the caller happens to give them...
         //TODO also use CTX to get the span this occured in
         //TODO turns out we can't actually do that since tracing doesn't store that into; the subscriber has to implement keeping track of that!
