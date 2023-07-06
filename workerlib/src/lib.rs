@@ -56,7 +56,7 @@ pub struct Arguments {
     /// Keep multiple timestamped backups
     pub keep_multiple_backups: bool,
 
-    /// Options for to pass to `git push` when pushing to the upstream server.
+    /// Options for to pass to `git push` when pushing to the downstream server.
     pub push_options: Vec<String>,
 
     /// Validate SSL/TLS server certifications. Some upstreams may not have set thiers up correctly so we should disable this if we trust them until they fix thier certificates.
