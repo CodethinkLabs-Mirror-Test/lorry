@@ -4,6 +4,11 @@ use clap::Parser;
 
 use serde::Deserialize;
 
+//TODO recent change means this can be changed quite a bit; 
+//shouldn't need unwraps, just use a defualt() Arguments as athe accumulator! 
+// Once we do that, we can move this up from the lib to the bin, since `lorry`
+//bin is the only place using it
+
 /// Combines the fields of the given configation fragments to get a full set of arguments to pass to the `mirror` function.
 /// The most recent value for a given setting takes precedence. Should no value be provided, this function provides a sensible default.
 /// Also returns, in order:
@@ -67,7 +72,7 @@ fn ensure_path_exists(path: &std::path::PathBuf) -> std::path::PathBuf {
     std::fs::create_dir_all(path).unwrap();
     path.canonicalize().unwrap()
 }
-
+//TODO the partialarguments stuff can be moved to the binary, now that it's the on;y thing using this.
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
 pub struct PartialArguments {

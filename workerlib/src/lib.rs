@@ -66,6 +66,27 @@ pub struct Arguments {
     pub transmitter: logging::Sender,
 }
 
+impl Arguments {
+    pub fn base() -> (Self, logging::Reciever) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
+
+        (
+            Self {
+                working_area: PathBuf::from("workd"),
+                mirror_server_base_url: "".to_string(),
+                pull_only: false,
+                verbose_logging: false,
+                repack: true,
+                keep_multiple_backups: false,
+                push_options: vec![],
+                check_ssl_certificates: true,
+                transmitter: tx,
+            },
+            rx,
+        )
+    }
+}
+
 #[derive(
     Copy, Clone, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, Debug, serde::Deserialize,
 )]
