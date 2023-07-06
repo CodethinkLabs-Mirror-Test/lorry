@@ -11,11 +11,11 @@ name = "distributed"
 path = "src/lib/mod.rs"
 
 [[bin]]
-name = "controller"
+name = "lorry-controller"
 path = "src/controller.rs"
 
 [[bin]]
-name = "worker"
+name = "lorry-worker"
 path = "src/minion.rs"
 
 
