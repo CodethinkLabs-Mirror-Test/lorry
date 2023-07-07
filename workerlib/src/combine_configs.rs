@@ -4,8 +4,8 @@ use clap::Parser;
 
 use serde::Deserialize;
 
-//TODO recent change means this can be changed quite a bit; 
-//shouldn't need unwraps, just use a defualt() Arguments as athe accumulator! 
+//TODO recent change means this can be changed quite a bit;
+//shouldn't need unwraps, just use a defualt() Arguments as athe accumulator!
 // Once we do that, we can move this up from the lib to the bin, since `lorry`
 //bin is the only place using it
 
@@ -88,22 +88,22 @@ pub struct PartialArguments {
 
     ///only pull from upstreams, do not push to mirror server (default:disabled)
     #[arg(long = "pull-only")]
-    #[serde(rename = "pull-only", default)]
+    #[serde(rename = "pull-only")]
     pub pull_only: Option<bool>,
 
     ///report to STDOUT (default:disabled)
     #[arg(long = "verbose", short)]
-    #[serde(rename = "verbose", default)]
+    #[serde(rename = "verbose")]
     pub verbose: Option<bool>,
 
     ///repack git repos when an import has been updaed (default:enabled)
     #[arg(long = "repack")]
-    #[serde(rename = "repack", default)]
+    #[serde(rename = "repack")]
     pub repack: Option<bool>,
 
     ///keep multiple timestamped backups (default:disabled)
     #[arg(long = "keep-multiple-backups")]
-    #[serde(rename = "keep-multiple-backups", default)]
+    #[serde(rename = "keep-multiple-backups")]
     pub keep_multiple_backups: Option<bool>,
 
     ///option for `git push` to pass to the optional server
@@ -118,7 +118,7 @@ pub struct PartialArguments {
 
     ///validate `.lorry` files only, do not carry out mirroring operations. (default:disabled)
     #[arg(long = "test-parsing-only")]
-    #[serde(rename = "test-parsing-only", default)]
+    #[serde(rename = "test-parsing-only")]
     pub test_parsing_only: Option<bool>,
 
     /// The file to which to log to. Use "stderr" to output to standard error, or leave unspecified to suppress logging.

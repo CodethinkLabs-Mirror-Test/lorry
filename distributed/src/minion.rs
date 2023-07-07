@@ -8,6 +8,7 @@ use serde::Deserialize;
 #[command(author, version, about, long_about = None)]
 pub struct PartialMinionCommandLineArgs {
     #[command(flatten)]
+    #[serde(flatten)]
     settings: workerlib::combine_configs::PartialArguments,
 
     /// The URL the controller is listening on
@@ -35,8 +36,7 @@ struct MinionCommandLineArgs {
     #[command(flatten)]
     settings: PartialMinionCommandLineArgs,
 
-    /// Can specify further configuration in this file. Options here correspond to most of the options that can be used on the command line
-    /// With the exception of `controller-address`, `controller-port`, `controller-timeout`, and `sleep`
+    /// Can specify further configuration in this file. Options here correspond to the options that can be used on the command line
     #[arg(long = "lorry-config")]
     lorry_config_file: Option<PathBuf>,
 }
