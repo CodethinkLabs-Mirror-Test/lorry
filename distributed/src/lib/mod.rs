@@ -59,8 +59,9 @@ pub struct ControllerComponents {
     /// The server that listens on endpoints to manage minion instances.
     pub router: Router,
     /// A tracing subscriber that sends errors and warnings to `writer` to be written to the database.
+    /// Drop this and `writer` to hijack tracing generated in `router` for your own purposes instead.
     pub logger_lifetime: tracing::subscriber::DefaultGuard,
-    /// A thread that runs in parallel with `router` that accepts error messages from `logger_lifetime`
+    /// A task that runs in parallel with `router` that accepts error messages from `logger_lifetime`
     /// and logs them to the database.
     pub writer: tokio::task::JoinHandle<()>,
 }
@@ -68,7 +69,8 @@ pub struct ControllerComponents {
 //TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
 /// Constructs the components of a fully-functioning controller system.
 /// * `db_url` - connect to a database at this location as the backing store. Currently, this can only handle SQLite database files.
-/// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration; rather, it is the data necessary to fetch configuration later.
+/// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration of the mirrors; 
+/// rather, it is the data necessary to fetch the mirroring configuration later.
 pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerComponents {
     if !sqlx::Sqlite::database_exists(db_url).await.unwrap() {
         sqlx::Sqlite::create_database(db_url).await.unwrap();

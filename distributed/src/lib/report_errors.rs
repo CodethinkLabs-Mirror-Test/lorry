@@ -41,7 +41,7 @@ impl axum::response::IntoResponse for ErrorReportError {
     }
 }
 
-/// An error report from some error that occurred.
+/// A report from some error that had occured presiouly during the controller's runtime.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct ErrorLog {
     /// The error message text.

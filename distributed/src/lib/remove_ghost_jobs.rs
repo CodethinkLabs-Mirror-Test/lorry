@@ -139,6 +139,9 @@ pub(crate) enum GhostBustingError {
     CouldNotGetRunningJobs(sqlx::Error),
 }
 
+
+
+/// Struct containing information about the results of running the remove_ghost_jobs operation.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct GhostBustingResults {
     /// Ghost jobs that were successfully stopped
@@ -147,21 +150,33 @@ pub struct GhostBustingResults {
     pub failed_to_stop: Vec<FailedJob>,
     /// Jobs that we could not ascertain if they were ghosts or not
     pub failed_to_check: Vec<UnknownJob>,
-} //TODO is stopped_ghosts is empty, shouldn't that count as an error...?
+} //TODO is stopped_ghosts is empty, shouldn't that be reported as an error...?
 
+
+
+/// TODO these three are similair enough I'm sure they can be merged together in some way
+
+/// Details about ghost jobs that were detected and marked as no longer running.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct StoppedJob {
     pub id: JobId,
+    /// The lorry the job was supposed to mirror
     path: comms::LorryPath,
 }
 
+
+/// Details about jobs that were detected as ghosts but could not be marked as not running for whatever reason.
 #[derive(serde::Serialize, Debug, serde::Deserialize)]
 pub struct FailedJob {
     id: JobId,
+    /// The repository the job was supposed to mirror
     path: comms::LorryPath,
+    /// Error message that occured when trying to stop the job
     err: String,
 }
 
+
+/// Jobs that were found that are mirroring some repository that the controller does not know about.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct UnknownJob {
     id: JobId,
