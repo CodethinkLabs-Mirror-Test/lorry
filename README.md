@@ -54,7 +54,7 @@ An example config file could look like this:
 
 ```
 statedb = "sqlite://mydb.db"
-confgit-url = "www.my-git-host.tld/confgit.git"
+confgit-url = "https://www.my-git-host.tld/confgit.git"
 confgit-branch = "main"
 downstream="gitlab"
 host-url = "http://my-gitlab-instance.tld/mirror_group"
