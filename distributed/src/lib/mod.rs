@@ -25,6 +25,8 @@ pub mod read_config; //TODO it's pub so we can test, find a way to make this non
 pub mod remove_ghost_jobs;
 pub mod report_errors;
 
+pub mod health_check;
+
 use comms::Communication;
 
 pub struct ControllerComponents {
@@ -63,6 +65,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
             get(remove_ghost_jobs::remove_ghost_jobs),
         )
         .route(report_errors::PATH, get(report_errors::report_errors))
+        .route(health_check::PATH, get(health_check::health_check))
         .with_state((pool, app_settings));
 
     ControllerComponents {

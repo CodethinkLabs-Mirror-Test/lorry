@@ -579,6 +579,14 @@ impl StateDatabase {
                 e
             })
     }
+
+
+    #[tracing::instrument]
+    pub(crate) async fn test_connection(&self) -> Result<(),sqlx::Error>{
+        self.0.acquire().await.map(|p|())
+    }
+
+
 }
 
 #[derive(PartialEq, Eq)]
