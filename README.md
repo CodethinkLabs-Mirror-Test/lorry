@@ -34,7 +34,9 @@ The controller is a CLI program, with the following arguments:
 * `--port` The port to listen on for endpoint requests and communicating with minions. This defaults to 3000.
 
 
-You must also specify the upstream host. Currently, the only option is `gitlab`, which should be supplied to the argument `--downstream`. Selecting the `gitlab` downstream means the following options must also be supplied:
+You must also specify the downstream host. Currently, the only option is `gitlab`, which should be
+supplied to the argument `--downstream`.
+Selecting the `gitlab` downstream means the following options must also be supplied:
 
 * `--host-url` The base URL for the downstream host server. This can also include parts of a path, in which case all mirrors will be made as part of the group denoted by that path. This should agree with the minion's `--downstream-base-url` argument.
 
