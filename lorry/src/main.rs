@@ -2,12 +2,10 @@ use clap::Parser;
 use logging::progress;
 use std::{
     fs::{self},
-    io::Read,
     path::PathBuf,
     pin::Pin,
 };
 use tokio::{io::AsyncWriteExt, task::JoinHandle};
-use workerlib::combine_configs::ConfigFile;
 use workerlib::combine_configs::PartialArguments;
 
 //TODO have reciever spew to specified error
@@ -148,14 +146,13 @@ fn process_arguments(
             }
         })
         //TODO we've considered also loading config as YAML files
-        .filter_map(|(p, s)| match toml::from_str::<ConfigFile>(&s) {
+        .filter_map(|(p, s)| match toml::from_str::<PartialArguments>(&s) {
             Ok(conf) => Some(conf),
             Err(e) => {
                 tracing::warn!("Could not parse configuration from {}: {}", p.display(), e);
                 None
             }
         })
-        .map(|c| c.config)
         .chain(std::iter::once(args.settings));
 
     let (final_args, parsing_only, verbose, log_target, log_level, tx, mut rx) =

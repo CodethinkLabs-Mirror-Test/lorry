@@ -152,9 +152,3 @@ impl Default for PartialArguments {
         }
     }
 }
-
-//This struct eixts to get around how the INI-formatted config files are formatted; i.e the [config] header.
-#[derive(Debug, Deserialize, Clone)]
-pub struct ConfigFile {
-    pub config: PartialArguments,
-}
