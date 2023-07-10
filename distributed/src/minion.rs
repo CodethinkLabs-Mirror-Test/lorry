@@ -37,7 +37,7 @@ struct MinionCommandLineArgs {
     settings: PartialMinionCommandLineArgs,
 
     /// Can specify further configuration in this file. Options here correspond to the options that can be used on the command line
-    #[arg(long = "lorry-config")]
+    #[arg(long = "config")]
     lorry_config_file: Option<PathBuf>,
 }
 

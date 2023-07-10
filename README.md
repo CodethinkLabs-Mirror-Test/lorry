@@ -154,12 +154,12 @@ The following arguments can be supplied to the minion:
 
 * `--sleep` The length of time (in seconds) the minion will wait for if it does not receive a job when requesting one from the controller. Unset or 0 values give this a random value between 30 and 60 seconds, chosen at start-time.
 
-* `--lorry-config` The path to the configuration file to supply more configuration to the minion program. See the next section for information on the file. 
+* `--config` The path to the configuration file to supply more configuration to the minion program. See the next section for information on the file. 
 
 
 ### Config file arguments
 
-Arguments supplied on CLI take precedence over arguments supplied in config file. These are supplied in the TOML format, with keys corresponding to the command-line arguments of the same name. All keys on the CLI (except `--lorry-config`, you cannot have config files recursively build on one another) can be supplied. Note that `--push-option` can be supplied multiple times like on the CLI, and is is concatenated with `--push-option`s set on the CLI, rather than being overwritten like other options.
+Arguments supplied on CLI take precedence over arguments supplied in config file. These are supplied in the TOML format, with keys corresponding to the command-line arguments of the same name. All keys on the CLI (except `--config`, you cannot have config files recursively build on one another) can be supplied. Note that `--push-option` can be supplied multiple times like on the CLI, and is is concatenated with `--push-option`s set on the CLI, rather than being overwritten like other options.
 
 An example config file would be:
 
