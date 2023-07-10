@@ -45,11 +45,10 @@ pub enum DownstreamSetup {
 #[derive(clap::Subcommand, Debug, serde::Deserialize)]
 #[serde(tag = "downstream")]
 pub enum PartialDownstreamSetup {
+    /// We don't want end-users to be able to select this option, it exists purely for testing purposes.
     #[command(skip)]
-    #[serde(rename = "local")] //TODO would prefer serde never de's this either
+    #[serde(skip)]
     Local {
-        #[arg(long = "base-directory")]
-        #[serde(rename = "base-directory")]
         base_dir: Option<std::path::PathBuf>,
     },
     /// Use a downstream git server running GitLab
