@@ -35,7 +35,9 @@ The controller is a CLI program, with the following arguments:
 
 
 You must also specify the downstream host. Currently, the only option is `gitlab`, which should be
-supplied to the argument `--downstream`.
+supplied to the argument `--downstream`. This can be specified on the command line or the configuration file, and can
+even be partially specified in one and the config completed in the other.
+
 Selecting the `gitlab` downstream means the following options must also be supplied:
 
 * `--host-url` The base URL for the downstream host server. This can also include parts of a path, in which case all mirrors will be made as part of the group denoted by that path. This should agree with the minion's `--downstream-base-url` argument.
@@ -57,7 +59,7 @@ statedb = "sqlite://mydb.db"
 confgit-url = "https://www.my-git-host.tld/confgit.git"
 confgit-branch = "main"
 downstream="gitlab"
-host-url = "http://my-gitlab-instance.tld/mirror_group"
+host-url = "https://my-gitlab-instance.tld/mirror_group"
 visibility = "public"
 gitlab-private-token="GITLAB_ACCESS_TOKEN"
 ```
@@ -159,7 +161,7 @@ The following arguments can be supplied to the minion:
 
 ### Config file arguments
 
-Arguments supplied on CLI take precedence over arguments supplied in config file. These are supplied in the TOML format, with keys corresponding to the command-line arguments of the same name. All keys on the CLI (except `--config`, you cannot have config files recursively build on one another) can be supplied. Note that `--push-option` can be supplied multiple times like on the CLI, and is is concatenated with `--push-option`s set on the CLI, rather than being overwritten like other options.
+Arguments supplied on CLI take precedence over arguments supplied in the config file. These are supplied in the TOML format, with keys corresponding to the command-line arguments of the same name. All keys on the CLI (except `--config`, you cannot have config files recursively build on one another) can be supplied. Note that `--push-option` can be supplied multiple times like on the CLI, and is is concatenated with `--push-option`s set on the CLI, rather than being overwritten like other options.
 
 An example config file would be:
 
@@ -167,7 +169,6 @@ An example config file would be:
 downstream-base-url = "git@gitlab.com"
 working-area = "data/working-area"
 verbose = false
-test-parsing-only = false
 ```
 
 
