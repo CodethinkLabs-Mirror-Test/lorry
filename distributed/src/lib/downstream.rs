@@ -22,36 +22,88 @@ impl Downstream {
     }
 }
 
-#[derive(clap::Subcommand, Debug)]
+#[derive(Debug)]
 pub enum DownstreamSetup {
-    #[command(skip)]
     Local {
-        #[arg(long = "base_directory")]
         base_dir: std::path::PathBuf,
     },
     /// Use a downstream git server running GitLab
+    Gitlab {
+        /// The base URL of the server.
+        /// If you would like to mirror only within a certain subgroup, make sure to include the path to that group in the URL.
+        /// Please do not include a scheme identifier.
+        host_url: String, //making this into a Url means we have to give http://, and that breaks the GitLab API.
+
+        /// Visibility setting for the created repositories
+        downstream_visibility: Visibility,
+
+        /// Private access token to use for access to the GitLab API. Make sure that this has full access to the server you are mirroring to!
+        private_token: String,
+    },
+}
+
+#[derive(clap::Subcommand, Debug, serde::Deserialize)]
+#[serde(tag = "downstream")]
+pub enum PartialDownstreamSetup {
+    /// We don't want end-users to be able to select this option, it exists purely for testing purposes.
+    #[command(skip)]
+    #[serde(skip)]
+    Local {
+        base_dir: Option<std::path::PathBuf>,
+    },
+    /// Use a downstream git server running GitLab
     #[command(name = "gitlab")]
+    #[serde(rename = "gitlab")]
     Gitlab {
         /// The base URL of the server.
         /// If you would like to mirror only within a certain subgroup, make sure to include the path to that group in the URL.
         /// Please do not include a scheme identifier.
         #[arg(long = "host-url")]
-        host_url: String, //making this into a Url means we have to give http://, and that breaks the GitLab API.
+        #[serde(rename = "host-url")]
+        host_url: Option<String>, //making this into a Url means we have to give http://, and that breaks the GitLab API.
 
         /// Visibility setting for the created repositories
         #[arg(long = "visibility", value_enum)]
-        downstream_visibility: Visibility,
+        #[serde(rename = "visibility")]
+        downstream_visibility: Option<Visibility>,
 
         /// Private access token to use for access to the GitLab API. Make sure that this has full access to the server you are mirroring to!
         #[arg(long = "gitlab-private-token")]
-        private_token: String,
+        #[serde(rename = "gitlab-private-token")]
+        private_token: Option<String>,
     },
 }
 
-#[derive(clap::ValueEnum, Copy, Clone, Debug)]
+impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
+    type Error = ();
+
+    fn try_from(value: PartialDownstreamSetup) -> Result<Self, Self::Error> {
+        match value {
+            PartialDownstreamSetup::Local { base_dir } => Ok(Self::Local {
+                base_dir: base_dir.ok_or(())?,
+            }),
+            PartialDownstreamSetup::Gitlab {
+                host_url,
+                downstream_visibility,
+                private_token,
+            } => Ok(Self::Gitlab {
+                host_url: host_url.ok_or(())?,
+                downstream_visibility: downstream_visibility.ok_or(())?,
+                private_token: private_token.ok_or(())?,
+            }),
+        }
+    }
+}
+
+#[derive(clap::ValueEnum, Copy, Clone, Debug, serde::Deserialize)]
 pub enum Visibility {
+    #[serde(rename = "public")]
     Public,
+
+    #[serde(rename = "internal")]
     Internal,
+
+    #[serde(rename = "private")]
     Private,
 }
 

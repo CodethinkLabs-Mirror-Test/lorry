@@ -1,6 +1,8 @@
 use super::comms;
-use std::time::Duration;
+use rand::Rng;
+use std::{str::FromStr, time::Duration};
 use tokio::{task::JoinHandle, time::sleep};
+
 #[derive(Debug)]
 pub struct MinionArguments {
     pub mirroring_settings: workerlib::Arguments,
@@ -10,6 +12,23 @@ pub struct MinionArguments {
     pub controller_timeout: Duration,
 
     pub sleep: Duration,
+}
+
+impl MinionArguments {
+    /// Initialise a config struct with default values, with an associated logging pipeline
+    pub fn base() -> (Self, logging::Reciever) {
+        let (ms, rx) = workerlib::Arguments::base();
+        (
+            Self {
+                mirroring_settings: ms,
+                controller_address: reqwest::Url::from_str("http://127.0.0.1")
+                    .expect("This is a valid IP address"),
+                controller_timeout: Duration::from_secs(10),
+                sleep: Duration::from_secs(rand::thread_rng().gen_range(30..=60)),
+            },
+            rx,
+        )
+    }
 }
 
 pub async fn work(args: MinionArguments, reciever: &mut logging::Reciever) {

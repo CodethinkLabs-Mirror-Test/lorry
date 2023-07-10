@@ -1,38 +1,173 @@
-use std::{net::SocketAddr, path::PathBuf};
-
 use clap::{arg, Parser};
+use distributed::downstream::PartialDownstreamSetup;
+use serde::Deserialize;
+use std::{net::SocketAddr, path::PathBuf, str::FromStr};
 
 //TODO Could use a rewrite on the doc comments here, given they are printed to the user when they ask for --help
-#[derive(Parser, Debug)]
+#[derive(Parser, Debug, Deserialize)]
 #[command(author, version, about, long_about = None)]
-struct ControllerArguments {
+struct PartialControllerArguments {
     ///use this file as the state database
     #[arg(long = "statedb")]
-    state_db: String, //TODO this could be a URL or a path, can we enforce this?
+    #[serde(rename = "statedb")]
+    state_db: Option<String>, //TODO this could be a URL or a path, can we enforce this?
 
-    /// Local directory that contains lorry config files
-    #[arg(long = "configuration-directory", default_value = ".")]
-    configuration_directory: PathBuf,
+    /// Local directory that contains lorry config files (defaults to current directory)
+    #[arg(long = "configuration-directory")]
+    #[serde(rename = "configuration-directory")]
+    configuration_directory: Option<PathBuf>,
 
     ///Get the configuration git repo from this git URL; it will be mirrored to `configuration-directory`
     #[arg(long = "confgit-url")]
-    confgit_url: String, //TODO use a URL?
+    #[serde(rename = "confgit-url")]
+    confgit_url: Option<String>, //TODO use a URL?
 
     /// The branch of the configuration git repo that will be checked for the configuration files
     #[arg(long = "confgit-branch")]
-    confgit_branch: String,
+    #[serde(rename = "confgit-branch")]
+    confgit_branch: Option<String>,
 
     #[command(subcommand)]
+    #[serde(flatten)]
+    downstream: Option<distributed::downstream::PartialDownstreamSetup>,
+
+    /// Controller listens on this port number (default:3000)
+    #[arg(long = "port")]
+    #[serde(rename = "port")]
+    port: Option<u16>,
+}
+
+struct ControllerConfig {
+    state_db: String,
+
+    configuration_directory: PathBuf,
+
+    confgit_url: String,
+
+    confgit_branch: String,
+
     downstream: distributed::downstream::DownstreamSetup,
 
-    /// Controller listens on this port number
-    #[arg(long = "port", default_value_t = 3000)]
     port: u16,
+}
+
+impl From<ControllerCommandLineArguments> for ControllerConfig {
+    fn from(value: ControllerCommandLineArguments) -> Self {
+        let args = value.args;
+
+        let read_file = value.config_file.and_then(|p| {
+            let contents = match std::fs::read_to_string(&p) {
+                Ok(content) => content,
+                Err(e) => {
+                    eprintln!("Could not read config file {}:\n {}", p.display(), e);
+                    return None;
+                }
+            };
+
+            let r: Result<PartialControllerArguments, _> = toml::from_str(&contents);
+            if r.is_err() {
+                eprintln!("The config file {} was invalid: {:?}", p.display(), r.err());
+                return None;
+            }
+            r.ok()
+        });
+        let args = if let Some(read_file) = read_file {
+            // Merge the downstream setup objects
+            let d = match (args.downstream, read_file.downstream) {
+                (None, None) => None,
+                (None, Some(v)) => Some(v),
+                (Some(v), None) => Some(v),
+                (
+                    Some(PartialDownstreamSetup::Local {
+                        base_dir: base_dir_a,
+                    }),
+                    Some(PartialDownstreamSetup::Local {
+                        base_dir: base_dir_b,
+                    }),
+                ) => Some(PartialDownstreamSetup::Local {
+                    base_dir: base_dir_a.or(base_dir_b),
+                }),
+                (
+                    Some(PartialDownstreamSetup::Gitlab {
+                        host_url,
+                        downstream_visibility,
+                        private_token,
+                    }),
+                    Some(PartialDownstreamSetup::Local { base_dir: _ }),
+                ) => Some(PartialDownstreamSetup::Gitlab {
+                    host_url,
+                    downstream_visibility,
+                    private_token,
+                }),
+                (
+                    Some(PartialDownstreamSetup::Local { base_dir }),
+                    Some(PartialDownstreamSetup::Gitlab {
+                        host_url: _,
+                        downstream_visibility: _,
+                        private_token: _,
+                    }),
+                ) => Some(PartialDownstreamSetup::Local { base_dir }),
+
+                (
+                    Some(PartialDownstreamSetup::Gitlab {
+                        host_url: host_url_a,
+                        downstream_visibility: downstream_visibility_a,
+                        private_token: private_token_a,
+                    }),
+                    Some(PartialDownstreamSetup::Gitlab {
+                        host_url: host_url_b,
+                        downstream_visibility: downstream_visibility_b,
+                        private_token: private_token_b,
+                    }),
+                ) => Some(PartialDownstreamSetup::Gitlab {
+                    host_url: host_url_a.or(host_url_b),
+                    downstream_visibility: downstream_visibility_a.or(downstream_visibility_b),
+                    private_token: private_token_a.or(private_token_b),
+                }),
+            };
+            PartialControllerArguments {
+                state_db: args.state_db.or(read_file.state_db),
+                configuration_directory: args
+                    .configuration_directory
+                    .or(read_file.configuration_directory),
+                confgit_url: args.confgit_url.or(read_file.confgit_url),
+                confgit_branch: args.confgit_branch.or(read_file.confgit_branch),
+                downstream: d,
+                port: args.port.or(read_file.port),
+            }
+        } else {
+            args
+        };
+
+        ControllerConfig {
+            state_db: args.state_db.expect("Must specify statedb"),
+            configuration_directory: args
+                .configuration_directory
+                .unwrap_or(PathBuf::from_str(".").expect("this is a valid path")),
+            confgit_url: args.confgit_url.expect("Must specify confgit-url"),
+            confgit_branch: args.confgit_branch.expect("Must specify confgit-branch"),
+            downstream: args
+                .downstream
+                .expect("Must specify a downstream")
+                .try_into()
+                .expect("Did not fully specify downstream"),
+            port: args.port.unwrap_or(3000),
+        }
+    }
+}
+
+#[derive(Parser)]
+struct ControllerCommandLineArguments {
+    #[command(flatten)]
+    args: PartialControllerArguments,
+
+    #[arg(long = "config")]
+    config_file: Option<PathBuf>,
 }
 
 #[tokio::main]
 async fn main() {
-    let args = ControllerArguments::parse();
+    let args: ControllerConfig = ControllerCommandLineArguments::parse().into();
 
     let db_url = args.state_db; //TODO allow DB to be configurable: i.e could be SQLite, could be Postgres
                                 //TODO fetch this from the enviroement vars or .env file rather than just the CLI.

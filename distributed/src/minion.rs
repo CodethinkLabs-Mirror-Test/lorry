@@ -1,44 +1,48 @@
-use std::{io::Read, path::PathBuf};
+use std::path::PathBuf;
 
 use clap::Parser;
 use distributed::minion::MinionArguments;
+use serde::Deserialize;
+
+#[derive(Parser, Debug, Deserialize, Clone)]
+#[command(author, version, about, long_about = None)]
+pub struct PartialMinionCommandLineArgs {
+    #[command(flatten)]
+    #[serde(flatten)]
+    settings: workerlib::combine_configs::PartialArguments,
+
+    /// The URL the controller is listening on
+    #[arg(long = "controller-address")]
+    controller_address: Option<reqwest::Url>, //Default:localhost
+
+    /// The port the controller is listening on (default:3000)
+    #[arg(long = "controller-port")]
+    controller_port: Option<u16>, //Default 3000
+
+    /// The timout to set for requests to the controller (default: 10s)
+    #[arg(long = "controller-timeout")]
+    timeout: Option<u64>, //default 10
+
+    /// How long to wait between requests to the controller upon recieving a message that there are no jobs.
+    /// Exlcuding this value, or setting it to 0, gives this a random value between 30 and 60 seconds.
+    #[arg(long = "sleep")]
+    sleep: Option<u64>,
+}
 
 //TODO Could use a rewrite on the doc comments here, given they are printed to the user when they ask for --help
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct MinionCommandLineArgs {
     #[command(flatten)]
-    settings: workerlib::combine_configs::PartialArguments,
+    settings: PartialMinionCommandLineArgs,
 
-    /// The URL the controller is listening on
-    #[arg(long = "controller-address", default_value = "http://127.0.0.1")]
-    controller_address: reqwest::Url, //TODO is this the appropriaete type?
-
-    /// The port the controller is listening on
-    #[arg(long = "controller-port", default_value_t = 80)]
-    controller_port: u16,
-
-    /// The timout to set for requests to the controller
-    #[arg(long = "controller-timeout", default_value_t = 10)]
-    timeout: u64,
-
-    /// How long to wait between requests to the controller upon recieving a message that there are no jobs.
-    /// Exlcuding this value, or setting it to 0, gives this a random value between 30 and 60 seconds.
-    #[arg(long = "sleep")]
-    sleep: Option<u64>, //if set to 0, or unset, set to random 30-60s
-
-    /// Can specify further configuration in this file. Options here correspond to most of the options that can be used on the command line
-    /// With the exception of `controller-address`, `controller-port`, `controller-timeout`, and `sleep`
+    /// Can specify further configuration in this file. Options here correspond to the options that can be used on the command line
     #[arg(long = "lorry-config")]
     lorry_config_file: Option<PathBuf>,
 }
 
 impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
     fn from(value: MinionCommandLineArgs) -> (MinionArguments, logging::Reciever) {
-        let mut addr = value.controller_address;
-        addr.set_port(Some(value.controller_port))
-            .expect("Failed to set up controller address: No idea how this could fail");
-
         let config_fragments = value
             .lorry_config_file
             .and_then(|p| {
@@ -50,36 +54,65 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                     }
                 };
 
-                let r: Result<workerlib::combine_configs::ConfigFile, _> =
-                    toml::from_str(&contents);
+                let r: Result<PartialMinionCommandLineArgs, _> = toml::from_str(&contents);
                 if r.is_err() {
                     tracing::warn!("The config file {} was invalid: {:?}", p.display(), r.err());
                     return None;
                 }
                 r.ok()
             })
-            .map(|c| c.config)
             .into_iter()
             .chain(std::iter::once(value.settings));
-
-        let (mirroring_settings, _, _, _, _, _, rx) =
-            workerlib::combine_configs::combine_configs(config_fragments);
-
-        (
+        let (acc, rx) = MinionArguments::base();
+        let conf = config_fragments.fold(acc, |acc, cur| {
+            let mut addr = cur.controller_address;
+            addr.as_mut().map(|a| a.set_port(cur.controller_port));
             MinionArguments {
-                mirroring_settings: mirroring_settings,
-                controller_address: addr,
-                controller_timeout: std::time::Duration::from_secs(value.timeout),
-                sleep: std::time::Duration::from_secs(
-                    if value.sleep.is_some() && value.sleep.unwrap() != 0 {
-                        value.sleep.unwrap()
-                    } else {
-                        rand::random::<u64>() % 30 + 30
-                    },
-                ),
-            },
-            rx,
-        )
+                mirroring_settings: workerlib::Arguments {
+                    working_area: cur
+                        .settings
+                        .working_area
+                        .unwrap_or(acc.mirroring_settings.working_area),
+                    mirror_server_base_url: cur
+                        .settings
+                        .mirror_base_url
+                        .unwrap_or(acc.mirroring_settings.mirror_server_base_url),
+                    pull_only: cur
+                        .settings
+                        .pull_only
+                        .unwrap_or(acc.mirroring_settings.pull_only),
+                    verbose_logging: cur
+                        .settings
+                        .verbose
+                        .unwrap_or(acc.mirroring_settings.verbose_logging),
+                    repack: cur.settings.repack.unwrap_or(acc.mirroring_settings.repack),
+                    keep_multiple_backups: cur
+                        .settings
+                        .keep_multiple_backups
+                        .unwrap_or(acc.mirroring_settings.keep_multiple_backups),
+                    push_options: cur
+                        .settings
+                        .push_options
+                        .unwrap_or(acc.mirroring_settings.push_options),
+                    check_ssl_certificates: cur
+                        .settings
+                        .check_certs
+                        .unwrap_or(acc.mirroring_settings.check_ssl_certificates),
+                    transmitter: acc.mirroring_settings.transmitter,
+                },
+                controller_address: addr.unwrap_or(acc.controller_address),
+                controller_timeout: cur
+                    .timeout
+                    .map(std::time::Duration::from_secs)
+                    .unwrap_or(acc.controller_timeout),
+                sleep: cur
+                    .sleep
+                    .map(std::time::Duration::from_secs)
+                    .unwrap_or(acc.sleep),
+            }
+        });
+
+        (conf, rx)
     }
 }
 
