@@ -165,7 +165,8 @@ An example config file would be:
 downstream-base-url = "git@gitlab.com"
 working-area = "data/working-area"
 verbose = false
-test-parsing-only = false```
+test-parsing-only = false
+```
 
 
 ## DB setup instructions
