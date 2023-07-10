@@ -35,10 +35,10 @@ The controller is a CLI program, with the following arguments:
 
 
 You must also specify the downstream host. Currently, the only option is `gitlab`, which should be
-supplied to the argument `--downstream`. This can be specified on the command line or the configuration file, and can
+supplied as the keyword by itself. This can be specified on the command line or the configuration file, and can
 even be partially specified in one and the config completed in the other.
 
-Selecting the `gitlab` downstream means the following options must also be supplied:
+Selecting the `gitlab` downstream means the following options must also be supplied immediately after it:
 
 * `--host-url` The base URL for the downstream host server. This can also include parts of a path, in which case all mirrors will be made as part of the group denoted by that path. This should agree with the minion's `--downstream-base-url` argument.
 
@@ -50,7 +50,7 @@ Selecting the `gitlab` downstream means the following options must also be suppl
 
 ### Config file
 
-The config file specified by `--config` is a TOML file with the keys corresponding to the command-line argument names. Every option on the command line can be specified in this file, except for `--config` (You may not have config files build off one another recursively). Also note that if an option is given on the command line and in the config file, the value given on the command line takes precedence.
+The config file specified by `--config` is a TOML file with the keys corresponding to the command-line argument names. Every option on the command line can be specified in this file, except for `--config` (You may not have config files build off one another recursively). Also note that if an option is given on the command line and in the config file, the value given on the command line takes precedence. In addition, if you wish to supply the downstream type, you must supply the identifier as the value in a key-value pair with the key "downstream" (see the example config below).
 
 An example config file could look like this:
 
