@@ -49,17 +49,15 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                 let contents = match std::fs::read_to_string(&p) {
                     Ok(content) => content,
                     Err(e) => {
-                        tracing::warn!("Could not read config file {}:\n {}", p.display(), e);
-                        return None;
+                        panic!("Could not read config file {}:\n {}", p.display(), e);
                     }
                 };
 
                 let r: Result<PartialMinionCommandLineArgs, _> = toml::from_str(&contents);
                 if r.is_err() {
-                    tracing::warn!("The config file {} was invalid: {:?}", p.display(), r.err());
-                    return None;
+                    panic!("The config file {} was invalid: {:?}", p.display(), r.err());
                 }
-                r.ok() //TODO perhaps just fail outright if the file is invalid, rather than ignoring it and continuing?
+                r.ok()
             })
             .into_iter()
             .chain(std::iter::once(value.settings));
