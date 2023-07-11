@@ -93,20 +93,20 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                 }),
                 (
                     Some(PartialDownstreamSetup::Gitlab {
-                        host_url,
+                        hostname: host_url,
                         downstream_visibility,
                         private_token,
                     }),
                     Some(PartialDownstreamSetup::Local { base_dir: _ }),
                 ) => Some(PartialDownstreamSetup::Gitlab {
-                    host_url,
+                    hostname: host_url,
                     downstream_visibility,
                     private_token,
                 }),
                 (
                     Some(PartialDownstreamSetup::Local { base_dir }),
                     Some(PartialDownstreamSetup::Gitlab {
-                        host_url: _,
+                        hostname: _,
                         downstream_visibility: _,
                         private_token: _,
                     }),
@@ -114,17 +114,17 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
 
                 (
                     Some(PartialDownstreamSetup::Gitlab {
-                        host_url: host_url_a,
+                        hostname: host_url_a,
                         downstream_visibility: downstream_visibility_a,
                         private_token: private_token_a,
                     }),
                     Some(PartialDownstreamSetup::Gitlab {
-                        host_url: host_url_b,
+                        hostname: host_url_b,
                         downstream_visibility: downstream_visibility_b,
                         private_token: private_token_b,
                     }),
                 ) => Some(PartialDownstreamSetup::Gitlab {
-                    host_url: host_url_a.or(host_url_b),
+                    hostname: host_url_a.or(host_url_b),
                     downstream_visibility: downstream_visibility_a.or(downstream_visibility_b),
                     private_token: private_token_a.or(private_token_b),
                 }),

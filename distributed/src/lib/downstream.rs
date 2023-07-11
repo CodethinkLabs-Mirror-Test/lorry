@@ -25,7 +25,7 @@ impl Downstream {
 }
 
 /// Configuration for the connection to the downstream host. Can be converted to a `Downstream` to create the connection.
-#[derive(clap::Subcommand, Debug)]
+#[derive(Debug)]
 pub enum DownstreamSetup {
     /// Use the local filesystem to host mirror repositories.
     Local {
@@ -34,10 +34,9 @@ pub enum DownstreamSetup {
     },
     /// Use a downstream git server running GitLab
     Gitlab {
-        /// The base URL of the server.
-        /// If you would like to mirror only within a certain subgroup, make sure to include the path to that group in the URL.
+        /// The base host name of the server.
         /// Please do not include a scheme identifier.
-        host_url: String, //making this into a Url means we have to give http://, and that breaks the GitLab API.
+        hostname: String,
 
         /// Visibility setting for the created repositories
         downstream_visibility: Visibility,
@@ -47,6 +46,7 @@ pub enum DownstreamSetup {
     },
 }
 
+//TODO perhaps clap::Parser will make this more consistent wrt how it is configured? i.e Make file and CLI the same
 #[derive(clap::Subcommand, Debug, serde::Deserialize)]
 #[serde(tag = "downstream")]
 pub enum PartialDownstreamSetup {
@@ -60,12 +60,11 @@ pub enum PartialDownstreamSetup {
     #[command(name = "gitlab")]
     #[serde(rename = "gitlab")]
     Gitlab {
-        /// The base URL of the server.
-        /// If you would like to mirror only within a certain subgroup, make sure to include the path to that group in the URL.
+        /// The hostname of the server.
         /// Please do not include a scheme identifier.
-        #[arg(long = "host-url")]
-        #[serde(rename = "host-url")]
-        host_url: Option<String>, //making this into a Url means we have to give http://, and that breaks the GitLab API.
+        #[arg(long = "hostname")]
+        #[serde(rename = "hostname")]
+        hostname: Option<String>,
 
         /// Visibility setting for the created repositories
         #[arg(long = "visibility", value_enum)]
@@ -79,23 +78,42 @@ pub enum PartialDownstreamSetup {
     },
 }
 
+#[derive(thiserror::Error, Debug)]
+pub enum DownstreamSetupError {
+    #[error("Local downstream was supplied no directory")]
+    NoBaseDir,
+
+    #[error("Remote downstream has no valid hostname")]
+    InvalidHostname,
+
+    #[error("Remote downstream has not been given a valid visiblity option for its mirrors")]
+    InvalidVisibility,
+
+    #[error("Remote downstream was not supplied an access token")]
+    NoToken,
+}
+
 impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
-    type Error = ();
+    type Error = DownstreamSetupError;
 
     fn try_from(value: PartialDownstreamSetup) -> Result<Self, Self::Error> {
         match value {
             PartialDownstreamSetup::Local { base_dir } => Ok(Self::Local {
-                base_dir: base_dir.ok_or(())?,
+                base_dir: base_dir.ok_or(DownstreamSetupError::NoBaseDir)?,
             }),
             PartialDownstreamSetup::Gitlab {
-                host_url,
+                hostname,
                 downstream_visibility,
                 private_token,
-            } => Ok(Self::Gitlab {
-                host_url: host_url.ok_or(())?,
-                downstream_visibility: downstream_visibility.ok_or(())?,
-                private_token: private_token.ok_or(())?,
-            }),
+            } => {
+                // gitlab API uses https so we should be OK
+                Ok(Self::Gitlab {
+                    hostname: hostname.ok_or(DownstreamSetupError::InvalidHostname)?,
+                    downstream_visibility: downstream_visibility
+                        .ok_or(DownstreamSetupError::InvalidVisibility)?,
+                    private_token: private_token.ok_or(DownstreamSetupError::NoToken)?,
+                })
+            }
         }
     }
 }
@@ -126,12 +144,12 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                 }))
             }
             DownstreamSetup::Gitlab {
-                host_url,
+                hostname,
                 downstream_visibility,
                 private_token,
             } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
-                gitlab_instance: gitlab::GitlabBuilder::new(host_url, private_token)
+                gitlab_instance: gitlab::GitlabBuilder::new(hostname, private_token)
                     .build_async()
                     .await?,
             })),

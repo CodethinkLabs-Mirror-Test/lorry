@@ -40,7 +40,7 @@ even be partially specified in one and the config completed in the other.
 
 Selecting the `gitlab` downstream means the following options must also be supplied immediately after it:
 
-* `--host-url` The base URL for the downstream host server. This can also include parts of a path, in which case all mirrors will be made as part of the group denoted by that path. This should agree with the minion's `--downstream-base-url` argument.
+* `--hostname` The host name for the downstream host server. This should agree with the minion's `--downstream-base-url` argument.
 
 * `--visibility` The visibility setting to use when the controller creates a repository for minions to mirror to. Possible values are `public`, `internal` and `private`.
 
@@ -134,7 +134,7 @@ The following arguments can be supplied to the minion:
 
 * `--working-area` The path the minion will use to store its internal intermediate repositories, from which will be pushed to the downstream. This defaults to `workd`
 
-* `--downstream-base-url` The URL to the base of the downstream host. If this URL has a path, mirrors will be mirrored to extensions of that path; i.e subgroups. If none is supplied, it will try to mirror to the local directory.
+* `--downstream-base-url` The host name of the downstream host. If none is supplied, it will try to mirror to the local directory.
 
 * `--pull-only` If this is set (it is unset by default), the minion will not push its mirrors to a downstream. This only exists for debugging purposes, you probably should not use it.
 
