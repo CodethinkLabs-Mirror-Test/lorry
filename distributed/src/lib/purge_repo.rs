@@ -3,10 +3,18 @@ use std::sync::Arc;
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
+/// Path to the endpoint to mark a mirror as needed deletion from minion internal workspaces.
 pub const PATH: &str = "/1.0/purge";
 
 use super::state_db;
 
+/// In some scenarios, it is possible for the internal repositores kept by minions to be damaged in some way.
+/// This will result in errors when carrying out the mirroring operation. The only recovery method would
+/// be to delete the internal repos and start mirroring again. This is a safe operation because the downstream
+/// will be unaffected.
+///
+/// This endpoint tells the controller that future minions checking in on this lorry should delete internal repos
+/// from before the time the endpoint was called.
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn purge_repo(

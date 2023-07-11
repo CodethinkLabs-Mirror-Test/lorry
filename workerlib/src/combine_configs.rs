@@ -106,7 +106,7 @@ pub struct PartialArguments {
     #[serde(rename = "keep-multiple-backups")]
     pub keep_multiple_backups: Option<bool>,
 
-    ///option for `git push` to pass to the optional server
+    ///option for `git push` to pass to the downstream server
     #[arg(long = "push-option")]
     #[serde(rename = "push-option")]
     pub push_options: Option<Vec<String>>,
@@ -116,6 +116,7 @@ pub struct PartialArguments {
     #[serde(rename = "check-certificates")]
     pub check_certs: Option<bool>,
 
+    //TODO `test_parsing_only`, `log`, and `log_level` aren't used by minion, why are they here...
     ///validate `.lorry` files only, do not carry out mirroring operations. (default:disabled)
     #[arg(long = "test-parsing-only")]
     #[serde(rename = "test-parsing-only")]

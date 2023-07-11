@@ -13,10 +13,13 @@ use std::sync::Arc;
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
+use crate::comms;
+
 use super::comms::JobId;
 
 use super::state_db;
 
+/// Path to the ghost job removal endpoint
 pub const PATH: &str = "/1.0/remove-ghost-jobs";
 
 #[axum_macros::debug_handler]
@@ -60,7 +63,7 @@ pub(crate) async fn remove_ghost_jobs(
                     }
                     Err(e) => uncertain_jobs.push(UnknownJob {
                         id: job_id,
-                        path: Some(job_info.path().to_string()),
+                        path: Some(job_info.path().clone()),
                         err: format!("{e:?}"),
                     }),
                 }
@@ -78,7 +81,7 @@ pub(crate) async fn remove_ghost_jobs(
         if let Err(e) = db.set_kill_job(ghost_job.job_id(), true).await {
             failed_ghosts.push(FailedJob {
                 id: ghost_job.job_id(),
-                path: ghost_job.path().to_string(),
+                path: ghost_job.path().clone(),
                 err: format!("{e:?}"),
             });
             continue;
@@ -104,7 +107,7 @@ pub(crate) async fn remove_ghost_jobs(
         if let Err(e) = set_exit_status.and(set_job_finished) {
             failed_ghosts.push(FailedJob {
                 id: ghost_job.job_id(),
-                path: ghost_job.path().to_string(),
+                path: ghost_job.path().clone(),
                 err: format!("{e:?}"),
             });
             continue;
@@ -118,7 +121,7 @@ pub(crate) async fn remove_ghost_jobs(
 
         succeeded_ghost_jobs.push(StoppedJob {
             id: ghost_job.job_id(),
-            path: ghost_job.path().to_string(),
+            path: ghost_job.path().clone(),
         })
     }
 
@@ -136,34 +139,48 @@ pub(crate) enum GhostBustingError {
     CouldNotGetRunningJobs(sqlx::Error),
 }
 
+
+
+/// Struct containing information about the results of running the remove_ghost_jobs operation.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct GhostBustingResults {
-    ///Ghost jobs that were successfully stopped
+    /// Ghost jobs that were successfully stopped
     pub stopped_ghosts: Vec<StoppedJob>,
-    ///Ghost jobs that were not successfully stopped
+    /// Ghost jobs that were not successfully stopped
     pub failed_to_stop: Vec<FailedJob>,
-    ///Jobs that we could not ascertain if they were ghosts or not
+    /// Jobs that we could not ascertain if they were ghosts or not
     pub failed_to_check: Vec<UnknownJob>,
-} //TODO is stopped_ghosts is empty, shouldn't that count as an error...?
+} //TODO is stopped_ghosts is empty, shouldn't that be reported as an error...?
 
+
+
+/// TODO these three are similair enough I'm sure they can be merged together in some way
+
+/// Details about ghost jobs that were detected and marked as no longer running.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct StoppedJob {
     pub id: JobId,
-    path: String,
+    /// The lorry the job was supposed to mirror
+    path: comms::LorryPath,
 }
 
-//TODO at this point, couldn't a lorry path be it's own type? epseically given it's the primary identifying key in the DB.
+
+/// Details about jobs that were detected as ghosts but could not be marked as not running for whatever reason.
 #[derive(serde::Serialize, Debug, serde::Deserialize)]
 pub struct FailedJob {
     id: JobId,
-    path: String,
+    /// The repository the job was supposed to mirror
+    path: comms::LorryPath,
+    /// Error message that occured when trying to stop the job
     err: String,
 }
 
+
+/// Jobs that were found that are mirroring some repository that the controller does not know about.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct UnknownJob {
     id: JobId,
-    path: Option<String>,
+    path: Option<comms::LorryPath>,
     err: String,
 }
 

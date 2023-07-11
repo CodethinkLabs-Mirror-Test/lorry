@@ -10,8 +10,10 @@ use utils::command_wrapper::CommandBuilder;
 
 use super::state_db;
 
+/// Path to the endpoint to update the controller configuration.
 pub const PATH: &str = "/1.0/read-configuration";
 
+/// Pull configuration from the remote configuration repository and update configuration based on it.
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn read_config(
@@ -253,6 +255,8 @@ fn read_config_file(
 }
 
 //TODO  verify that we actually use other types, becuase looking at gnome it seems we don't
+/// Configuration block contained in `lorry-controller.conf`, specifying a set of mirrors
+/// and information about how to run them
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Config {
@@ -260,6 +264,7 @@ pub enum Config {
     Lorries(LorryConfig),
 }
 
+/// Configuration block corresponding to a set of lorry mirrors.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LorryConfig {
     //TODO give default value of 1 day

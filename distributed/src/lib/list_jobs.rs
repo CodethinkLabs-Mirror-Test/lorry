@@ -3,8 +3,10 @@ use std::sync::Arc;
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
 
+/// Path to the endpoint to display all mirroing job's history
 pub const PATH: &str = "/1.0/list-jobs";
 
+/// Respond with a list of all the jobs that have ever been run in this controller's history,
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn list_all_jobs(

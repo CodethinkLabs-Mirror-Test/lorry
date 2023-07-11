@@ -5,8 +5,10 @@ use super::comms;
 use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
 
+/// Path to the endpoint to list mirror status
 pub const PATH: &str = "/1.0/list-lorries";
 
+/// Return a list of all the mirror configurations.
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn list_all_lorries(

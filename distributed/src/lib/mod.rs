@@ -9,33 +9,68 @@ use tracing_subscriber::{prelude::*, Layer};
 
 use sqlx::migrate::MigrateDatabase;
 
-pub mod give_job;
-pub mod state_db;
+/// Operations for the backing database
+mod state_db;
+
+/// Send mirror specifications to minion instances to carry out.
+mod give_job;
+
+/// Recieve updates on how a job is going, including recieving logs from the minion program denoting mirror status.
 mod update_lorry_status;
 
 //TODO make these pub(crate) instead and figure out which types specifically need to be made public
+/// Common types used for communications between controller and minion.
 pub mod comms;
+
+/// Link to downstream mirror hosts. Used to manage the hosts, for example, creating empty repositories to mirror to.
 pub mod downstream;
+
+/// Specific implementations of downstream operations for different downstream hosts.
 pub mod hosts;
+
+/// Give a list of all jobs that have been or are running, as well as status information on them.
 pub mod list_jobs;
+
+/// Give a list of all lorries, as well as status information, such as the last run results, or the mirroring interval.
 pub mod list_lorries;
+
+/// Program that requests work from the controller application and carries out mirroring tasks appropriately.
 pub mod minion;
+
+/// Tell minions that check in to delete old copies of a mirror, because it is believed that corruption or other unrecoverable error occurred.
 pub mod purge_repo;
-pub mod read_config; //TODO it's pub so we can test, find a way to make this non-pub again
+
+/// Update the controller's configuration by reading from the external configuration repository.
+pub mod read_config; //TODO it's only pub so we can test, find a way to make this non-pub again
+
+/// Mark jobs that have been running for too long as not running, to allow them to be scheduled again.
 pub mod remove_ghost_jobs;
+
+/// Public endpoint to view errors that have occurred
 pub mod report_errors;
 
 pub mod health_check;
 
 use comms::Communication;
 
+//TODO this feels a little fragile
+/// Concatanation of the major subcomponents of the controller.
 pub struct ControllerComponents {
+    /// The server that listens on endpoints to manage minion instances.
     pub router: Router,
-    pub writer: tokio::task::JoinHandle<()>,
+    /// A tracing subscriber that sends errors and warnings to `writer` to be written to the database.
+    /// Drop this and `writer` to hijack tracing generated in `router` for your own purposes instead.
     pub logger_lifetime: tracing::subscriber::DefaultGuard,
+    /// A task that runs in parallel with `router` that accepts error messages from `logger_lifetime`
+    /// and logs them to the database.
+    pub writer: tokio::task::JoinHandle<()>,
 }
 
-//TODO should DB setup be here? This breaking up just really exists for testing puposes anyway...
+//TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
+/// Constructs the components of a fully-functioning controller system.
+/// * `db_url` - connect to a database at this location as the backing store. Currently, this can only handle SQLite database files.
+/// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration of the mirrors; 
+/// rather, it is the data necessary to fetch the mirroring configuration later.
 pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerComponents {
     if !sqlx::Sqlite::database_exists(db_url).await.unwrap() {
         sqlx::Sqlite::create_database(db_url).await.unwrap();
@@ -50,6 +85,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     tracing::info!("finished connecting to DB");
     let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
 
+    //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs
     let router = Router::new()
         .route(
             comms::StatusUpdate::PATH,
@@ -77,21 +113,26 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     //TODO shouldn't I change the 1.0's to 2.0's, given this is, well, Lorry 2? Or even drop them all together?
 }
 
+/// Settings for the creating the lorry controller server.
 #[derive(Clone, Debug)]
 pub struct ControllerSettings {
+    /// Representation of some connection to the host of the downstream git mirrors. This could be git forge instance, a local filesystem, or something else.
+    /// This is responsible for creating the downstream git mirrors for worker instances to mirror to.
     pub downstream: downstream::Downstream, //TODO as it stands, we open a session (say, of a gitlab connection) and hold it while the program runs, rather than only opening and closing when needed. Is this the best practice to follow?
 
+    /// When the server updates its configuration, it does so by mirroring the config repository into this folder.
     pub configuration_directory: PathBuf,
 
-    ///URL the configuartions are stored at
-    pub confgit_url: String, //TODO make it a URL type?
+    /// Git URL/path pointing to a git repository containing the server configuration. When instructed to update configuration, the server will
+    /// git pull from the git repository located here.
+    pub confgit_url: String, //TODO make it a URL type? While I don't think anyone is using a local filesystem config in production, it *is* useful for testing to allow for local repos.
 
-    ///branch of the repo containing the config
+    /// Inspect the branch with this name when pulling in `confgit_url` for configuration files.
     pub confgit_branch: String,
 }
 
 //TODO place this in some common functions module
-/// This is used so we can return sqlx::Error s wrapped nicely as a JSON value
+/// This is used so we can return sqlx::Error s wrapped nicely as a JSON value in our errors.
 pub(crate) fn dump_debug<S>(val: impl std::fmt::Debug, s: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
@@ -99,6 +140,7 @@ where
     s.serialize_str(&format!("{:?}", val))
 }
 
+//TODO perhaps more of the error logging functionality should be moved to report_errors?
 fn create_logger(
     db: Arc<state_db::StateDatabase>,
 ) -> (
@@ -146,18 +188,11 @@ fn create_logger(
 }
 
 struct Logger {
-    tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>,
+    tx: tokio::sync::mpsc::UnboundedSender<report_errors::ErrorLog>,
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct ErrorLog {
-    pub error_message: String,
-    pub endpoint: String,
-    pub timestamp: comms::TimeStamp,
-    pub for_lorry: Option<comms::LorryPath>,
-}
 impl Logger {
-    pub fn new(tx: tokio::sync::mpsc::UnboundedSender<ErrorLog>) -> Self {
+    pub fn new(tx: tokio::sync::mpsc::UnboundedSender<report_errors::ErrorLog>) -> Self {
         Self { tx }
     }
 }
@@ -190,8 +225,6 @@ where
         let mut concat_visitor = ConcatVisitor::new();
         event.record(&mut concat_visitor);
 
-        //eprintln!("# of fields: {}", concat_visitor.concatted.len());
-
         //TODO what about other fields? We aren't recording them, if the caller happens to give them...
         //TODO also use CTX to get the span this occured in
         //TODO turns out we can't actually do that since tracing doesn't store that into; the subscriber has to implement keeping track of that!
@@ -204,7 +237,7 @@ where
             .remove("message")
             .expect("tracing log can't not have a message");
 
-        let message = ErrorLog {
+        let message = report_errors::ErrorLog {
             error_message: message,
             endpoint: endpoint_we_errored_on.unwrap_or("".to_string()),
             timestamp: comms::TimeStamp::new(

@@ -37,7 +37,7 @@ struct MinionCommandLineArgs {
     settings: PartialMinionCommandLineArgs,
 
     /// Can specify further configuration in this file. Options here correspond to the options that can be used on the command line
-    #[arg(long = "lorry-config")]
+    #[arg(long = "config")]
     lorry_config_file: Option<PathBuf>,
 }
 
@@ -49,15 +49,13 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                 let contents = match std::fs::read_to_string(&p) {
                     Ok(content) => content,
                     Err(e) => {
-                        tracing::warn!("Could not read config file {}:\n {}", p.display(), e);
-                        return None;
+                        panic!("Could not read config file {}:\n {}", p.display(), e);
                     }
                 };
 
                 let r: Result<PartialMinionCommandLineArgs, _> = toml::from_str(&contents);
                 if r.is_err() {
-                    tracing::warn!("The config file {} was invalid: {:?}", p.display(), r.err());
-                    return None;
+                    panic!("The config file {} was invalid: {:?}", p.display(), r.err());
                 }
                 r.ok()
             })
@@ -118,8 +116,6 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
 
 #[tokio::main]
 pub async fn main() {
-    let (args, mut rx) = MinionCommandLineArgs::parse().into();
-
     tracing_subscriber::fmt()
         .with_file(true)
         .with_line_number(true)
@@ -128,6 +124,8 @@ pub async fn main() {
         .compact()
         .try_init()
         .ok();
+
+    let (args, mut rx) = MinionCommandLineArgs::parse().into();
 
     distributed::minion::work(args, &mut rx).await
 }

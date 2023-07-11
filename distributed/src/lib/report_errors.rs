@@ -2,7 +2,12 @@ use std::sync::Arc;
 
 use axum::extract::State;
 
+use crate::comms;
+
+/// Path to the error reporting endpoint.
 pub const PATH: &str = "/1.0/errors";
+
+/// Respond with a list of logged errors, both mirroring erros on the minion end, and internal ones.
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn report_errors(
@@ -10,7 +15,7 @@ pub(crate) async fn report_errors(
         Arc<super::state_db::StateDatabase>,
         super::ControllerSettings,
     )>,
-) -> Result<axum::Json<Vec<super::ErrorLog>>, ErrorReportError> {
+) -> Result<axum::Json<Vec<ErrorLog>>, ErrorReportError> {
     let r = db.fetch_errors().await?.into();
     Ok(r)
 }
@@ -34,4 +39,20 @@ impl axum::response::IntoResponse for ErrorReportError {
 
         (status, err_msg).into_response()
     }
+}
+
+/// A report from some error that had occured presiouly during the controller's runtime.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct ErrorLog {
+    /// The error message text.
+    pub error_message: String,
+
+    /// What endpoint was the controller executing when this error occurred?
+    pub endpoint: String,
+
+    /// At what time did this error occur
+    pub timestamp: comms::TimeStamp,
+
+    /// If this was a mirroring error, what mirror
+    pub for_lorry: Option<comms::LorryPath>,
 }

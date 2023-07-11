@@ -3,26 +3,30 @@ use distributed::downstream::PartialDownstreamSetup;
 use serde::Deserialize;
 use std::{net::SocketAddr, path::PathBuf, str::FromStr};
 
-//TODO Could use a rewrite on the doc comments here, given they are printed to the user when they ask for --help
 #[derive(Parser, Debug, Deserialize)]
 #[command(author, version, about, long_about = None)]
+
 struct PartialControllerArguments {
-    ///use this file as the state database
+    /// Path to the state database. If there is no database at this path, one will be created.
     #[arg(long = "statedb")]
     #[serde(rename = "statedb")]
     state_db: Option<String>, //TODO this could be a URL or a path, can we enforce this?
 
-    /// Local directory that contains lorry config files (defaults to current directory)
+    /// Local directory populated with configuration files. This will be populated when the /read_config
+    /// endpoint is called. Initially, this is not read, and the endpoint must be called for controller
+    /// to read in the configuration. This includes information about what we want to mirror.
     #[arg(long = "configuration-directory")]
     #[serde(rename = "configuration-directory")]
     configuration_directory: Option<PathBuf>,
 
-    ///Get the configuration git repo from this git URL; it will be mirrored to `configuration-directory`
+    /// Get the configuration git repo from this git URL; it will be mirrored to `configuration-directory`.
+    /// This can be a local git repositority or a remote; so long as it is a git repo.
     #[arg(long = "confgit-url")]
     #[serde(rename = "confgit-url")]
     confgit_url: Option<String>, //TODO use a URL?
 
-    /// The branch of the configuration git repo that will be checked for the configuration files
+    /// Name of the branch on `confgit-url` that contains the configuration. The base config file should
+    /// be called `lorry-controller.conf`, and in the root of the worktree.
     #[arg(long = "confgit-branch")]
     #[serde(rename = "confgit-branch")]
     confgit_branch: Option<String>,

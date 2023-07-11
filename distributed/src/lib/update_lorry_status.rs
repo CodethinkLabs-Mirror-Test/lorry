@@ -6,9 +6,8 @@ use super::comms;
 use super::state_db;
 use axum::{extract::State, Json};
 
-// TODO handle failure to parse status_msg
-// TODO unsure as to if this is a good way to handle errors. Return status codes? that's not useful to the reciver though.  "Fallible handler"? axum::error_handling::HandleError::new()?
-
+/// The minion calls this endpoint to update the controller about logging that has happened so far. The controller responds
+/// by updating the minion if the job has been cancelled in the mean time since the last check-in.
 #[axum_macros::debug_handler]
 #[tracing::instrument]
 pub(crate) async fn update_lorry_status(

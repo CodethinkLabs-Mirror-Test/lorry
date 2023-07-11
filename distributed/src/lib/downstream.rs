@@ -3,6 +3,7 @@
 use crate::comms;
 use crate::hosts;
 
+/// Connection to a downstream host.
 #[derive(Clone, Debug)]
 pub enum Downstream {
     GitLab(hosts::gitlab::GitLabDownstream),
@@ -10,6 +11,7 @@ pub enum Downstream {
 }
 
 impl Downstream {
+    /// Create the target git repository for a minion to mirror to.
     pub async fn prepare_repo(
         &self,
         repo_path: &comms::LorryPath,
@@ -22,9 +24,12 @@ impl Downstream {
     }
 }
 
-#[derive(Debug)]
+/// Configuration for the connection to the downstream host. Can be converted to a `Downstream` to create the connection.
+#[derive(clap::Subcommand, Debug)]
 pub enum DownstreamSetup {
+    /// Use the local filesystem to host mirror repositories.
     Local {
+        /// The directory to the folder containing mirrors
         base_dir: std::path::PathBuf,
     },
     /// Use a downstream git server running GitLab
@@ -51,7 +56,7 @@ pub enum PartialDownstreamSetup {
     Local {
         base_dir: Option<std::path::PathBuf>,
     },
-    /// Use a downstream git server running GitLab
+    /// Use a downstream git server running GitLab to host mirrors.
     #[command(name = "gitlab")]
     #[serde(rename = "gitlab")]
     Gitlab {
@@ -95,6 +100,8 @@ impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
     }
 }
 
+/// Visibility setting to use when creating a repo. While this is host-dependent,
+/// the current implementation should be lowest common denominator.
 #[derive(clap::ValueEnum, Copy, Clone, Debug, serde::Deserialize)]
 pub enum Visibility {
     #[serde(rename = "public")]
@@ -142,8 +149,11 @@ impl From<Visibility> for gitlab::api::common::VisibilityLevel {
     }
 }
 
+/// Metadata about the mirrored repo. Should be reasonably lowest common denominator
 #[derive(Debug)]
 pub struct RepoMetadata {
+    /// The branch to use as the default branch of the repo
     pub head: Option<String>,
+    /// Repo description to display to viewers
     pub description: Option<String>,
 }

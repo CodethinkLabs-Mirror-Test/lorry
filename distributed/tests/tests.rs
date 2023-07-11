@@ -1210,9 +1210,11 @@ async fn error_logging() {
     let response = request.send().await.unwrap();
     assert!(response.status().is_success());
 
-    let errors =
-        serde_json::from_str::<Vec<distributed::ErrorLog>>(dbg!(&response.text().await.unwrap()))
-            .expect("Should not fail to deserialize");
+    let errors = serde_json::from_str::<Vec<distributed::report_errors::ErrorLog>>(dbg!(&response
+        .text()
+        .await
+        .unwrap()))
+    .expect("Should not fail to deserialize");
     dbg!(&assigned_job);
     dbg!(&errors);
 
