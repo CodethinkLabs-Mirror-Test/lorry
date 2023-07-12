@@ -13,19 +13,18 @@ pub struct PartialMinionCommandLineArgs {
 
     /// The URL the controller is listening on
     #[arg(long = "controller-address")]
-    controller_address: Option<reqwest::Url>, //Default:localhost
-
-    /// The port the controller is listening on (default:3000)
-    #[arg(long = "controller-port")]
-    controller_port: Option<u16>, //Default 3000
+    #[serde(rename = "controller-address")]
+    controller_address: Option<reqwest::Url>, //Default:0.0.0.0:3000
 
     /// The timout to set for requests to the controller (default: 10s)
     #[arg(long = "controller-timeout")]
+    #[serde(rename = "controller-timeout")]
     timeout: Option<u64>, //default 10
 
     /// How long to wait between requests to the controller upon recieving a message that there are no jobs.
     /// Exlcuding this value, or setting it to 0, gives this a random value between 30 and 60 seconds.
     #[arg(long = "sleep")]
+    #[serde(rename = "sleep")]
     sleep: Option<u64>,
 }
 
@@ -62,52 +61,48 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
             .into_iter()
             .chain(std::iter::once(value.settings));
         let (acc, rx) = MinionArguments::base();
-        let conf = config_fragments.fold(acc, |acc, cur| {
-            let mut addr = cur.controller_address;
-            addr.as_mut().map(|a| a.set_port(cur.controller_port));
-            MinionArguments {
-                mirroring_settings: workerlib::Arguments {
-                    working_area: cur
-                        .settings
-                        .working_area
-                        .unwrap_or(acc.mirroring_settings.working_area),
-                    mirror_server_base_url: cur
-                        .settings
-                        .mirror_base_url
-                        .unwrap_or(acc.mirroring_settings.mirror_server_base_url),
-                    pull_only: cur
-                        .settings
-                        .pull_only
-                        .unwrap_or(acc.mirroring_settings.pull_only),
-                    verbose_logging: cur
-                        .settings
-                        .verbose
-                        .unwrap_or(acc.mirroring_settings.verbose_logging),
-                    repack: cur.settings.repack.unwrap_or(acc.mirroring_settings.repack),
-                    keep_multiple_backups: cur
-                        .settings
-                        .keep_multiple_backups
-                        .unwrap_or(acc.mirroring_settings.keep_multiple_backups),
-                    push_options: cur
-                        .settings
-                        .push_options
-                        .unwrap_or(acc.mirroring_settings.push_options),
-                    check_ssl_certificates: cur
-                        .settings
-                        .check_certs
-                        .unwrap_or(acc.mirroring_settings.check_ssl_certificates),
-                    transmitter: acc.mirroring_settings.transmitter,
-                },
-                controller_address: addr.unwrap_or(acc.controller_address),
-                controller_timeout: cur
-                    .timeout
-                    .map(std::time::Duration::from_secs)
-                    .unwrap_or(acc.controller_timeout),
-                sleep: cur
-                    .sleep
-                    .map(std::time::Duration::from_secs)
-                    .unwrap_or(acc.sleep),
-            }
+        let conf = config_fragments.fold(acc, |acc, cur| MinionArguments {
+            mirroring_settings: workerlib::Arguments {
+                working_area: cur
+                    .settings
+                    .working_area
+                    .unwrap_or(acc.mirroring_settings.working_area),
+                mirror_server_base_url: cur
+                    .settings
+                    .mirror_base_url
+                    .unwrap_or(acc.mirroring_settings.mirror_server_base_url),
+                pull_only: cur
+                    .settings
+                    .pull_only
+                    .unwrap_or(acc.mirroring_settings.pull_only),
+                verbose_logging: cur
+                    .settings
+                    .verbose
+                    .unwrap_or(acc.mirroring_settings.verbose_logging),
+                repack: cur.settings.repack.unwrap_or(acc.mirroring_settings.repack),
+                keep_multiple_backups: cur
+                    .settings
+                    .keep_multiple_backups
+                    .unwrap_or(acc.mirroring_settings.keep_multiple_backups),
+                push_options: cur
+                    .settings
+                    .push_options
+                    .unwrap_or(acc.mirroring_settings.push_options),
+                check_ssl_certificates: cur
+                    .settings
+                    .check_certs
+                    .unwrap_or(acc.mirroring_settings.check_ssl_certificates),
+                transmitter: acc.mirroring_settings.transmitter,
+            },
+            controller_address: cur.controller_address.unwrap_or(acc.controller_address),
+            controller_timeout: cur
+                .timeout
+                .map(std::time::Duration::from_secs)
+                .unwrap_or(acc.controller_timeout),
+            sleep: cur
+                .sleep
+                .map(std::time::Duration::from_secs)
+                .unwrap_or(acc.sleep),
         });
 
         (conf, rx)
