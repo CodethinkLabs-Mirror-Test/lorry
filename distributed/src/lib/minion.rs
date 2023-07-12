@@ -26,7 +26,7 @@ impl MinionArguments {
         (
             Self {
                 mirroring_settings: ms,
-                controller_address: reqwest::Url::from_str("https://0.0.0.0:3000")
+                controller_address: reqwest::Url::from_str("http://0.0.0.0:3000")
                     .expect("This is a valid IP address"),
                 controller_timeout: Duration::from_secs(10),
                 sleep: Duration::from_secs(rand::thread_rng().gen_range(30..=60)),
