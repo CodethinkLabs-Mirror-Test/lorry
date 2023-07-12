@@ -175,7 +175,7 @@ fn create_config(
     write!(
         f,
         "{}",
-        serde_json::to_string::<Vec<distributed::read_config::Config>>(lorry_configs).unwrap()
+        serde_yaml::to_string::<Vec<distributed::read_config::Config>>(lorry_configs).unwrap()
     )
     .unwrap();
     run_cmd(&confgit_dir, "git", &["add", "*"]);
@@ -208,10 +208,10 @@ async fn wait_for_mirror(
         let response = request.send().await.unwrap();
         let r = response.status().is_success();
         assert!(r);
-        let jsons = response.text().await.unwrap();
-        let lorries =
-            serde_json::from_str::<Vec<distributed::list_lorries::LorryResult>>(jsons.as_str())
-                .unwrap();
+        let lorries = response
+            .json::<Vec<distributed::list_lorries::LorryResult>>()
+            .await
+            .unwrap();
         tracing::debug!("lorries returned: {:?}", lorries);
         let my_lorry = lorries
             .into_iter()
@@ -334,7 +334,7 @@ fn create_lorry_files(
             .open(&dot_lorry_files_container.join(file_name))
             .unwrap();
 
-        write!(f, "{}", serde_json::to_string(&contents).unwrap()).unwrap();
+        write!(f, "{}", serde_yaml::to_string(&contents).unwrap()).unwrap();
     }
     dot_lorry_files_container
 }
@@ -853,23 +853,21 @@ async fn remove_ghost_jobs() {
     let request = client
         .post(get_job_url.clone())
         .header("content-type", "application/json")
-        .body(
-            serde_json::to_string(&distributed::comms::JobRequest {
-                host: gethostname::gethostname()
-                    .to_str()
-                    .expect("My HostName is not a valid string.")
-                    .to_string(),
-                pid: std::process::id(),
-            })
-            .expect("failed to serdify"),
-        );
+        .json(&distributed::comms::JobRequest {
+            host: gethostname::gethostname()
+                .to_str()
+                .expect("My HostName is not a valid string.")
+                .to_string(),
+            pid: std::process::id(),
+        });
 
     let response = request.send().await.unwrap();
     assert!(response.status().is_success());
-    let assigned_job =
-        serde_json::from_str::<Option<distributed::comms::Job>>(&response.text().await.unwrap())
-            .expect("This request should not fail!")
-            .expect("Should get a job!");
+    let assigned_job = response
+        .json::<Option<distributed::comms::Job>>()
+        .await
+        .expect("This request should not fail!")
+        .expect("Should get a job!");
 
     // wait some time, let the server run, for say,3 MIRRORING_INTERVALs. If we miss 3 mirroring cycles we certainly should be considered a ghost job!
     match tokio::time::timeout(
@@ -889,27 +887,23 @@ async fn remove_ghost_jobs() {
     let request = client
         .post(get_job_url.clone())
         .header("content-type", "application/json")
-        .body(
-            serde_json::to_string(&distributed::comms::JobRequest {
-                host: gethostname::gethostname()
-                    .to_str()
-                    .expect("My HostName is not a valid string.")
-                    .to_string(),
-                pid: std::process::id(),
-            })
-            .expect("failed to serdify"),
-        );
+        .json(&distributed::comms::JobRequest {
+            host: gethostname::gethostname()
+                .to_str()
+                .expect("My HostName is not a valid string.")
+                .to_string(),
+            pid: std::process::id(),
+        });
 
     let response = request.send().await.unwrap();
-    let body = response.text().await.unwrap();
 
     assert!(!server_handle.is_finished());
 
-    assert!(
-        serde_json::from_str::<Option<distributed::comms::Job>>(&body)
-            .expect("should not fail to parse!")
-            .is_none()
-    );
+    assert!(response
+        .json::<Option<distributed::comms::Job>>()
+        .await
+        .expect("should not fail to parse!")
+        .is_none());
 
     //call list_jobs to check that the job is considered running (it isn't being run since it isn't a real minion...)
 
@@ -919,10 +913,11 @@ async fn remove_ghost_jobs() {
         .header("content-type", "application/json");
 
     let response = request.send().await.unwrap();
-    let body = response.text().await.unwrap();
 
     //We treat the error type as a string, becuase we don't want to parse it anyway, and it would require implementing Deserialize on it.
-    let body = serde_json::from_str::<Vec<distributed::list_jobs::JobResult>>(&body)
+    let body = response
+        .json::<Vec<distributed::list_jobs::JobResult>>()
+        .await
         .expect("should not fail to parse!");
 
     assert!(body.len() == 1);
@@ -942,9 +937,11 @@ async fn remove_ghost_jobs() {
         .header("content-type", "application/json");
 
     let response = request.send().await.unwrap();
-    let body = response.text().await.unwrap();
-    let body =
-        serde_json::from_str::<distributed::remove_ghost_jobs::GhostBustingResults>(&body).unwrap();
+
+    let body = response
+        .json::<distributed::remove_ghost_jobs::GhostBustingResults>()
+        .await
+        .unwrap();
 
     assert_eq!(body.failed_to_check.len(), 0);
     assert_eq!(body.failed_to_stop.len(), 0);
@@ -958,10 +955,11 @@ async fn remove_ghost_jobs() {
         .header("content-type", "application/json");
 
     let response = request.send().await.unwrap();
-    let body = response.text().await.unwrap();
 
     //We treat the error type as a string, becuase we don't want to parse it anyway, and it would require implementing Deserialize on it.
-    let body = serde_json::from_str::<Vec<distributed::list_jobs::JobResult>>(&body)
+    let body = response
+        .json::<Vec<distributed::list_jobs::JobResult>>()
+        .await
         .expect("should not fail to parse!");
 
     assert!(body.len() == 1);
@@ -990,24 +988,21 @@ async fn remove_ghost_jobs() {
     let request = client
         .post(get_job_url.clone())
         .header("content-type", "application/json")
-        .body(
-            serde_json::to_string(&distributed::comms::JobRequest {
-                host: gethostname::gethostname()
-                    .to_str()
-                    .expect("My HostName is not a valid string.")
-                    .to_string(),
-                pid: std::process::id(),
-            })
-            .expect("failed to serdify"),
-        );
+        .json(&distributed::comms::JobRequest {
+            host: gethostname::gethostname()
+                .to_str()
+                .expect("My HostName is not a valid string.")
+                .to_string(),
+            pid: std::process::id(),
+        });
 
     let response = request.send().await.unwrap();
     assert!(response.status().is_success());
-    assert!(serde_json::from_str::<Option<distributed::comms::Job>>(
-        &response.text().await.unwrap()
-    )
-    .expect("This request should not fail!")
-    .is_some());
+    assert!(response
+        .json::<Option<distributed::comms::Job>>()
+        .await
+        .expect("This request should not fail!")
+        .is_some());
 }
 
 #[tokio::test]
@@ -1135,23 +1130,21 @@ async fn error_logging() {
     let request = client
         .post(get_job_url.clone())
         .header("content-type", "application/json")
-        .body(
-            serde_json::to_string(&distributed::comms::JobRequest {
-                host: gethostname::gethostname()
-                    .to_str()
-                    .expect("My HostName is not a valid string.")
-                    .to_string(),
-                pid: std::process::id(),
-            })
-            .expect("failed to serdify"),
-        );
+        .json(&distributed::comms::JobRequest {
+            host: gethostname::gethostname()
+                .to_str()
+                .expect("My HostName is not a valid string.")
+                .to_string(),
+            pid: std::process::id(),
+        });
 
     let response = request.send().await.unwrap();
     assert!(response.status().is_success());
-    let assigned_job =
-        serde_json::from_str::<Option<distributed::comms::Job>>(&response.text().await.unwrap())
-            .expect("This request should not fail!")
-            .expect("Should get a job!");
+    let assigned_job = response
+        .json::<Option<distributed::comms::Job>>()
+        .await
+        .expect("This request should not fail!")
+        .expect("Should get a job!");
 
     //Now we respond with a request of a job update that says an error occurred.
     //The controller should log that as an error.
@@ -1167,19 +1160,16 @@ async fn error_logging() {
     let request = client
         .post(update_job_url.clone())
         .header("content-type", "application/json")
-        .body(
-            serde_json::to_string(&distributed::comms::StatusUpdate {
-                job_id: assigned_job.id,
-                exit_status: distributed::comms::JobExitStatus::Finished(
-                    distributed::comms::JobFinishedResults {
-                        exit_code: 127,
-                        disk_usage: distributed::comms::DiskUsage::new(3),
-                    },
-                ),
-                stdout: ERR_MSG.to_string(),
-            })
-            .expect("failed to serdify"),
-        );
+        .json(&distributed::comms::StatusUpdate {
+            job_id: assigned_job.id,
+            exit_status: distributed::comms::JobExitStatus::Finished(
+                distributed::comms::JobFinishedResults {
+                    exit_code: 127,
+                    disk_usage: distributed::comms::DiskUsage::new(3),
+                },
+            ),
+            stdout: ERR_MSG.to_string(),
+        });
 
     let response = request.send().await.unwrap();
     assert!(response.status().is_success()); // Remember; the controller won't send errors to minions.
@@ -1213,11 +1203,10 @@ async fn error_logging() {
     let response = request.send().await.unwrap();
     assert!(response.status().is_success());
 
-    let errors = serde_json::from_str::<Vec<distributed::report_errors::ErrorLog>>(dbg!(&response
-        .text()
+    let errors = response
+        .json::<Vec<distributed::report_errors::ErrorLog>>()
         .await
-        .unwrap()))
-    .expect("Should not fail to deserialize");
+        .expect("Should not fail to deserialize");
     dbg!(&assigned_job);
     dbg!(&errors);
 
