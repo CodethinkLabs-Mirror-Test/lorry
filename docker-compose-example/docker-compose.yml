@@ -1,0 +1,34 @@
+version: '3'
+services:
+  lorry-controller:
+    image: lorry2:latest
+    ports:
+      - 127.0.0.1:3000:3000
+    volumes:
+      - ./config:/config
+      - confgit:/confgit
+      - db:/db
+    environment:
+      - LORRY_MODE=controller
+    networks: 
+      - lorry
+  lorry-controller-worker-0:
+    image: lorry2:latest
+    volumes:
+      - ./config:/config
+      - work-area:/work-area
+    environment:
+      - LORRY_MODE=worker
+      - LORRY_SSH_KEY=${LORRY_SSH_KEY}
+      - LORRY_SSH_KNOWN_HOSTS=${LORRY_SSH_KNOWN_HOSTS}
+    restart: on-failure
+    networks:
+      - lorry
+
+networks:
+  lorry:
+
+volumes:
+  confgit:
+  db:
+  work-area:
