@@ -13,11 +13,7 @@ pub struct PartialMinionCommandLineArgs {
 
     /// The URL the controller is listening on
     #[arg(long = "controller-address")]
-    controller_address: Option<reqwest::Url>, //Default:localhost
-
-    /// The port the controller is listening on (default:3000)
-    #[arg(long = "controller-port")]
-    controller_port: Option<u16>, //Default 3000
+    controller_address: Option<reqwest::Url>, //Default:0.0.0.0:3000
 
     /// The timout to set for requests to the controller (default: 10s)
     #[arg(long = "controller-timeout")]
@@ -63,8 +59,8 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
             .chain(std::iter::once(value.settings));
         let (acc, rx) = MinionArguments::base();
         let conf = config_fragments.fold(acc, |acc, cur| {
-            let mut addr = cur.controller_address;
-            addr.as_mut().map(|a| a.set_port(cur.controller_port));
+            let addr = cur.controller_address;
+     
             MinionArguments {
                 mirroring_settings: workerlib::Arguments {
                     working_area: cur
