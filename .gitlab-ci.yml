@@ -1,15 +1,16 @@
 # CI for Lorry2
 
-image: "rust:bookworm"
+cargo:test:
+  stage: test
+  image: "rust:bookworm"
+  
+  before_script:
+    - apt update -y
+    - apt install -y build-essential git git-lfs
+    - git config --global user.name "Test in CI"
+    - git config --global user.email "lorry@codethink.co.uk"
+    - git config --global init.defaultBranch main
 
-before_script:
-  - apt update -y
-  - apt install -y build-essential git git-lfs
-  - git config --global user.name "Test in CI"
-  - git config --global user.email "lorry@codethink.co.uk"
-  - git config --global init.defaultBranch main
-
-test:cargo:
   script:
     - rustc --version && cargo --version && git lfs --version
     - cargo test --workspace --verbose
@@ -17,3 +18,35 @@ test:cargo:
     paths:
       - target/tmp/tests
     when: on_failure
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+main-build:container:
+  stage: deploy
+  image: docker:latest
+
+  services:
+    - docker:dind
+
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"
+
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+mr-build:container:
+  stage: deploy
+  image: docker:latest
+
+  services:
+    - docker:dind
+
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" .
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
