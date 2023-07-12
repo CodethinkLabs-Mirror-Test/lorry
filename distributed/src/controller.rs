@@ -186,7 +186,7 @@ async fn main() {
         confgit_url: args.confgit_url,
         confgit_branch: args.confgit_branch,
     };
-    let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
+    let addr = SocketAddr::from(([0, 0, 0, 0], args.port));
     let app = distributed::app(&db_url, settings).await;
     tracing::subscriber::set_global_default(app.logger).unwrap();
     let server_future = axum::Server::bind(&addr).serve(app.router.into_make_service());
