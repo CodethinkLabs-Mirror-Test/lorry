@@ -59,8 +59,7 @@ pub struct ControllerComponents {
     /// The server that listens on endpoints to manage minion instances.
     pub router: Router,
     /// A tracing subscriber that sends errors and warnings to `writer` to be written to the database.
-    /// Drop this and `writer` to hijack tracing generated in `router` for your own purposes instead.
-    pub logger_lifetime: tracing::subscriber::DefaultGuard,
+    pub logger: Box<dyn tracing::Subscriber + Send + Sync>,
     /// A task that runs in parallel with `router` that accepts error messages from `logger_lifetime`
     /// and logs them to the database.
     pub writer: tokio::task::JoinHandle<()>,
@@ -69,7 +68,7 @@ pub struct ControllerComponents {
 //TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
 /// Constructs the components of a fully-functioning controller system.
 /// * `db_url` - connect to a database at this location as the backing store. Currently, this can only handle SQLite database files.
-/// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration of the mirrors; 
+/// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration of the mirrors;
 /// rather, it is the data necessary to fetch the mirroring configuration later.
 pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerComponents {
     if !sqlx::Sqlite::database_exists(db_url).await.unwrap() {
@@ -107,7 +106,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     ControllerComponents {
         router,
         writer: writer_handle,
-        logger_lifetime: tracer_lifetime,
+        logger: tracer_lifetime,
     }
 
     //TODO shouldn't I change the 1.0's to 2.0's, given this is, well, Lorry 2? Or even drop them all together?
@@ -145,17 +144,14 @@ fn create_logger(
     db: Arc<state_db::StateDatabase>,
 ) -> (
     tokio::task::JoinHandle<()>,
-    tracing::subscriber::DefaultGuard,
+    Box<dyn tracing::Subscriber + Send + Sync>,
 ) {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<report_errors::ErrorLog>();
 
     let subscriber = tracing_subscriber::registry()
-        //.with(fmt::Layer::new().with_writer(std::io::stderr))
         .with(
             Logger::new(tx).with_filter(tracing_subscriber::filter::filter_fn(|m| {
-                m.level() == &tracing::Level::WARN
-                    || m.level() == &tracing::Level::ERROR
-                    || m.is_span()
+                m.level() == &tracing::Level::WARN || m.level() == &tracing::Level::ERROR
             })),
         )
         .with(
@@ -171,8 +167,6 @@ fn create_logger(
                 })),
         );
 
-    let g = tracing::subscriber::set_default(subscriber);
-
     (
         tokio::task::spawn(async move {
             while let Some(e) = rx.recv().await {
@@ -181,9 +175,9 @@ fn create_logger(
                     .ok();
             }
 
-            tracing::warn!("Lorry-controller DB writer task died!")
+            eprintln!("Lorry-controller DB writer task died!")
         }),
-        g,
+        Box::new(subscriber),
     )
 }
 

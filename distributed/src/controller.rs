@@ -188,8 +188,10 @@ async fn main() {
     };
     let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
     let app = distributed::app(&db_url, settings).await;
+    tracing::subscriber::set_global_default(app.logger).unwrap();
     let server_future = axum::Server::bind(&addr).serve(app.router.into_make_service());
     let db_writer_handler = app.writer;
     server_future.await.expect("Failed to run server..");
-    //TODO run the logger future too
+    db_writer_handler.await.expect("Failed to run logger"); //This doesn't matter, we only leave the server future if we are shut down externally anyway
+ 
 }
