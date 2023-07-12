@@ -252,19 +252,14 @@ where
         .post(url)
         //.header("Content-type", "application/x-www-form-urlencoded") //TODO this is not specifying JSON. The python version does not send JSON, but we are.
         .header("content-type", "application/json")
-        .body(serde_json::to_string(&params_to_send).unwrap()) //This shouldn't fail by user error, becuase the specification of Communication structs should be well-formed
+        .json(&params_to_send) //This shouldn't fail by user error, becuase the specification of Communication structs should be well-formed
         .timeout(args.controller_timeout);
 
     //get the response
     let response = request.send().await;
 
     match response {
-        //FIXME multiple unwraps here
-        Ok(r) => {
-            let text = r.text().await.unwrap();
-            //tracing::debug!("got from controller:{}", text);
-            Ok(serde_json::from_str::<P::Response>(&text).unwrap())
-        }
+        Ok(r) => Ok(r.json::<P::Response>().await?),
         Err(e) => Err(Box::new(e)),
     }
 }

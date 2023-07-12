@@ -166,9 +166,7 @@ async fn add_matching_lorries_to_statedb(
 
         let mut b = std::collections::BTreeMap::new();
         b.insert(&path, obj);
-        //let text = serde_json::to_string(&b).map_err(AddLorryToDbError::ConfigParseError)?;
         let spec = b;
-        //TODO now that path and name columns are awlays equal, why not just merge the two columns?
         db.add_to_lorries(&path, &spec, "", "", interval, timeout)
             .await
             .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a asingle object?
@@ -239,7 +237,7 @@ fn read_config_file(
     tracing::debug!("Reading configuration file {:?}", filename);
 
     match std::fs::read_to_string(&filename) {
-        Ok(s) => match serde_json::from_str::<Vec<Config>>(&s) {
+        Ok(s) => match serde_yaml::from_str::<Vec<Config>>(&s) {
             Ok(j) => Ok(j),
             Err(e) => {
                 tracing::error!(endpoint = %PATH, "Error parsing config: {}", e);

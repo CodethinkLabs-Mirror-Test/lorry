@@ -348,7 +348,7 @@ impl StateDatabase {
         interval: comms::Interval,
         timeout: comms::Interval,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
-        let text = serde_json::to_string(text).unwrap(); //TODO pass up an error instead
+        let text = serde_yaml::to_string(text).unwrap(); //TODO pass up an error instead
                                                          //TODO
 
         let now = self.get_current_time().await;
