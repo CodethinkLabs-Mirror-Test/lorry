@@ -134,7 +134,7 @@ The following arguments can be supplied to the minion:
 
 * `--working-area` The path the minion will use to store its internal intermediate repositories, from which will be pushed to the downstream. This defaults to `workd`
 
-* `--downstream-base-url` The host name of the downstream host. If none is supplied, it will try to mirror to the local directory.
+* `--downstream-base-url` The base URL of the downstream host. For example `git@gitlab.com` If none is supplied, it will try to mirror to the local directory.
 
 * `--pull-only` If this is set (it is unset by default), the minion will not push its mirrors to a downstream. This only exists for debugging purposes, you probably should not use it.
 
