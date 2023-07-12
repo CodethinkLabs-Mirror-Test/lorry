@@ -134,7 +134,9 @@ The following arguments can be supplied to the minion:
 
 * `--working-area` The path the minion will use to store its internal intermediate repositories, from which will be pushed to the downstream. This defaults to `workd`
 
-* `--downstream-base-url` The base URL of the downstream host. For example `git@gitlab.com` If none is supplied, it will try to mirror to the local directory.
+* `--downstream-base-url` The base URL of the downstream host. For example `git@gitlab.com:` If none is supplied, it will try to mirror to the local directory. The full path
+of the target lorry will be appended to this before Git is asked to push to that
+location.
 
 * `--pull-only` If this is set (it is unset by default), the minion will not push its mirrors to a downstream. This only exists for debugging purposes, you probably should not use it.
 
@@ -159,12 +161,21 @@ The following arguments can be supplied to the minion:
 
 ### Config file arguments
 
-Arguments supplied on CLI take precedence over arguments supplied in the config file. These are supplied in the TOML format, with keys corresponding to the command-line arguments of the same name. All keys on the CLI (except `--config`, you cannot have config files recursively build on one another) can be supplied. Note that `--push-option` can be supplied multiple times like on the CLI, and is is concatenated with `--push-option`s set on the CLI, rather than being overwritten like other options.
+Arguments supplied on the command line take precedence over arguments supplied
+in the config file. These are supplied in the TOML format, with keys corresponding
+to the command-line arguments of the same name.
+
+Any CLI argument can be provided in a config file, except for `--config` itself
+(you cannot have config files recursively build on one another).
+
+Note that `--push-option` can be supplied multiple times, as it can on the command
+line, and is is concatenated with `--push-option`s set on the command line, rather
+than being overwritten like other options.
 
 An example config file would be:
 
 ```
-downstream-base-url = "git@gitlab.com"
+downstream-base-url = "ssh://git@gitlab.com"
 working-area = "data/working-area"
 verbose = false
 ```
