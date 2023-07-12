@@ -148,9 +148,7 @@ The following arguments can be supplied to the minion:
 
 * `--check-certs` If set, will check SSL certificates when download `raw-file` upstreams.
 
-* `--controller-address` The URL of the controller the minion will try to communcate with to get mirroring jobs from. Defaults to `http://127.0.0.1`
-
-* `--controller-port` The port the controller at `--controller-address` is listening on for communications. Defaults to `3000`
+* `--controller-address` The URL of the controller the minion will try to communcate with to get mirroring jobs from. Defaults to `http://0.0.0.0:3000`
 
 * `--controller-timeout` The timout (in seconds) for requests to the controller. 10 seconds if unset.
 
