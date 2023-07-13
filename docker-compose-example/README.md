@@ -49,7 +49,7 @@ If that returns without error then the controller is up and running.
 The next step is to set up the configuration git repository which the Lorry
 Controller will be working with.
 
-Check out the repository you prepared in as prerequisite 4, and create a file at the top level
+Check out the repository you prepared as prerequisite 4, and create a file at the top level
 of it called `lorry-controller.conf`
 
 That file contains a list of stanzas, each configuration stanza describes a set of
