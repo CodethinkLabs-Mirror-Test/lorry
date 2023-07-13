@@ -5,7 +5,6 @@ use std::{
 };
 
 use tempfile::TempDir;
-
 //cribbed from git-testament
 pub fn prep_temp_folder(name: &str) -> TempDir {
     tempfile::Builder::new()
@@ -22,7 +21,7 @@ pub fn test_base_dir() -> PathBuf {
     base
 }
 
-pub fn get_all_relative_paths<P: AsRef<Path>>(p: P, top_level: bool) -> Vec<String> {
+pub(crate) fn get_all_relative_paths<P: AsRef<Path>>(p: P, top_level: bool) -> Vec<String> {
     let p = p.as_ref();
     let folder_name = p.file_name().unwrap().to_os_string().into_string().unwrap();
 
@@ -92,8 +91,11 @@ pub fn commit_changes<P: AsRef<Path>>(repo_dir: P) {
         &["commit", "-a", "-m", "Commited file."],
     );
 }
+
 #[macro_export]
-macro_rules! assert_repos_equal {
+mod macros {
+    #[macro_export]
+    macro_rules! assert_repos_equal {
 ( $upstream_repo:expr,$downstream_repo:expr) => {
     let mut upstream_file_list = common::get_all_relative_paths($upstream_repo, true);
     let mut downstream_file_list = common::get_all_relative_paths($downstream_repo, true);
@@ -136,8 +138,8 @@ macro_rules! assert_repos_equal {
 };
 }
 
-#[macro_export]
-macro_rules! assert_repos_not_equal {
+    #[macro_export]
+    macro_rules! assert_repos_not_equal {
 ( $upstream_repo:expr,$downstream_repo:expr) => {
     let mut upstream_file_list = common::get_all_relative_paths($upstream_repo, true);
     let mut downstream_file_list = common::get_all_relative_paths($downstream_repo, true);
@@ -175,14 +177,15 @@ macro_rules! assert_repos_not_equal {
         file_pairs
             .map(|(u, d)| ($upstream_repo.join(u), $downstream_repo.join(d)))
             .filter(|(upstream_file, downstream_file)| {
-                fs::read(upstream_file).expect("couldnt read upstream")
-                    != fs::read(downstream_file).expect("couldnt read downstream")})
+                std::fs::read(upstream_file).expect("couldnt read upstream")
+                    != std::fs::read(downstream_file).expect("couldnt read downstream")})
             .collect::<Vec<_>>()
             .len()
             != 0
     );
 }
 };
+}
 }
 
 pub fn run_cmd<P: AsRef<Path>>(local: P, cmd: &str, args: &[&str]) -> bool {

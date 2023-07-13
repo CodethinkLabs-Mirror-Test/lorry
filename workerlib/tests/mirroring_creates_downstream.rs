@@ -1,11 +1,7 @@
 mod common;
 
-use common::{
-    commit_changes, create_upstream, get_all_relative_paths, prep_temp_folder, run_cmd,
-    write_to_file,
-};
-use tempfile::TempDir;
-use workerlib::{extract_lorry_specs, Arguments, mirror};
+use common::{commit_changes, create_upstream, prep_temp_folder, run_cmd, write_to_file};
+use workerlib::{extract_lorry_specs, mirror, Arguments};
 
 #[tokio::test]
 async fn mirroring_creates_downstream() {
@@ -21,7 +17,7 @@ async fn mirroring_creates_downstream() {
 
     commit_changes(&upstream_dir);
 
-    let lorry_dir: TempDir = prep_temp_folder("lorry");
+    let lorry_dir = prep_temp_folder("lorry");
 
     let repo_name = "test";
     let lorry = &extract_lorry_specs(format!(
@@ -31,12 +27,8 @@ async fn mirroring_creates_downstream() {
         upstream_dir.path().to_str().unwrap()
     ))
     .unwrap()[repo_name];
-    /*println!(
-        "{:?}",
-        mirror_dir.path().read_dir().unwrap().collect::<Vec<_>>()
-    );*/
 
-    let mirror_dir: TempDir = prep_temp_folder("mirror");
+    let mirror_dir = prep_temp_folder("mirror");
     let mirror_repo = mirror_dir.path().join("test");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
     let _logger_handle = tokio::task::spawn(async move {
