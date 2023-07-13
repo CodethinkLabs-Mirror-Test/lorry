@@ -5,10 +5,7 @@ use workerlib::{extract_lorry_specs, mirror, Arguments, MirroringError};
 #[macro_use]
 mod common;
 
-use common::{
-    commit_changes, create_upstream, prep_temp_folder, run_cmd,
-    write_to_file,
-};
+use common::{commit_changes, create_upstream, prep_temp_folder, run_cmd, write_to_file};
 
 #[tokio::test]
 async fn a_b_switching_preserves_a_repo() {
