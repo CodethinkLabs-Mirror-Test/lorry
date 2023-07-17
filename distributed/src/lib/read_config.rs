@@ -147,10 +147,7 @@ async fn add_matching_lorries_to_statedb(
             }
         })
         .flat_map(|b| {
-            b.into_iter().map(|(s, l)| {
-                let l = add_refspecs_if_missing(l);
-                (s, l)
-            })
+            b.into_iter()
         })
         .collect::<Vec<_>>();
     tracing::debug!("read lorry specs: {:?}", lorry_specs);
@@ -183,42 +180,6 @@ async fn add_matching_lorries_to_statedb(
     Ok(added_paths
         .into_iter()
         .collect::<std::collections::HashSet<_>>())
-}
-
-fn add_refspecs_if_missing(l: workerlib::LorrySpec) -> workerlib::LorrySpec {
-    let supply_defaults = |refspecs: Option<Vec<String>>| {
-        if refspecs.as_ref().map(|s| s.is_empty()).unwrap_or(true) {
-            Some(vec![
-                "+refs/heads/*".to_string(),
-                "+refs/tags/*".to_string(),
-            ])
-        } else {
-            refspecs
-        }
-    };
-    match l {
-        workerlib::LorrySpec::Git(s) => {
-            workerlib::LorrySpec::Git(workerlib::lorry_specs::SingleLorry {
-                url: s.url,
-                check_ssl_certificates: s.check_ssl_certificates,
-                refspecs: supply_defaults(s.refspecs),
-            })
-        }
-        workerlib::LorrySpec::RawFiles(s) => {
-            workerlib::LorrySpec::RawFiles(workerlib::lorry_specs::MultipleRawFiles {
-                urls: s.urls,
-                check_ssl_certificates: s.check_ssl_certificates,
-                refspecs: supply_defaults(s.refspecs),
-            })
-        }
-        workerlib::LorrySpec::Tarball(s) => {
-            workerlib::LorrySpec::Tarball(workerlib::lorry_specs::SingleLorry {
-                url: s.url,
-                check_ssl_certificates: s.check_ssl_certificates,
-                refspecs: supply_defaults(s.refspecs),
-            })
-        }
-    }
 }
 
 fn get_valid_lorry_specs(
