@@ -146,9 +146,7 @@ async fn add_matching_lorries_to_statedb(
                 }
             }
         })
-        .flat_map(|b| {
-            b.into_iter()
-        })
+        .flat_map(|b| b.into_iter())
         .collect::<Vec<_>>();
     tracing::debug!("read lorry specs: {:?}", lorry_specs);
     //TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call

@@ -22,7 +22,6 @@ pub(crate) async fn health_check(
         .await
         .map_err(HealthError::DBConnectionBroken)?;
 
-
     Ok(())
 }
 

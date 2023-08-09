@@ -193,5 +193,4 @@ async fn main() {
     let db_writer_handler = app.writer;
     server_future.await.expect("Failed to run server..");
     db_writer_handler.await.expect("Failed to run logger"); //This doesn't matter, we only leave the server future if we are shut down externally anyway
- 
 }
