@@ -159,7 +159,7 @@ impl UpdateLorryStatusError {
                 state_db::FindLorryFromJobError::DBOperationError(e) => (
                     None,
                     format!(
-                        "DB operation failed when trying to find lorry this job is running: {}",
+                        "DB operation failed when trying to find lorry this job is running: {:?}",
                         e
                     ),
                 ),

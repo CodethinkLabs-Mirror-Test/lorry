@@ -66,23 +66,23 @@ impl axum::response::IntoResponse for ReadConfigError {
         let (status, err_msg) = match self {
             ReadConfigError::FailedToFetchConfgit(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to fetch config git repo: {}", e),
+                format!("Failed to fetch config git repo: {:?}", e),
             ),
             ReadConfigError::FailedToReadConfigFile(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to read config: {}", e),
+                format!("Failed to read config: {:?}", e),
             ),
             ReadConfigError::FailedToAddLorriesToDB(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to add lorries to DB: {}", e),
+                format!("Failed to add lorries to DB: {:?}", e),
             ),
             ReadConfigError::FailedToRemoveLorries(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to remove unneccessary lorries from DB: {}", e),
+                format!("Failed to remove unneccessary lorries from DB: {:?}", e),
             ),
             ReadConfigError::FailedDBTransaction(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("DB transaction failed: {}", e),
+                format!("DB transaction failed: {:?}", e),
             ),
         };
 
@@ -146,9 +146,7 @@ async fn add_matching_lorries_to_statedb(
                 }
             }
         })
-        .flat_map(|b| {
-            b.into_iter()
-        })
+        .flat_map(|b| b.into_iter())
         .collect::<Vec<_>>();
     tracing::debug!("read lorry specs: {:?}", lorry_specs);
     //TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
