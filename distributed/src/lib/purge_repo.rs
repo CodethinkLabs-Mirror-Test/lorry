@@ -39,7 +39,7 @@ impl axum::response::IntoResponse for PurgeError {
         let (status, err_msg) = match self {
             PurgeError::DBOperationFailed(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("DB transaction failed: {}", e),
+                format!("DB transaction failed: {:?}", e),
             ),
         };
 

@@ -265,24 +265,24 @@ impl JobGivingError {
             JobGivingError::FailedToGetUpstreamMetadata(e, path) => (
                 Some(path),
                 format!(
-                    "Failed to get metadata from the upstream repo for lorry {}: {}",
+                    "Failed to get metadata from the upstream repo for lorry {}: {:?}",
                     path, e
                 ),
             ),
             JobGivingError::PreparingDownstreamError(e, path) => (
                 Some(path),
                 format!(
-                    "Failed to get prepare the downstream repo for lorry {}: {}",
+                    "Failed to get prepare the downstream repo for lorry {}: {:?}",
                     path, e
                 ),
             ),
             JobGivingError::DBOperationErrorBeforeFindingALorry(e) => {
-                (None, format!("Internal database error: {}", e))
+                (None, format!("Internal database error: {:?}", e))
             }
 
             JobGivingError::DBOperationErrorDuringIssue(e, path) => (
                 Some(path),
-                format!("Internal database error while issuing {}: {}", path, e),
+                format!("Internal database error while issuing {}: {:?}", path, e),
             ),
         };
 

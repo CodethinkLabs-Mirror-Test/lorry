@@ -31,7 +31,7 @@ impl axum::response::IntoResponse for ErrorReportError {
         let (status, err_msg) = match self {
             ErrorReportError::DBOperationError(e) => (
                 http::StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Database operation getting errors failed: {}", e),
+                format!("Database operation getting errors failed: {:?}", e),
             ),
         };
 

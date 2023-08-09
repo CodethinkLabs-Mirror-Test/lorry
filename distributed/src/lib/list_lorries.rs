@@ -30,7 +30,7 @@ impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
         let (status, err_msg) = match self {
             ListAllLorriesAsJsonError::DBError(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Database operation getting the jobs failed: {}", e),
+                format!("Database operation getting the jobs failed: {:?}", e),
             ),
         };
 

@@ -35,7 +35,7 @@ impl IntoResponse for HealthError {
         let (status, err_msg) = match self {
             HealthError::DBConnectionBroken(e) => (
                 http::StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Problem with database connection: {}", e),
+                format!("Problem with database connection: {:?}", e),
             ),
         };
 

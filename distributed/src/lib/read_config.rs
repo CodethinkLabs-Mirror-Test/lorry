@@ -66,23 +66,23 @@ impl axum::response::IntoResponse for ReadConfigError {
         let (status, err_msg) = match self {
             ReadConfigError::FailedToFetchConfgit(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to fetch config git repo: {}", e),
+                format!("Failed to fetch config git repo: {:?}", e),
             ),
             ReadConfigError::FailedToReadConfigFile(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to read config: {}", e),
+                format!("Failed to read config: {:?}", e),
             ),
             ReadConfigError::FailedToAddLorriesToDB(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to add lorries to DB: {}", e),
+                format!("Failed to add lorries to DB: {:?}", e),
             ),
             ReadConfigError::FailedToRemoveLorries(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to remove unneccessary lorries from DB: {}", e),
+                format!("Failed to remove unneccessary lorries from DB: {:?}", e),
             ),
             ReadConfigError::FailedDBTransaction(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("DB transaction failed: {}", e),
+                format!("DB transaction failed: {:?}", e),
             ),
         };
 
