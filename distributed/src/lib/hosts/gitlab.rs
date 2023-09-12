@@ -11,6 +11,23 @@ pub struct GitLabDownstream {
     pub gitlab_instance: gitlab::AsyncGitlab,
 }
 
+trait GitlabErrorReport {
+    fn report(self, why: impl Into<String>) -> Self;
+}
+
+impl<T, E> GitlabErrorReport for Result<T, E>
+where
+    E: std::error::Error,
+{
+    fn report(self, why: impl Into<String>) -> Self {
+        if let Err(e) = &self {
+            let why = why.into();
+            tracing::error!("{why} - {e} - {e:?}");
+        }
+        self
+    }
+}
+
 impl GitLabDownstream {
     #[tracing::instrument]
     pub(crate) async fn prepare_repo(
@@ -21,9 +38,11 @@ impl GitLabDownstream {
         match gitlab::api::projects::Project::builder()
             .project(repo_path)
             .build()
+            .report(format!("building project {repo_path}"))
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
             .query_async(&self.gitlab_instance)
             .await
+            .report(format!("querying project {repo_path}"))
         {
             Ok::<gitlab::types::Project, _>(project) => {
                 tracing::info!("Project {repo_path} exists in local GitLab already.");
@@ -33,13 +52,18 @@ impl GitLabDownstream {
                     if let Some(new_description) = metadata.description {
                         match gitlab::api::projects::EditProject::builder()
                             .project(repo_path)
-                            .description(new_description)
+                            .description(&new_description)
                             .build()
-                        {
+                            .report(format!(
+                                "building editproject for {repo_path}: {new_description}"
+                            )) {
                             Ok(query) => {
                                 query
                                     .query_async(&self.gitlab_instance)
                                     .await
+                                    .report(format!(
+                                        "running editproject for {repo_path}: {new_description}"
+                                    ))
                                     // handle errors by reporting and continuing on; updating project description is not critical!
                                     .map_or_else(
                                         |e| {
@@ -68,10 +92,12 @@ impl GitLabDownstream {
                             .project(repo_path)
                             .branch(&new_head)
                             .build()
+                            .report(format!("building createbranch {repo_path}:{new_head}"))
                         {
                             Ok(q) => q
                                 .query_async(&self.gitlab_instance)
                                 .await
+                                .report(format!("running createbranch {repo_path}:{new_head}"))
                                 .ok()
                                 .unwrap_or(()), //it's OK to fail this, that would just mean the branch already exists; that or networkk issues which shouldn't be a crashing issue. Plus a this could be updated by the incoming pull. PLUS it's just the default branch, not actual content
                             Err(e) => tracing::warn!(
@@ -82,12 +108,14 @@ impl GitLabDownstream {
 
                         match gitlab::api::projects::EditProject::builder()
                             .project(repo_path)
-                            .default_branch(new_head)
+                            .default_branch(&new_head)
                             .build()
+                            .report(format!("building editproject {repo_path}:{new_head}"))
                         {
                             Ok(q) => q
                                 .query_async(&self.gitlab_instance)
                                 .await
+                                .report(format!("running editproject {repo_path}:{new_head}"))
                                 .ok()
                                 .unwrap_or(()),
                             Err(e) => tracing::warn!(
@@ -114,6 +142,7 @@ impl GitLabDownstream {
                 let path_components = repo_path.components();
 
                 if path_components.len() < 2 {
+                    tracing::error!("Project path {repo_path} is too short!");
                     return Err(Box::new(PrepareRepoError::ProjectPathTooShort)
                         as Box<dyn std::error::Error + Send>);
                 }
@@ -124,9 +153,11 @@ impl GitLabDownstream {
                         gitlab::api::projects::Project::builder()
                             .project(repo_path)
                             .build()
+                            .report(format!("building project for get {repo_path}"))
                             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
                             .query_async(&self.gitlab_instance)
-                            .await;
+                            .await
+                            .report(format!("getting project {repo_path}"));
                     match existing_project {
                         Ok(ex) => Ok(ex),
                         Err(_) => {
@@ -145,9 +176,12 @@ impl GitLabDownstream {
                                 gitlab::api::projects::repository::branches::CreateBranch::builder()
                                     .project(repo_path)
                                     .branch(&head)
-                                    .build().map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                                    .build()
+                                    .report(format!("build createbranch for new project {repo_path}:{head}"))
+                                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
                                     .query_async(&self.gitlab_instance)
                                     .await
+                                    .report(format!("run createbranch for new project {repo_path}:{head}"))
                                     .ok();
                                 b.default_branch(head);
                             }
@@ -163,10 +197,18 @@ impl GitLabDownstream {
                             .lfs_enabled(true)
                             .auto_devops_enabled(false);
 
-                            b.build().map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?.query_async(&self.gitlab_instance).await
+                            b
+                                .build()
+                                .report(format!("build createproject for new project {repo_path}"))
+                                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                                .query_async(&self.gitlab_instance)
+                                .await
+                                .report(format!("run createproject for new project {repo_path}"))
                         }
                     }
-                }.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+                }
+                .report(format!("acquire created project {repo_path}"))
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
                 tracing::info!("Created {} project in local Gitlab.", repo_path);
                 gitlab::api::projects::EditProject::builder()
@@ -179,9 +221,11 @@ impl GitLabDownstream {
                     .wiki_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .snippets_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .build()
+                    .report(format!("building editproject for {repo_path}"))
                     .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
                     .query_async(&self.gitlab_instance)
                     .await
+                    .report(format!("Running editproject for {repo_path}"))
                     .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
                 tracing::info!("Set up fully {} project in local Gitlab.", repo_path);
@@ -221,9 +265,11 @@ impl GitLabDownstream {
                     let group: Group = match gitlab::api::groups::Group::builder()
                         .group(group_path.as_str())
                         .build()
+                        .report(format!("building group get for {group_path}"))
                         .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
                         .query_async(&self.gitlab_instance)
                         .await
+                        .report(format!("running group get for {group_path}"))
                     {
                         Ok::<gitlab::Group, _>(g) => {
                             tracing::debug!("Group {} was found!", &g.full_path);
@@ -250,11 +296,13 @@ impl GitLabDownstream {
                                     b.visibility(self.downstream_visibility);
 
                                     b.build()
+                                        .report(format!("Building creategroup for {group_name}"))
                                         .map_err(|e| {
                                             Box::new(e) as Box<dyn std::error::Error + Send>
                                         })?
                                         .query_async(&self.gitlab_instance)
                                         .await
+                                        .report(format!("Running creategroup for {group_name}"))
                                 }
                                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
