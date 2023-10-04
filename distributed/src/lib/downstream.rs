@@ -43,6 +43,9 @@ pub enum DownstreamSetup {
 
         /// Private access token to use for access to the GitLab API. Make sure that this has full access to the server you are mirroring to!
         private_token: String,
+
+        /// Permit insecure access to gitlab
+        insecure: bool,
     },
 }
 
@@ -75,6 +78,11 @@ pub enum PartialDownstreamSetup {
         #[arg(long = "gitlab-private-token")]
         #[serde(rename = "gitlab-private-token")]
         private_token: Option<String>,
+
+        /// Permit insecure access to gitlab (ie http rather than https)
+        #[arg(long = "gitlab-insecure-http")]
+        #[serde(rename = "gitlab-insecure-http")]
+        insecure: Option<bool>,
     },
 }
 
@@ -105,6 +113,7 @@ impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
                 hostname,
                 downstream_visibility,
                 private_token,
+                insecure,
             } => {
                 // gitlab API uses https so we should be OK
                 Ok(Self::Gitlab {
@@ -112,6 +121,7 @@ impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
                     downstream_visibility: downstream_visibility
                         .ok_or(DownstreamSetupError::InvalidVisibility)?,
                     private_token: private_token.ok_or(DownstreamSetupError::NoToken)?,
+                    insecure: insecure.unwrap_or(false),
                 })
             }
         }
@@ -147,11 +157,19 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                 hostname,
                 downstream_visibility,
                 private_token,
+                insecure,
             } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
-                gitlab_instance: gitlab::GitlabBuilder::new(hostname, private_token)
-                    .build_async()
-                    .await?,
+                gitlab_instance: if insecure {
+                    gitlab::GitlabBuilder::new(hostname, private_token)
+                        .insecure()
+                        .build_async()
+                        .await?
+                } else {
+                    gitlab::GitlabBuilder::new(hostname, private_token)
+                        .build_async()
+                        .await?
+                },
             })),
         }
     }

@@ -96,12 +96,14 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                         hostname: host_url,
                         downstream_visibility,
                         private_token,
+                        insecure,
                     }),
                     Some(PartialDownstreamSetup::Local { base_dir: _ }),
                 ) => Some(PartialDownstreamSetup::Gitlab {
                     hostname: host_url,
                     downstream_visibility,
                     private_token,
+                    insecure,
                 }),
                 (
                     Some(PartialDownstreamSetup::Local { base_dir }),
@@ -109,6 +111,7 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                         hostname: _,
                         downstream_visibility: _,
                         private_token: _,
+                        insecure: _,
                     }),
                 ) => Some(PartialDownstreamSetup::Local { base_dir }),
 
@@ -117,16 +120,19 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                         hostname: host_url_a,
                         downstream_visibility: downstream_visibility_a,
                         private_token: private_token_a,
+                        insecure: insecure_a,
                     }),
                     Some(PartialDownstreamSetup::Gitlab {
                         hostname: host_url_b,
                         downstream_visibility: downstream_visibility_b,
                         private_token: private_token_b,
+                        insecure: insecure_b,
                     }),
                 ) => Some(PartialDownstreamSetup::Gitlab {
                     hostname: host_url_a.or(host_url_b),
                     downstream_visibility: downstream_visibility_a.or(downstream_visibility_b),
                     private_token: private_token_a.or(private_token_b),
+                    insecure: insecure_a.or(insecure_b),
                 }),
             };
             PartialControllerArguments {
