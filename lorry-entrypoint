@@ -13,10 +13,10 @@ fi
 
 mkdir -p ~/.ssh
 
-if [[ -n "$LORRY_SSH_KEY" ]]; then
+if [[ -n "${LORRY_SSH_KEY:-""}" ]]; then
   echo Loading SSH key
   eval "$(ssh-agent -s)"
-  echo "$LORRY_SSH_KEY" | ssh-add -
+  echo "${LORRY_SSH_KEY}" | ssh-add -
 fi
 
 unset LORRY_SSH_KEY
@@ -45,7 +45,7 @@ unset LORRY_SSH_KEY
 ORIG_IFS=$IFS
 # split first on semicolon
 IFS=$';'
-for ITEM in $LORRY_SSH_KNOWN_HOSTS; do
+for ITEM in ${LORRY_SSH_KNOWN_HOSTS:-""}; do
   # now split on comma for the 3 separate sections
   # comma is used as does not exist in valid hostnames
   IFS=$','
