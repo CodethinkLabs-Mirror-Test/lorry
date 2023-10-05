@@ -1,13 +1,21 @@
-# Lorry 2 Rust rewrite
+# Lorry 2
 
-This is a re-implementation of the [Lorry](https://gitlab.com/CodethinkLabs/lorry/lorry) tool in Rust. This rewrite differs from the original in that it drops various features that are not used by previous users:
+Lorry 2 is a mirroring service primarily for git repositories, designed to allow for changes to upstream projects
+without affecting downstream dependencies. This is managed by tracking an upstream repository and pushing any changes to
+a separate repository held elsewhere, with manual intervention required to remove references or modify history.
+
+This project is currently under heavy development, and as such is still not complete. Also note that this version will
+not be a drop in replacement for the previous version of [Lorry], and as such will require some form of configuration
+changes to upgrade to this version.
+
+## Reimplementation in Rust
+
+Lorry 2 is a full reimplementation of the original [Lorry] tool in Rust.
+This implementation removes several features which had little to no uptake by users, such as:
 
 - No cascading configuration files
-- No bundling/tarballing of mirrors
-- Only supports `git` and raw file upstreams.
-
-
-It is currently not recommended you use this tool over the previous version as it is still not complete and subject to changes. Furthermore, it is not intended to function as a drop-in replacement.
+- No bundling or tarball-ing of mirrors
+- Dropping support for anything but `git` and raw file upstreams.
 
 # Dependencies
 
@@ -194,3 +202,4 @@ sqlite3 lorries.db '.read convert_from_yoyo.sql'
 Contributions that add database migrations or create, modify, or remove queries will be required to regenerate the `sqlx-data.json` file. This can be done by running 
 ```sqlx database create
 sqlx migrate run --source distributed/migrations```, to create a database with all the migrations, and then running `cargo sqlx prepare --merged`  as above to generate the JSON. The changes to this file should be tracked in Git.
+[Lorry]: https://gitlab.com/CodethinkLabs/lorry/lorry
