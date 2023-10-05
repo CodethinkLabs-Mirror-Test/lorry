@@ -17,6 +17,127 @@ This implementation removes several features which had little to no uptake by us
 - No bundling or tarball-ing of mirrors
 - Dropping support for anything but `git` and raw file upstreams.
 
+Note: For the rest of this documentation, when referring to Lorry this refers to the version in this repository, and not
+the previous implementation.
+
+# Usage
+
+Lorry is split into two applications: the controller and the worker. The controller is responsible for tracking the main
+mirror configuration (called `confgit`) and distributing work among the various workers.
+
+To configure Lorry completely, you require several pre-configured items and secrets:
+
+* GitLab Instance - this can be the public GitLab.com, or a self-hosted private instance.
+* Mirror Group (or subgroup) in GitLab - this will be where Lorry will store the mirrors.
+* GitLab Private Access Token - this should be attached to a user capable of creating subgroups and repositories in the
+  Mirror group
+* SSH Private Key - this will be used to push the git mirrors, and should be configured for the above user or a user who
+  will have write access to the created repositories.
+* Some repositories to mirror! How about this one?
+
+## Shared Configuration
+
+The following options are common to all applications:
+
+* `--config` No Default
+  * Location of an optional configuration file. The config file can contain any other options available on the
+    command line for each of the applications.
+  * This option is not available in the config file.
+* `--log-level` Default: `info`
+  * The logging output level for the application. Available options
+    are `debug`, `info`, `warning`, `error`, `critical` or `fatal`
+  * Config file: `log-level`
+
+## Controller Configuration
+
+The following options are unique to the controller. These can be provided either on the command line, or in a
+configuration file. Note that any options passed on the command line will take precedence over any options in the
+configuration file.
+
+* `--statedb` **Required**
+  * URI pointing to the backing database. Currently, this only supports a `sqlite` database. The URI should include
+    the `sqlite://` protocol identifier in this case. Example value for a database at `/db/sqlite.db` would
+    be `sqlite:///db/sqlite.db`. This option is required.
+  * Config file: `statedb`
+* `--port` Default: `3000`
+  * The port for the controller to listen on. This covers both user requests and worker communication.
+  * Config file: `port`
+* `--confgit-url` **Required**
+  * URL for the mirror configuration repository.
+  * Config file: `confgit-url`
+* `--confgit-branch` **Required**
+  * Branch to use for the mirror configuration repository.
+  * Config file: `confgit-url`
+* `--configuration-directory` Default: `.` (current directory)
+  * The local directory to clone the mirror configuration repository in to (as specified by `confgit-url`).
+  * Config file: `configuration-directory`
+* `--downstream` **Required**
+  * The "downstream" location to mirror to. Currently only accepts `gitlab` as the option.
+  * Config file: `downstream`
+
+Based on the setting of the `downstream` option, extra options are required. For the `gitlab` option:
+
+* `--hostname` **Required**
+  * The host name for the downstream host server. When configuring a worker, this should be the same as
+    the `downstream-base-url` for a worker.
+  * Config file: `hostname`
+* `--visibility` **Required**
+  * The visibility setting to use when the controller creates a repository for minions to mirror to.
+    Possible values are `public`, `internal` and `private`.
+  * Config file: `visibility`
+* `--gitlab-private-token` **Required**
+  * A Gitlab Personal Access Token (PAT) used for access to the gitLab API. This should be from the same gitlab
+    instance as specified in `hostname`. This token requires the ability to create repositories and groups on the
+    target gitlab.
+  * Config file: `gitlab-private-token`
+* `--gitlab-insecure-http` Default: `false`
+  * Allow connection to the GitLab API using http rather than https. Useful in self-hosted or containerized setups.
+  * Config file: `gitlab-insecure-http`
+
+### Configuration File Example
+
+The following is a bare-bones configuration file with all the options. This is written in TOML format
+
+```toml
+# Lorry Controller configuration
+
+# Database storing all state and error logs
+statedb = "sqlite://sqlite.db"
+
+# Port for the controller to listen on
+# port = 3000
+
+# Enable more logging
+# log-level = "info"
+
+# Mirror configuration
+confgit-url = "https://gitlab.com/mygroup/lorry2-mirror-config"
+confgit-branch = "main"
+
+# Directory to store the mirror configuration
+# configuration-directory = "."
+
+# Downstream mirror storage
+downstream = "gitlab"
+
+# GitLab specific downstream options
+hostname = "gitlab.com"
+visibility = "internal"
+gitlab-private-token = "GITLAB-PRIVATE-TOKEN"
+# Set to true if using over http
+# gitlab-insecure-http = false
+```
+
+## Worker Configuration
+
+*TODO*
+
+## Mirror Configuration
+
+*TODO*
+
+# Development
+
 # Dependencies
 
 Requires Rust and Cargo. other dependencies are handled by `cargo`. To handle raw-file mirrors, you should also have Git LFS installed on the machine running `lorry` and on your upstream.
@@ -24,54 +145,6 @@ Requires Rust and Cargo. other dependencies are handled by `cargo`. To handle ra
 Currently we also depend on `curl`, but have an issue to remove that dependency.
 
 # Usage
-
-
-## Configuring the controller
-
-The controller is a CLI program, with the following arguments:
-
-
-* `--statedb` - URI pointing to the backing database. Currently, this only supports a `sqlite` database. The URI should include the `sqlite://` protocol identifier in this case.
-
-* `--confgit-url` A URI to a git repository containing the information on what mirrors to manage.
-
-* `--configuration-directory` The local directory to use when mirroring the git repository specified by `confgit-url`. Defaults to the current directory.
-
-* `--confgit-branch` The branch of the repo at `confgit-url` to check for mirroring information.
-
-* `--port` The port to listen on for endpoint requests and communicating with minions. This defaults to 3000.
-
-
-You must also specify the downstream host. Currently, the only option is `gitlab`, which should be
-supplied as the keyword by itself. This can be specified on the command line or the configuration file, and can
-even be partially specified in one and the config completed in the other.
-
-Selecting the `gitlab` downstream means the following options must also be supplied immediately after it:
-
-* `--hostname` The host name for the downstream host server. This should agree with the minion's `--downstream-base-url` argument.
-
-* `--visibility` The visibility setting to use when the controller creates a repository for minions to mirror to. Possible values are `public`, `internal` and `private`.
-
-* `--gitlab-private-token` A token used for access to the gitLab API. Make sure that it has the correct permissions to operate in the host group specified in `host-url`, including the ability to create new subgroups and repositories.
-
-* `--config` File path to a configuration file that can be used to specify further configuration not specified on the command line. 
-
-### Config file
-
-The config file specified by `--config` is a TOML file with the keys corresponding to the command-line argument names. Every option on the command line can be specified in this file, except for `--config` (You may not have config files build off one another recursively). Also note that if an option is given on the command line and in the config file, the value given on the command line takes precedence. In addition, if you wish to supply the downstream type, you must supply the identifier as the value in a key-value pair with the key "downstream" (see the example config below).
-
-An example config file could look like this:
-
-```
-statedb = "sqlite://mydb.db"
-confgit-url = "https://www.my-git-host.tld/confgit.git"
-confgit-branch = "main"
-downstream="gitlab"
-host-url = "https://my-gitlab-instance.tld/mirror_group"
-visibility = "public"
-gitlab-private-token="GITLAB_ACCESS_TOKEN"
-```
-
 
 ### CONFGIT
 
@@ -201,5 +274,10 @@ sqlite3 lorries.db '.read convert_from_yoyo.sql'
 
 Contributions that add database migrations or create, modify, or remove queries will be required to regenerate the `sqlx-data.json` file. This can be done by running 
 ```sqlx database create
-sqlx migrate run --source distributed/migrations```, to create a database with all the migrations, and then running `cargo sqlx prepare --merged`  as above to generate the JSON. The changes to this file should be tracked in Git.
+sqlx migrate run --source distributed/migrations
+```
+
+to create a database with all the migrations, and then running `cargo sqlx prepare --merged`  as above to generate the
+JSON. The changes to this file should be tracked in Git.
+
 [Lorry]: https://gitlab.com/CodethinkLabs/lorry/lorry
