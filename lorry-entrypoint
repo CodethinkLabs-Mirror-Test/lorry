@@ -6,17 +6,17 @@ set -e
 
 mkdir -p ~/.ssh
 
-if [ ! -z "$LORRY_SSH_KEY" ]; then
+if [[ -n "$LORRY_SSH_KEY" ]]; then
   echo Loading SSH key
-  eval $(ssh-agent -s)
+  eval "$(ssh-agent -s)"
   echo "$LORRY_SSH_KEY" | ssh-add -
 fi
 
 IFS=' |:|;' read -ra HOSTS <<< "$LORRY_SSH_KNOWN_HOSTS"
 for hostname in "${HOSTS[@]}"; do
-  if [ ! -z "$hostname" ]; then
-    echo Running ssh-keyscan for $hostname
-    ssh-keyscan -H $hostname  >> ~/.ssh/known_hosts
+  if [[ -n "${hostname}" ]]; then
+    echo "Running ssh-keyscan for ${hostname}"
+    ssh-keyscan -H "{$hostname}"  >> ~/.ssh/known_hosts
   fi
 done
 
