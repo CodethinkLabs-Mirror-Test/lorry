@@ -128,6 +128,103 @@ gitlab-private-token = "GITLAB-PRIVATE-TOKEN"
 # gitlab-insecure-http = false
 ```
 
+### User Endpoints
+
+The following endpoints are available for users to interact with the controller.
+
+#### Health Check
+
+`GET /1.0/health-check`
+
+Returns `200 OK` if there are no issues, or an error message if something is wrong.
+
+#### Read Configuration
+
+`GET /1.0/read-configuration`
+
+This endpoint will cause the controller to clone or update the mirror configuration repository.
+
+Example output:
+
+```text
+"Configuration has been updated!"
+```
+
+#### List Jobs
+
+`GET /1.0/list-jobs`
+
+Lists of all the jobs that have been run by workers.
+
+Example output:
+
+```json
+[
+  {
+    "id": 1,
+    "path": "lorry-mirrors/github/octocat/hello-world",
+    "exit_status": {
+      "Finished": {
+        "exit_code": 0,
+        "disk_usage": 311296
+      }
+    },
+    "host": "worker-0"
+  }
+]
+```
+
+#### List Lorries
+
+`GET /1.0/list-lorries`
+
+Lists all the lorries configured on the controller.
+
+Example Output:
+
+```json
+[
+  {
+    "path": "lorry-mirrors/github/octocat/hello-world",
+    "name": "lorry-mirrors/github/octocat/hello-world",
+    "spec": {
+      "type": "git",
+      "url": "https://github.com/octocat/Hello-World.git",
+      "check-certificates": true,
+      "refspecs": null
+    },
+    "running_job": null,
+    "last_run": 1696523383,
+    "interval": "PT60S",
+    "lorry_timeout": "PT60S",
+    "last_run_results": {
+      "Finished": {
+        "exit_code": 0,
+        "disk_usage": 311296
+      }
+    },
+    "last_run_output": "...",
+    "purge_before": 1696512967
+  }
+]
+```
+
+#### Purge
+
+`POST /1.0/purge`
+
+Sets the worker repositories to be purged before mirroring again. This has no effect against the downstream repository.
+
+#### Report Errors
+
+`GET /1.0/errors`
+
+Returns a json array of all errors from workers and the controller.
+
+#### Remove Ghost Jobs
+
+`GET /1.0/remove-ghost-jobs`
+
 ## Worker Configuration
 
 *TODO*
