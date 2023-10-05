@@ -32,7 +32,7 @@ case "${LORRY_MODE:-controller}" in
             exit 1
         fi
         echo "Starting lorry-controller..."
-        exec lorry-controller --config /config/controller.conf
+        exec lorry-controller --config "${LORRY_CONTROLLER_CONFIG:-/config/controller.conf}"
     ;;
     worker)
         if ! test -r /config/worker.conf; then
@@ -40,7 +40,7 @@ case "${LORRY_MODE:-controller}" in
             exit 1
         fi
         echo "Starting lorry-worker..."
-        exec lorry-worker --config /config/worker.conf
+        exec lorry-worker --config "${LORRY_WORKER_CONFIG:-/config/worker.conf}"
     ;;
     *)
         echo "Unknown mode '${LORRY_MODE}'"
