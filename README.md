@@ -35,6 +35,15 @@ To configure Lorry completely, you require several pre-configured items and secr
   will have write access to the created repositories.
 * Some repositories to mirror! How about this one?
 
+If you are running the binaries directly rather than using the docker container, then you will also need the following
+installed:
+
+* `git`
+* `git-lfs`
+* `curl`
+* `libcurl`
+* `libssl`
+
 ## Shared Configuration
 
 The following options are common to all applications:
