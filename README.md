@@ -96,7 +96,7 @@ Based on the setting of the `downstream` option, extra options are required. For
 
 ### Configuration File Example
 
-The following is a bare-bones configuration file with all the options. This is written in TOML format
+The following is a basic configuration file with all the options. This is written in TOML format
 
 ```toml
 # Lorry Controller configuration
@@ -259,7 +259,85 @@ Example Output:
 
 ## Worker Configuration
 
-*TODO*
+The following options are unique to the worker. These can be provided either on the command line or in a configuration
+file. Note that any options passed ont he command line will take precedence over the configuration file.
+
+* `--controller-address` Default: `http://0.0.0.0:3000`
+  * URL of the controller for this worker. Used for requesting jobs.
+  * Config file: `controller-address`
+* `--controller-timeout` Default: `10`
+  * Timeout for response from controller.
+  * Config file: `controller-timeout`
+* `--sleep` Default: Random time between 30 and 60 seconds
+  * Time to sleep between requests for jobs from the controller.
+  * Config file: `sleep`
+* `--working-area` Default: `workd`
+  * Directory to perform mirroring operations inside.
+  * Config file: `working-area`
+* `--downstream-base-url` **Required**
+  * Base URL of the downstream host. This only needs the base URL such as `git@gitlab.com`, any further groups and paths
+    will be appended before pushing.
+  * Config file: `downstream-base-url`
+* `--repack` Default: `true`
+  * Whether to run `git gc` on mirrored repos before pushing to the downstream mirror.
+  * Config file: `repack`
+* `--keep-multiple-backups` Default: `false`
+  * Store a timestamped backup of the repository folder after mirroring
+  * Config file: `keep-multiple-backups`
+* `--push-option` Optional
+  * Additional push option arguments to pass to git during `git push` stage. See [git push documentation] for details on
+    what options are available. This option can be specified multiple times on both command line and in config file.
+  * Config file: `push-option`
+* `--check-certificates` Default: `true`
+  * Whether to validate upstream SSL/TLS certificates for mirrors.
+  * Config file: `check-certificates`
+* `--pull-only` Default: `false`
+  * Disable push to downstream repository. Only really useful for debugging purposes.
+  * Config file: `pull-only`
+* `--verbose` Default: `false`
+  * Print mirroring logs to stderr. Mirroring logs are only sent to the controller by default.
+  * Config file: `verbose`
+
+### Configuration File Example
+
+The following is a basic configuration file with all available options. This is written in TOML format.
+
+```toml
+# Lorry Worker configuration
+
+# Controller address for this worker
+# controller-address = "http://0.0.0.0:3000"
+# Timeout for response from the controller
+# controller-timeout = 10
+
+# Time to wait between requests for work to the controller
+# sleep = 30
+
+# Main working directory for mirrors
+# working-area = "workd"
+
+# Base URL of target git instance
+downstream-base-url = "ssh://git@gitlab.com"
+
+# Run garbage collection on the mirror before pushing downstream
+# repack = true
+
+# Keep a timestamped backup of each mirror attempt
+# keep-multiple-backups = false
+
+# Extra options to pass to git push
+# push-option = "some-option"
+# push-option = "another-option"
+
+# Validate upstream SSL/TLS certificates
+# check-certificates = true
+
+# Disable pushing to downstream
+# pull-only = false
+
+# Print mirror logging to stderr
+# verbose = false
+```
 
 ## Mirror Configuration
 
@@ -334,63 +412,6 @@ raw-file-mirror-name:
 
 Again, remember that a block in `lorry-controller.conf` can include multiple mirror config files, and a mirror config file can specify multiple mirror blocks.
 
-
-## Configuring the minion(s)
-
-The minion can be configured through command-line arguments, as well as a configuration TOML file that can be specified on the command line.
-
-### Command line arguments
-The following arguments can be supplied to the minion:
-
-* `--working-area` The path the minion will use to store its internal intermediate repositories, from which will be pushed to the downstream. This defaults to `workd`
-
-* `--downstream-base-url` The base URL of the downstream host. For example `git@gitlab.com:` If none is supplied, it will try to mirror to the local directory. The full path
-of the target lorry will be appended to this before Git is asked to push to that
-location.
-
-* `--pull-only` If this is set (it is unset by default), the minion will not push its mirrors to a downstream. This only exists for debugging purposes, you probably should not use it.
-
-* `--verbose` Also print mirroring logs to stderr, rather than just sending to the controller. disabled by default, logs are just sent to the controller.
-
-* `--repack` Disabled by default. If set, runs `git gc` on updated repos before pushing downstream.
-
-* `--keep-multiple-backups` Disabled by default. If set, stores timestamped backups of old versions of the internal repository.
-
-* `--push-option` Can supply this argument multiple times. These values of this argument are used as axtra arguments when the minion calls `git push`.
-
-* `--check-certs` If set, will check SSL certificates when download `raw-file` upstreams.
-
-* `--controller-address` The URL of the controller the minion will try to communcate with to get mirroring jobs from. Defaults to `http://0.0.0.0:3000`
-
-* `--controller-timeout` The timout (in seconds) for requests to the controller. 10 seconds if unset.
-
-* `--sleep` The length of time (in seconds) the minion will wait for if it does not receive a job when requesting one from the controller. Unset or 0 values give this a random value between 30 and 60 seconds, chosen at start-time.
-
-* `--config` The path to the configuration file to supply more configuration to the minion program. See the next section for information on the file. 
-
-
-### Config file arguments
-
-Arguments supplied on the command line take precedence over arguments supplied
-in the config file. These are supplied in the TOML format, with keys corresponding
-to the command-line arguments of the same name.
-
-Any CLI argument can be provided in a config file, except for `--config` itself
-(you cannot have config files recursively build on one another).
-
-Note that `--push-option` can be supplied multiple times, as it can on the command
-line, and is is concatenated with `--push-option`s set on the command line, rather
-than being overwritten like other options.
-
-An example config file would be:
-
-```
-downstream-base-url = "ssh://git@gitlab.com"
-working-area = "data/working-area"
-verbose = false
-```
-
-
 ## DB setup instructions
 To compile the distributed lorry system, you may need to rebuild the `sqlx-data.json` file, which contains information about the database necessary for SQLX to typecheck your code against. To do this, you will need to run `cargo sqlx prepare --merged` before compilation. Note that you may need to pass `--workspace`,instead, as SQLX are moving between the two flag names. 
 
@@ -410,3 +431,4 @@ to create a database with all the migrations, and then running `cargo sqlx prepa
 JSON. The changes to this file should be tracked in Git.
 
 [Lorry]: https://gitlab.com/CodethinkLabs/lorry/lorry
+[git push documentation]: https://git-scm.com/docs/git-push#Documentation/git-push.txt---push-optionltoptiongt
