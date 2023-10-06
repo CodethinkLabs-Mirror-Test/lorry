@@ -341,7 +341,97 @@ downstream-base-url = "ssh://git@gitlab.com"
 
 ## Mirror Configuration
 
-*TODO*
+The mirror configuration is where the link between upstream repositories and downstream mirrors are defined. There are
+some basic requirements for this:
+
+* Must be a git repository
+* Must have a JSON file called `lorry-controller.conf` in the root of the repository.
+
+The repository is specified in the `confgit-url` and `confgit-branch` settings for the controller, and is cloned or
+updated when the **Read Configuration** endpoint is accessed.
+
+### Lorry Controller Configuration
+
+The main `lorry-controller.conf` file consists of a list of objects, containing the following keys and values:
+
+* `type` - String that should be set to `lorries`.
+* `interval` - String in ISO8601 duration format. For example `PT3H` corresponds to a 3-hour duration. Specifies the
+  interval for mirroring the lorries in this group.
+* `timeout` - String in ISO8601 duration format, see `interval`. If mirroring any of the lorries in this group takes
+  longer than the timeout, it will be cancelled.
+* `prefix` - String specifying the downstream group prefix. This is prefixed to the individual lorry names in this group
+  on the downstream repository.
+* `globs` - Array of Strings specifying the file globs containing the individual lorry configurations. For example,
+  the `folder/*.lorry` example given will look for all `.lorry` files in the `folder` directory (
+  relative to the `lorry-controller.conf` file)
+
+An example configuration file would look like this:
+
+```json
+[
+  {
+    "type": "lorries",
+    "interval": "PT1M",
+    "timeout": "PT1M",
+    "prefix": "lorry-mirrors/github",
+    "globs": [
+      "github.lorry"
+    ]
+  }
+]
+```
+
+This would mirror any repositories specified in a `github.lorry` file every minute.
+
+The individual lorry mirror configurations are YAML files. These are in the form:
+
+```yaml
+mirror-name:
+  type: mirror type
+  # further mirror config
+```
+
+The mirror type currently can be either `git` or `raw-file`. This determines the extra mirror configuration required.
+
+When the mirror type is `git`, the extra configuration options are:
+
+* `url` **Required** - String of the git URL for the repository.
+* `check-certificates` Default: `true` - Boolean if the SSL/TLS certificate for the specific repository should be
+  checked. If the worker level `check-certificates` option is set to false, this will not turn the checking of
+  certificates back on, it can only disable the checking of certificates for the current mirror.
+* `refspecs` Optional - Currently unused.
+
+When the mirror type is `raw-file`, the extra configuration options are:
+
+* `urls` **Required** - List of URL mappings, with the following keys:
+  * `url` **Required** - String of the file URL to download.
+  * `destination` **Required** - String of the filename to write to.
+* `check-certificates` Default: `true` - Boolean if the SSL/TLS certificate for the files should be checked. If the
+  worker level `check-certificates` option is set to false, this will not turn the checking of certificates back on, it
+  can only disable the checking of certificates for the current mirror.
+* `refspecs` Optional - Currently unused.
+
+With the above, an example lorry mirror configuration could look like the following:
+
+```yaml
+octocat/hello-world:
+  type: git
+  url: https://github.com/octocat/Hello-World.git
+
+raw-files:
+  type: raw-file
+  urls:
+    - destination: first_file.tar
+      url: https://my-file-host.tld/directory/more-directory/file.tar
+    - destination: some_folder/another_file.tar
+      url: https://my-file-host.tld/directory/another_file.tar
+```
+
+If this was used with the controller configuration above, then the two repositories created in your gitlab group would
+be at:
+
+* `lorry-mirrors/github/octocat/hello-world`
+* `lorry-mirrors/github/raw-files`
 
 # Development
 
@@ -350,67 +440,6 @@ downstream-base-url = "ssh://git@gitlab.com"
 Requires Rust and Cargo. other dependencies are handled by `cargo`. To handle raw-file mirrors, you should also have Git LFS installed on the machine running `lorry` and on your upstream.
 
 Currently we also depend on `curl`, but have an issue to remove that dependency.
-
-# Usage
-
-### CONFGIT
-
-When the controller is run, the admin should send a GET request to its `/1.0/read-configuration` endpoint. This will fetch the configuration repository and read the configuration inside of it, informing the controller what mirrors it should manage. If this configuration is updated, the endpoint should be accessed again so that the controller can see the update.
-
-The repository specifed by `confgit-url` (and `confgit-branch`) must contain a file called `lorry-controller.conf` at its root. This is a JSON file of the following form:
-```
-[
-  {
-    "type": "lorries",
-    "interval": "foo",
-    "timeout": "bar",
-    "prefix": "group/subgroup/subsubgroup",
-    "globs": [
-      "folder/*.lorry"
-    ]
-  },
-...
-]
-```
-
-A list of maps, each corresponding to some set of mirrors that will be mirrored. Each set of mirrors will be mirrored into the same group. The fields of the map are as follows:
-
-* `type` - should always be set to "lorries". This is some historical baggage and potentially should be removed.
-* `interval` - a string in ISO8601 duration format. i.e "PT3H", meaning 3 hours. The mirrors this block specified will be attempted to be mirrored at the interval specified.
-* `timeout` - a string in ISO8601 duration format, see `interval`. If a mirroring operation of a mirror in this repository takes longer than the specified duration, it will be cancelled.
-* `prefix` - All the mirrors specified by this block will be mirrored under the path specified. This is appended to the mirror host base URI, so will generally correspond to the subgroup path the mirrors will be stored under
-* `globs` - The list of mirror specification files that will be used for the mirroring operations. This can use glob syntax. For example, the `folder/*.lorry` example given will look for all `.lorry` files in the `folder` directory (relative to the `lorry-controller.conf` file)
-
-Each mirror config file specified in `globs` will be mirrored to a subgroup under the paths listed in `prefix`, with a name corresponding to that of the file. A mirror config file is a YAML file listing some set of repositories to mirror. Each mirro specification takes the following form:
-```
-mirror-name:
-    type: 
-    ...
-```
-
-there can be multiple mirrors in a file, each listed as a seperate block. The name of each block (in the example, `mirror-name`) is the name of the repository that will be created under the group corresponding to the config file file, in which the mirror will be stored. The contents of each block depend on the type of repository being mirroed, which is decided by the `type` field, which has two possible values; `git` and `raw-files`.
-
-In the case of `type: git`, the block has an extra `url` field, who's value is the URL of the remote git repository to be mirrored. Such a block would look like:
-
-```
-git-mirror-name:
-    type: git
-    url: http://my-git-host.tld/group/repo.git
-```
-
-In the case of `type: raw-file`, the block has a `urls` field, who's value is a list of blocks. Each block has two fields, `url`; the URL of the raw file to be mirrored, and `destination`; a relative path, which is where the file will be mirrored to relative to the mirror repository root. a raw-file block looks like:
-
-```
-raw-file-mirror-name:
-    type: raw-file
-    urls:
-        - destination: first_file
-          url: https://my-file-host.tld/directory/more-directory/file.tar
-        - destination: another_file/subdir
-          url: https://my-file-host.tld/directory/another_file.tar
-```
-
-Again, remember that a block in `lorry-controller.conf` can include multiple mirror config files, and a mirror config file can specify multiple mirror blocks.
 
 ## DB setup instructions
 To compile the distributed lorry system, you may need to rebuild the `sqlx-data.json` file, which contains information about the database necessary for SQLX to typecheck your code against. To do this, you will need to run `cargo sqlx prepare --merged` before compilation. Note that you may need to pass `--workspace`,instead, as SQLX are moving between the two flag names. 
