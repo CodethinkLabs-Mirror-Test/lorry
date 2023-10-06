@@ -215,15 +215,47 @@ Example Output:
 
 Sets the worker repositories to be purged before mirroring again. This has no effect against the downstream repository.
 
+Example Output:
+
+```text
+Repo has been marked for deletion from local systems
+```
+
 #### Report Errors
 
 `GET /1.0/errors`
 
 Returns a json array of all errors from workers and the controller.
 
+Example Output:
+
+```json
+[
+  {
+    "error_message": "Some Error Message",
+    "endpoint": "",
+    "timestamp": 1696513195,
+    "for_lorry": "lorry-mirrors/github/octocat/hello-world"
+  }
+]
+```
+
 #### Remove Ghost Jobs
 
 `GET /1.0/remove-ghost-jobs`
+
+Removes active jobs which have been running for longer than expected. Checks if a worker has missed several mirroring
+cycles and removes any jobs attached to that worker for others to pick up.
+
+Example Output:
+
+```json
+{
+  "stopped_ghosts": [],
+  "failed_to_stop": [],
+  "failed_to_check": []
+}
+```
 
 ## Worker Configuration
 
