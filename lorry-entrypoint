@@ -1,27 +1,70 @@
 #!/bin/bash
 
-set -e
+set -euo pipefail
+
+DEBUG=${DEBUG:-""}
+TRACE=${TRACE:-""}
+
+if [[ ${TRACE} ]]; then
+  set -x
+fi
 
 # Firstly, acquire the SSH settings we might be needing
 
 mkdir -p ~/.ssh
 
-if [ ! -z "$LORRY_SSH_KEY" ]; then
+if [[ -n "${LORRY_SSH_KEY:-""}" ]]; then
   echo Loading SSH key
-  eval $(ssh-agent -s)
-  echo "$LORRY_SSH_KEY" | ssh-add -
+  eval "$(ssh-agent -s)"
+  echo "${LORRY_SSH_KEY}" | ssh-add -
 fi
 
-IFS=' |:|;' read -ra HOSTS <<< "$LORRY_SSH_KNOWN_HOSTS"
-for hostname in "${HOSTS[@]}"; do
-  if [ ! -z "$hostname" ]; then
-    echo Running ssh-keyscan for $hostname
-    ssh-keyscan -H $hostname  >> ~/.ssh/known_hosts
-  fi
-done
+unset LORRY_SSH_KEY
+
+## Setup Known Hosts
+#
+# For ease of use, support automatic setting of Known Hosts file for SSH.
+# Note that this is not the most secure method, and providing your own customised
+# known_hosts file would be recommended.
+#
+# Supports a list of domains seperated by semicolon (;). Also supports a port, and
+# extra options to pass to ssh-keyscan.
+#
+# Just Gitlab
+#   LORRY_SSH_KNOWN_HOSTS="gitlab.com"
+# Gitlab and a custom gitlab host
+#   LORRY_SSH_KNOWN_HOSTS="gitlab.com;gitlab.example.com"
+# Custom gitlab host on a custom port
+#   LORRY_SSH_KNOWN_HOSTS="gitlab.example.com,32022"
+# GitLab and custom host, with custom port and only usable by IPv4
+#   LORRY_SSH_KNOWN_HOSTS="gitlab.com;gitlab.example.com,32022,-4"
+#
+# Note that the extra options at the end are passed as is, make sure they are
+# valid for ssh-keyscan and from a trusted source.
+
+if [[ -n "${LORRY_SSH_KNOWN_HOSTS:-""}" ]]; then
+  ORIG_IFS=$IFS
+  # split first on semicolon
+  IFS=$';'
+  for ITEM in ${LORRY_SSH_KNOWN_HOSTS}; do
+    # now split on comma for the 3 separate sections
+    # comma is used as does not exist in valid hostnames
+    IFS=$','
+    read -r HOST PORT OPTS <<< "$ITEM"
+    if [[ ${DEBUG} ]]; then
+      echo "Host: ${HOST}"
+      echo "Port: ${PORT}"
+      echo "Opts: ${OPTS}"
+    fi
+
+    # We allow splitting for OPTS so can pass custom options for ssh-keyscan
+    # shellcheck disable=SC2086
+    ssh-keyscan -H ${OPTS} ${PORT:+-p "${PORT}"} "${HOST}" >> ~/.ssh/known_hosts
+  done
+  IFS=$ORIG_IFS
+fi
 
 unset LORRY_SSH_KNOWN_HOSTS
-unset LORRY_SSH_KEY
 
 # If nobody tells us otherwise, we run in controller mode
 
@@ -32,7 +75,7 @@ case "${LORRY_MODE:-controller}" in
             exit 1
         fi
         echo "Starting lorry-controller..."
-        exec lorry-controller --config /config/controller.conf
+        exec lorry-controller --config "${LORRY_CONTROLLER_CONFIG_FILENAME:-/config/controller.conf}"
     ;;
     worker)
         if ! test -r /config/worker.conf; then
@@ -40,7 +83,7 @@ case "${LORRY_MODE:-controller}" in
             exit 1
         fi
         echo "Starting lorry-worker..."
-        exec lorry-worker --config /config/worker.conf
+        exec lorry-worker --config "${LORRY_WORKER_CONFIG_FILENAME:-/config/worker.conf}"
     ;;
     *)
         echo "Unknown mode '${LORRY_MODE}'"
