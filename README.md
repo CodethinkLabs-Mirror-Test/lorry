@@ -478,6 +478,60 @@ sqlx migrate run --source distributed/migrations
 to create a database with all the migrations, and then running `cargo sqlx prepare --merged` as above to generate the
 JSON. The changes to this file should be tracked in Git.
 
+# Migration from Lorry 1
+
+The biggest difference between Lorry 1 and Lorry 2 are the configuration files, both for the workers and controller (or
+webapp in Lorry 1) as well as the confgit repo. Thankfully as the controller configuration for Lorry 2 includes a
+branch, this can be used to make migration easier.
+
+## Confgit Migration
+
+The first step will be to migrate the confgit configuration. For this, if your individual lorries are in yaml format,
+then nothing is going to need to be changed. The biggest change is to the root `lorry-configuration.conf` where several
+options have changed. The steps to go through are:
+
+1. Convert any JSON based lorry configs to YAML.
+2. Convert the `lorry-configuration.conf` file:
+
+* `type` stays the same (the value `lorries`)
+* `interval` convert to ISO8601 Duration format
+* `lorry-timeout` convert to ISO8601 Duration format and rename key `timeout`
+* `prefix` stays the same
+* `globs` stays the same
+* any other keys should be discarded (but will be ignored if left)
+
+This can all be done in a separate branch to your main configuration, allowing for quick rollback in case of an issue.
+
+## Controller Configuration
+
+The controller migration will be taking some values from the webapp configuration. Using our example configuration
+above, you will want to pull the following information from your webapp config:
+
+* `confgit-url` Copy this over (should be the same repo as you edited in the previous migration step)
+* `confgit-branch` Set this to your new branch with the migrated configuration
+* `hostname` Take the hostname from the `downstream-http-url`, removing any scheme prefix (such as `https://`)
+* `visibility` Use the value of `downstream-visibility`
+* `gitlab-private-token` Copy from value of the same name (or create a new one specifically for lorry 2!)
+* `configuration-directory` If set, copy this across as well, or change as needed.
+
+Check over the other settings available for the controller as well, there are several which did not exist on Lorry 1.
+
+## Worker Configuration
+
+The worker migration will take some values from the original minion config. Note that your config may be split across
+multiple files (which is not supported in Lorry 2). Using our example configuration from above, you will want to pull
+the following values:
+
+* `downstream-base-url` Pull this from the `mirror-base-url-*` values. Lorry 2 does not support different push and fetch
+  domains.
+* `working-area` Copy this setting across or modify as needed for the new deployment
+* `controller-address` Build this from the `webapp-host` and `webapp-port`
+* `controller-timeout` Copy from `webapp-timeout`
+* `working-area` Copy from `lorry-working-area`
+
+Check the other available options as well, and then your worker config is ready. With these configurations ready, you
+can now deploy Lorry 2!
+
 [Lorry]: https://gitlab.com/CodethinkLabs/lorry/lorry
 
 [git push documentation]: https://git-scm.com/docs/git-push#Documentation/git-push.txt---push-optionltoptiongt
