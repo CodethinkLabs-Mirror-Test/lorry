@@ -451,7 +451,7 @@ be at:
 ## Dependencies
 
 Requires Rust and Cargo. other dependencies are handled by `cargo`. To handle raw-file mirrors, you should also have Git
-LFS installed on the machine running `lorry` and on your upstream.
+LFS installed on the machine running `lorry-worker` and on your upstream.
 
 Currently, we also depend on `curl`, but have an issue to remove that dependency.
 
