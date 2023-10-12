@@ -80,8 +80,12 @@ configuration file.
 * `--configuration-directory` Default: `.` (current directory)
   * The local directory to clone the mirror configuration repository in to (as specified by `confgit-url`).
   * Config file: `configuration-directory`
-* `--downstream` **Required**
-  * The "downstream" location to mirror to. Currently only accepts `gitlab` as the option.
+
+The following positional commands exist on the controller:
+
+* `downstream`
+  * The "downstream" location to mirror to. Currently only accepts `gitlab` as the option. This is a positional
+    command, so would be called as `lorry-controller <options> gitlab`
   * Config file: `downstream`
 
 Based on the setting of the `downstream` option, extra options are required. For the `gitlab` option:
