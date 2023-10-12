@@ -167,7 +167,7 @@ Example output:
 
 `GET /1.0/list-jobs`
 
-Lists of all the jobs that have been run by workers.
+Lists of all the jobs that have been given to workers.
 
 Example output:
 
