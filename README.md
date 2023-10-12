@@ -418,7 +418,7 @@ When the mirror type is `raw-file`, the extra configuration options are:
 
 * `urls` **Required** - List of URL mappings, with the following keys:
   * `url` **Required** - String of the file URL to download.
-  * `destination` **Required** - String of the filename to write to.
+  * `destination` **Required** - String of the directory to store the downloaded file in.
 * `check-certificates` Default: `true` - Boolean if the SSL/TLS certificate for the files should be checked. If the
   worker level `check-certificates` option is set to false, this will not turn the checking of certificates back on, it
   can only disable the checking of certificates for the current mirror.
@@ -434,9 +434,9 @@ octocat/hello-world:
 raw-files:
   type: raw-file
   urls:
-    - destination: first_file.tar
+    - destination: target-directory
       url: https://my-file-host.tld/directory/more-directory/file.tar
-    - destination: some_folder/another_file.tar
+    - destination: another-target-directory
       url: https://my-file-host.tld/directory/another_file.tar
 ```
 
