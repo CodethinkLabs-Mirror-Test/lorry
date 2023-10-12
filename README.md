@@ -298,8 +298,9 @@ file. Note that any options passed ont he command line will take precedence over
   * Store a timestamped backup of the repository folder after mirroring
   * Config file: `keep-multiple-backups`
 * `--push-option` Optional
-  * Additional push option arguments to pass to git during `git push` stage. See [git push documentation] for details on
-    what options are available. This option can be specified multiple times on both command line and in config file.
+  * Additional push option arguments to pass to git during `git push` stage. See [git push documentation]
+    and [GitLab push options][gitlab-push-options] for details on what options are available. This option can be
+    specified multiple times on both command line and in config file.
   * Config file: `push-option`
 * `--check-certificates` Default: `true`
   * Whether to validate upstream SSL/TLS certificates for mirrors.
@@ -499,7 +500,7 @@ options have changed. The steps to go through are:
 
 * `type` stays the same (the value `lorries`)
 * `interval` convert to ISO8601 Duration format
-* `lorry-timeout` convert to ISO8601 Duration format and rename key `timeout`
+* `lorry-timeout` convert to ISO8601 Duration format and rename key `timeout`. This is now a required key.
 * `prefix` stays the same
 * `globs` stays the same
 * any other keys should be discarded (but will be ignored if left)
@@ -518,7 +519,8 @@ above, you will want to pull the following information from your webapp config:
 * `gitlab-private-token` Copy from value of the same name (or create a new one specifically for lorry 2!)
 * `configuration-directory` If set, copy this across as well, or change as needed.
 
-Check over the other settings available for the controller as well, there are several which did not exist on Lorry 1.
+Check over the other settings available for the controller as well, there are several which did not exist on Lorry 1 and
+are mandatory, such as `statedb`.
 
 ## Worker Configuration
 
@@ -539,3 +541,5 @@ can now deploy Lorry 2!
 [Lorry]: https://gitlab.com/CodethinkLabs/lorry/lorry
 
 [git push documentation]: https://git-scm.com/docs/git-push#Documentation/git-push.txt---push-optionltoptiongt
+
+[gitlab-push-options]: https://docs.gitlab.com/ee/user/project/push_options.html
