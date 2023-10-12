@@ -99,9 +99,9 @@ Based on the setting of the `downstream` option, extra options are required. For
     Possible values are `public`, `internal` and `private`.
   * Config file: `visibility`
 * `--gitlab-private-token` **Required**
-  * A Gitlab Personal Access Token (PAT) used for access to the gitLab API. This should be from the same gitlab
-    instance as specified in `hostname`. This token requires the ability to create repositories and groups on the
-    target gitlab.
+  * A GitLab Personal Access Token (or Project Access Token) used for access to the GitLab API. This should be from the
+    same GitLab instance as specified in `hostname`. This token requires the ability to create repositories and groups
+    on the target GitLab.
   * Config file: `gitlab-private-token`
 * `--gitlab-insecure-http` Default: `false`
   * Allow connection to the GitLab API using http rather than https. Useful in self-hosted or containerized setups.
@@ -440,7 +440,7 @@ raw-files:
       url: https://my-file-host.tld/directory/another_file.tar
 ```
 
-If this was used with the controller configuration above, then the two repositories created in your gitlab group would
+If this was used with the controller configuration above, then the two repositories created in your GitLab group would
 be at:
 
 * `lorry-mirrors/github/octocat/hello-world`
