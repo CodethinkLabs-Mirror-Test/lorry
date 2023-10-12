@@ -365,13 +365,13 @@ updated when the **Read Configuration** endpoint is accessed.
 
 ### Lorry Controller Configuration
 
-The main `lorry-controller.conf` file consists of a list of objects, containing the following keys and values:
+The main `lorry-controller.conf` file consists of a list of objects, containing the following required keys and values:
 
 * `type` - String that should be set to `lorries`.
 * `interval` - String in ISO8601 duration format. For example `PT3H` corresponds to a 3-hour duration. Specifies the
-  interval for mirroring the lorries in this group.
-* `timeout` - String in ISO8601 duration format, see `interval`. If mirroring any of the lorries in this group takes
-  longer than the timeout, it will be cancelled.
+  interval for mirroring the various lorry configs in this group.
+* `timeout` - String in ISO8601 duration format, see `interval`. If mirroring one of the lorry configs takes longer than
+  the timeout, it will be cancelled.
 * `prefix` - String specifying the downstream group prefix. This is prefixed to the individual lorry names in this group
   on the downstream repository.
 * `globs` - Array of Strings specifying the file globs containing the individual lorry configurations. For example,
