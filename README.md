@@ -288,8 +288,8 @@ file. Note that any options passed ont he command line will take precedence over
   * Directory to perform mirroring operations inside.
   * Config file: `working-area`
 * `--downstream-base-url` **Required**
-  * Base URL of the downstream host. This only needs the base URL such as `git@gitlab.com`, any further groups and paths
-    will be appended before pushing.
+  * Base URL of the downstream host. This only needs the base URL such as `ssh://git@gitlab.com`, any further groups and
+    paths will be appended before pushing.
   * Config file: `downstream-base-url`
 * `--repack` Default: `true`
   * Whether to run `git gc` on mirrored repos before pushing to the downstream mirror.
