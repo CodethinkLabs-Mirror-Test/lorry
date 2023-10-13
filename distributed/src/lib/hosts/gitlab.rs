@@ -211,7 +211,7 @@ impl GitLabDownstream {
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
                 tracing::info!("Created {} project in local Gitlab.", repo_path);
-                gitlab::api::projects::EditProject::builder()
+                let _: gitlab::Project = gitlab::api::projects::EditProject::builder()
                     .project(created_project.id.value())
                     .issues_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .merge_requests_access_level(
