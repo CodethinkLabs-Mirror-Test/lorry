@@ -29,10 +29,11 @@ To configure Lorry completely, you require several pre-configured items and secr
 
 * GitLab Instance - this can be the public GitLab.com, or a self-hosted private instance.
 * Mirror Group (or subgroup) in GitLab - this will be where Lorry will store the mirrors.
-* GitLab Private Access Token - this should be attached to a user capable of creating subgroups and repositories in the
-  Mirror group
-* SSH Private Key - this will be used to push the git mirrors, and should be configured for the above user or a user who
-  will have write access to the created repositories.
+* GitLab Access Token - this can be either a personal, group, or project access token with the `api` scope for the
+  Mirror Group above.
+* SSH Private Key or Gitlab Access Token - this will be used to push the git mirrors, and should either be configured
+  for a user who will have write access to the Mirror Group, or an access token with the `write_repository` scope for
+  the Mirror Group above.
 * Some repositories to mirror! How about this one?
 
 If you are running the binaries directly rather than using the docker container, then you will also need the following
@@ -99,9 +100,9 @@ Based on the setting of the `downstream` option, extra options are required. For
     Possible values are `public`, `internal` and `private`.
   * Config file: `visibility`
 * `--gitlab-private-token` **Required**
-  * A GitLab Personal Access Token (or Project Access Token) used for access to the GitLab API. This should be from the
-    same GitLab instance as specified in `hostname`. This token requires the ability to create repositories and groups
-    on the target GitLab.
+  * A GitLab Personal Access Token (or Group Access Token) used for access to the GitLab API. This should be from the
+    same GitLab instance as specified in `hostname` with the `api` scope. This token requires the ability to create
+    repositories and groups on the target GitLab.
   * Config file: `gitlab-private-token`
 * `--gitlab-insecure-http` Default: `false`
   * Allow connection to the GitLab API using http rather than https. Useful in self-hosted or containerized setups.
