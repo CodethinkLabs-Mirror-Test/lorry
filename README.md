@@ -11,11 +11,12 @@ changes to upgrade to this version.
 ## Reimplementation in Rust
 
 Lorry 2 is a full reimplementation of the original [Lorry] tool in Rust.
-This implementation removes several features which had little to no uptake by users, such as:
 
-- No cascading configuration files
-- No bundling or tarball-ing of mirrors
-- Dropping support for anything but `git` and raw file upstreams.
+Some Lorry features which had little to no uptake by users have been dropped:
+
+- Cascading configuration files
+- Bundling or tarball-ing of mirrors
+- Support for upstreams which are not `git` or `raw files`
 
 Note: For the rest of this documentation, when referring to Lorry this refers to the version in this repository, and not
 the previous implementation.
