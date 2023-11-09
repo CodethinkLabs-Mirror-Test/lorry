@@ -94,12 +94,13 @@ impl GitLabDownstream {
                             .build()
                             .report(format!("building createbranch {repo_path}:{new_head}"))
                         {
-                            Ok(q) => q
-                                .query_async(&self.gitlab_instance)
-                                .await
-                                .report(format!("running createbranch {repo_path}:{new_head}"))
-                                .ok()
-                                .unwrap_or(()), //it's OK to fail this, that would just mean the branch already exists; that or networkk issues which shouldn't be a crashing issue. Plus a this could be updated by the incoming pull. PLUS it's just the default branch, not actual content
+                            Ok(q) => {
+                                let _branch: Option<gitlab::RepoBranch> = q
+                                    .query_async(&self.gitlab_instance)
+                                    .await
+                                    .report(format!("running createbranch {repo_path}:{new_head}"))
+                                    .ok();
+                            }
                             Err(e) => tracing::warn!(
                                 "Failed to create query to create a branch for {}: {e}",
                                 repo_path
@@ -173,7 +174,7 @@ impl GitLabDownstream {
 
                             if let Some(head) = metadata.head {
                                 //create the branch before we set it as default, or we'll get an error
-                                let _: Option<()> =
+                                let _: Option<gitlab::RepoBranch> =
                                 gitlab::api::projects::repository::branches::CreateBranch::builder()
                                     .project(repo_path)
                                     .branch(&head)
