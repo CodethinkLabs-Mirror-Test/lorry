@@ -136,7 +136,6 @@ async fn run_job(
                     "--RECEIVED KILL SIGNAL FROM CONTROLLER--".to_string(),
                 ))
                 .ok();
-            reciever.close();
             let remaining_log = {
                 let mut b = Vec::new();
                 while let Ok((l, msg)) = reciever.try_recv() {
@@ -157,6 +156,9 @@ async fn kill_job(
     args: &MinionArguments,
 ) -> comms::JobExitStatus {
     process_handle.abort();
+    // Having aborted the worker process, let's wait until it has terminated before we
+    // try and come out of here.
+    let _ignored = process_handle.await;
     comms::JobExitStatus::failure(get_lorry_disk_usage(lorry_name, args).await)
     //TODO not too sure if this is correct
 }
