@@ -72,7 +72,7 @@ impl GitLabDownstream {
                                                 repo_path
                                             )
                                         },
-                                        |_: ()| (),
+                                        |_: gitlab::Project| (),
                                     );
                             }
                             Err(e) => tracing::warn!(
@@ -112,12 +112,13 @@ impl GitLabDownstream {
                             .build()
                             .report(format!("building editproject {repo_path}:{new_head}"))
                         {
-                            Ok(q) => q
-                                .query_async(&self.gitlab_instance)
-                                .await
-                                .report(format!("running editproject {repo_path}:{new_head}"))
-                                .ok()
-                                .unwrap_or(()),
+                            Ok(q) => {
+                                let _proj: Option<gitlab::Project> = q
+                                    .query_async(&self.gitlab_instance)
+                                    .await
+                                    .report(format!("running editproject {repo_path}:{new_head}"))
+                                    .ok();
+                            }
                             Err(e) => tracing::warn!(
                                 "Failed to create query to set default branch for {}: {e}",
                                 repo_path
