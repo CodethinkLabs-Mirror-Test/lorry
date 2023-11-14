@@ -1,6 +1,7 @@
-use std::{ffi::OsStr, future::Future, path::Path, process::Command};
+use std::{ffi::OsStr, future::Future, path::Path};
 
 use thiserror::Error;
+use tokio::process::Command;
 
 #[derive(Error, Debug)]
 pub enum CommandExecutionError {
@@ -29,9 +30,9 @@ pub struct CommandBuilder {
 impl CommandBuilder {
     ///Creates a new Command builder that will call the given program
     pub fn new<A: AsRef<OsStr>>(cmd: A) -> CommandBuilder {
-        CommandBuilder {
-            internal: Command::new(cmd),
-        }
+        let mut cmd = Command::new(cmd);
+        cmd.kill_on_drop(true);
+        CommandBuilder { internal: cmd }
     }
 
     ///Appends an argument to the command
@@ -72,6 +73,7 @@ impl CommandBuilder {
         let child_process_output =
             self.internal
                 .output()
+                .await
                 .map_err(|e| CommandExecutionError::IO {
                     command: format!("{:?}", self.internal),
                     source: e,
