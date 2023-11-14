@@ -143,7 +143,7 @@ async fn run_job(
                 }
                 b.join("\n")
             };
-
+            tracing::debug!("Finally, reporting to controller about killed job");
             update_controller_about_job(j.id, remaining_log, exit, args.as_ref()).await;
             break;
         }
@@ -158,7 +158,9 @@ async fn kill_job(
     process_handle.abort();
     // Having aborted the worker process, let's wait until it has terminated before we
     // try and come out of here.
+    tracing::debug!("Waiting for aborted task to complete...");
     let _ignored = process_handle.await;
+    tracing::debug!("Getting disk usage ready for failure report");
     comms::JobExitStatus::failure(get_lorry_disk_usage(lorry_name, args).await)
     //TODO not too sure if this is correct
 }
