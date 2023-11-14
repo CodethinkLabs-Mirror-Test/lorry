@@ -1,8 +1,9 @@
-use std::{fmt::Debug, fs, io::Write, path::PathBuf, process::Stdio};
+use std::{fmt::Debug, fs, path::PathBuf, process::Stdio};
 
 use relative_path::{RelativePath, RelativePathBuf};
 use thiserror::Error;
 
+use tokio::{io::AsyncWriteExt, process::Command};
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
 use super::{COMMITTER_EMAIL, COMMITTER_NAME};
@@ -15,7 +16,7 @@ pub enum CheckInError {
     CouldNotGetLastCommit { source: CommandExecutionError },
     #[error("Could not create the fast-import subprocess")]
     CouldNotCreateSubprocess {
-        command: std::process::Command,
+        command: Command,
         source: std::io::Error,
     },
     #[error("Could not communicate with the fast-import subprocess")]
@@ -74,7 +75,8 @@ pub(crate) async fn check_file_into_lfs(
         None
     };
 
-    let mut import_command = std::process::Command::new("git");
+    let mut import_command = Command::new("git");
+    import_command.kill_on_drop(true);
     import_command
         .arg("fast-import")
         .arg("--quiet")
@@ -98,6 +100,7 @@ pub(crate) async fn check_file_into_lfs(
     );
         subprocess_stdin
             .write_all(commit.as_bytes())
+            .await
             .map_err(|e| CheckInError::CouldNotSendToSubprocess { source: e })?;
     }
 
@@ -160,11 +163,16 @@ pub(crate) async fn check_file_into_lfs(
 
     subprocess_stdin
         .write_all(commit_text.as_bytes())
-        .and_then(|_| subprocess_stdin.flush())
+        .await
+        .map_err(|e| CheckInError::CouldNotSendToSubprocess { source: e })?;
+    subprocess_stdin
+        .flush()
+        .await
         .map_err(|e| CheckInError::CouldNotSendToSubprocess { source: e })?;
     drop(subprocess_stdin);
     let exit_status = import_process
         .wait()
+        .await
         .map_err(|e| CheckInError::ImportProcessFailedToClose { source: e })?;
     if !exit_status.success() {
         Err(CheckInError::ImportProcessFailed)
