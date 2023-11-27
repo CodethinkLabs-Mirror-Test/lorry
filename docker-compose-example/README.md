@@ -63,7 +63,7 @@ repository. For now, create a single entry of the form:
     "interval": "PT1H",
     "timeout": "PT3H",
     "prefix": "mygroupname",
-    "globs": ["lorries/*.lorry"]
+    "globs": ["lorry/*.lorry"]
   }
 ]
 ```
