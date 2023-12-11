@@ -275,7 +275,7 @@ Example Output:
 ## Worker Configuration
 
 The following options are unique to the worker. These can be provided either on the command line or in a configuration
-file. Note that any options passed ont he command line will take precedence over the configuration file.
+file. Note that any options passed on the command line will take precedence over the configuration file.
 
 * `--controller-address` Default: `http://0.0.0.0:3000`
   * URL of the controller for this worker. Used for requesting jobs.
