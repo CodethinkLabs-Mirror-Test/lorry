@@ -39,10 +39,12 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
     }
 }
 
+// Place holder function that could be used to list jobs with html
+#[allow(unused)]
 pub(crate) async fn list_all_jobs_pretty(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> () {
-    todo!("How do I return HTML: I assume I need to make a template but not 100% sure how to do that and this is not a priority")
+) {
+    todo!()
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

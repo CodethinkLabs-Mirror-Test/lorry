@@ -69,7 +69,7 @@ async fn run_job(
         let lorry_working_area = args
             .mirroring_settings
             .working_area
-            .join(&j.lorry_name.replace('/', "_"));
+            .join(j.lorry_name.replace('/', "_"));
         for repo in ["git-a", "git-b"] {
             //TODO should this functionality be placed into the worker library instead perhaps?
             let repo_path = lorry_working_area.join(repo);

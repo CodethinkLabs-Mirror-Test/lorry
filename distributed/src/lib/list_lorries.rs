@@ -43,10 +43,12 @@ impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
     }
 }
 
+// Place holder function that could be used to list lorries with html
+#[allow(unused)]
 pub(crate) async fn list_all_lorries_pretty(
     State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
-) -> () {
-    todo!("How do I return HTML: I assume I need to make a template but not 100% sure how to do that and this is not a priority")
+) {
+    todo!()
 }
 
 //TODO why am I copying around a struct nigh-identical to LorryEntry... largely becuase I haven't committed to which fields should or should not be shown so I guess I'll just show all of them!

@@ -43,7 +43,7 @@ pub enum WorkspaceSetupError {
     /// The contained Error should give a more detailed explanation of what caused the error.
     #[error("Could not copy the old folder over the temporary repo")]
     CouldNotCopyGitDir {
-        source: sync_internals::CopyGitDirError,
+        source: sync_internals::CopyGitDirFailure,
         old: InternalGitDirectory,
         temp: InternalGitDirectory,
     },
@@ -80,7 +80,7 @@ pub enum WorkspaceSetupError {
     /// The internal working area was a simple git repo, possibly becuase the user recently migrated to using lorry.
     /// However, there was a problem when converting the working area to use lorry's A/B switching layout.
     #[error("Failed to migrate repo")]
-    MigrationFailed(MigrationError),
+    MigrationFailed(MigrationFailure),
 
     /// The specified backup policy does not allow for more backup folders, but there was a problem removing the old backups.
     #[error("Had to delete old backup dir, but was unable to do so")]
@@ -258,19 +258,19 @@ fn get_backup_dir(local_dir: &Path, arguments: &Arguments) -> Result<PathBuf, Wo
 }
 
 #[derive(Error, Debug)]
-pub enum MigrationError {
+pub enum MigrationFailure {
     #[error("Could not write to update count file")]
-    CouldNotWriteUpdateFile {
+    WriteUpdateFile {
         source: std::io::Error,
         path: PathBuf,
     },
     #[error("Could not set config options for the migrated git repo")]
-    CouldNotWriteConfig {
+    WriteConfig {
         source: utils::command_wrapper::CommandExecutionError,
         path: PathBuf,
     },
     #[error("Could not remove the old repository")]
-    CouldNotCleanUp {
+    CleanUp {
         source: std::io::Error,
         folder: PathBuf,
     },
@@ -281,7 +281,7 @@ pub enum MigrationError {
 pub(crate) async fn migrate_repos(
     local_dirname: &Path,
     arguments: &Arguments,
-) -> Result<(), MigrationError> {
+) -> Result<(), MigrationFailure> {
     let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
 
     let old_repo = local_dirname.join("git");
@@ -304,7 +304,7 @@ pub(crate) async fn migrate_repos(
                 .args(&["config", "core.bare", "true"])
                 .execute(&old_git_dir, debug)
                 .await
-                .map_err(|e| MigrationError::CouldNotWriteConfig {
+                .map_err(|e| MigrationFailure::WriteConfig {
                     source: e,
                     path: old_git_dir.clone(),
                 })?;
@@ -313,18 +313,16 @@ pub(crate) async fn migrate_repos(
                 .args(&["config", "core.logallrefupdates", "false"])
                 .execute(&old_git_dir, debug)
                 .await
-                .map_err(|e| MigrationError::CouldNotWriteConfig {
+                .map_err(|e| MigrationFailure::WriteConfig {
                     source: e,
                     path: old_git_dir.clone(),
                 })?;
 
             //create an update count file for the new git repo
             let count_file_path = old_git_dir.join(COUNT_FILE_NAME);
-            fs::write(&count_file_path, "1\n").map_err(|e| {
-                MigrationError::CouldNotWriteUpdateFile {
-                    source: e,
-                    path: count_file_path,
-                }
+            fs::write(&count_file_path, "1\n").map_err(|e| MigrationFailure::WriteUpdateFile {
+                source: e,
+                path: count_file_path,
             })?;
         }
     }
@@ -332,7 +330,7 @@ pub(crate) async fn migrate_repos(
     //delete the old backup repo - we shouldn't need it anymore.
     let old_bkup = local_dirname.join("git-pre-update");
     if old_bkup.exists() {
-        fs::remove_dir_all(&old_bkup).map_err(|e| MigrationError::CouldNotCleanUp {
+        fs::remove_dir_all(&old_bkup).map_err(|e| MigrationFailure::CleanUp {
             source: e,
             folder: old_bkup.clone(),
         })?;

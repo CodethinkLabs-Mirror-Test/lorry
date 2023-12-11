@@ -12,7 +12,7 @@ pub(crate) struct StateDatabaseBackend<T>
 where
     T: Database,
 {
-    inner: Pool<T>,
+    _inner: Pool<T>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,8 +66,8 @@ impl StateDatabase {
                         .unwrap(); // Lorry entry should only ever hold ONE lorry spec
                 LorriesRow {
                     path: comms::LorryPath::new(l.path),
-                    name: name,
-                    spec: spec,
+                    name,
+                    spec,
                     running_job: l.running_job,
                     last_run: comms::TimeStamp::new(l.last_run),
                     interval: comms::Interval::new(l.interval),
@@ -185,8 +185,8 @@ impl StateDatabase {
             .unwrap(); // Lorry entry should only ever hold ONE lorry spec
         let ret = LorriesRow {
             path: comms::LorryPath::new(l.path),
-            name: name,
-            spec: spec,
+            name,
+            spec,
             running_job: l.running_job,
             last_run: comms::TimeStamp::new(l.last_run),
             interval: comms::Interval::new(l.interval),
@@ -584,37 +584,29 @@ impl StateDatabase {
 
     #[tracing::instrument]
     pub(crate) async fn test_connection(&self) -> Result<(), sqlx::Error> {
-        self.0.acquire().await.map(|p| ())
+        self.0.acquire().await?;
+        Ok(())
     }
 }
 
-#[derive(PartialEq, Eq)]
-pub(crate) enum MaxJobs {
-    Infinity,
-    Finite(usize),
-}
-impl PartialOrd for MaxJobs {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        match (self, other) {
-            (MaxJobs::Infinity, MaxJobs::Infinity) => Some(std::cmp::Ordering::Equal),
-            (MaxJobs::Infinity, MaxJobs::Finite(_)) => Some(std::cmp::Ordering::Greater),
-            (MaxJobs::Finite(_), MaxJobs::Infinity) => Some(std::cmp::Ordering::Less),
-            (MaxJobs::Finite(a), MaxJobs::Finite(b)) => a.partial_cmp(b),
-        }
-    }
-}
-
+// Several of these fields are unused but maybe be useful further down the line
 #[derive(sqlx::FromRow)]
 pub(crate) struct JobRow {
     job_id: comms::JobId,
+    #[allow(unused)]
     host: String,
+    #[allow(unused)]
     pid: i64,
+    #[allow(unused)]
     started: comms::TimeStamp,
+    #[allow(unused)]
     ended: Option<comms::TimeStamp>,
     updated: comms::TimeStamp,
     kill: bool,
     path: comms::LorryPath,
+    #[allow(unused)]
     exit: Option<i64>,
+    #[allow(unused)]
     disk_usage: Option<i64>,
     //output: todo!()
 }

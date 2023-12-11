@@ -55,7 +55,7 @@ pub enum RawFileMirrorError {
     /// An error occurred while trying to clean up files that were present in the repo but no longer necessary (i.e removed from the lorry spec).
     #[error("Was unable to carry out the operations to commit the changes made to the LFS repo")]
     CouldNotRemoveUnneededFiles {
-        source: remove_unwanted::RemoveUnwantedFilesError,
+        source: remove_unwanted::RemoveUnwantedFilesFailure,
     },
 
     /// An error occurred trying to download the file at the URL.

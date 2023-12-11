@@ -150,7 +150,7 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
         match value {
             DownstreamSetup::Local { base_dir } => {
                 Ok(Downstream::Local(hosts::local::LocalDownstream {
-                    base_dir: base_dir,
+                    base_dir,
                 }))
             }
             DownstreamSetup::Gitlab {
