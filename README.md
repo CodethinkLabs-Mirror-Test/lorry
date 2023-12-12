@@ -451,6 +451,32 @@ be at:
 * `lorry-mirrors/github/octocat/hello-world`
 * `lorry-mirrors/github/raw-files`
 
+## Known limitations
+
+### GitLab LFS check
+
+When receiving pushes to a repository which has LFS enabled (which is currently
+all repositories which Lorry creates) GitLab attempts to perform an LFS pointer
+check.
+
+For particularly large repos (e.g. the linux kernel) the time taken for this can
+be on the order of tens of seconds. GitLab applies the [Medium] timeout to this
+operation which defaults to 30s. Hence there is potential for the push to fail
+just because the LFS check took too long.
+
+[Medium]:
+    https://docs.gitlab.com/ee/administration/settings/gitaly_timeouts.html#available-call-timeouts
+
+One option for circumnavigating this issue is to reconfigure the GitLab
+instance's call timeouts. Codethink found that setting the Medium timeout to 90s
+(which required raising the Default timeout which in turn required raising the
+`max_request_duration_seconds`) was enough for mirroring the kernel on our
+internal infrastructure.
+
+If the repository you are mirroring does not use git LFS you also have the
+option of disabling LFS just on that mirror. That should also disable the LFS
+check.
+
 # Development
 
 ## Dependencies
