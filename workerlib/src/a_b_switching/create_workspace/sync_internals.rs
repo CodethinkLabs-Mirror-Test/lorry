@@ -56,13 +56,13 @@ pub(crate) fn update_temporary_repo(
 
 //TODO does this error map too closely to the implementation?
 #[derive(Error, Debug)]
-pub enum CopyGitDirError {
+pub enum CopyGitDirFailure {
     #[error("Failed to copy the git repo files over")]
-    CouldNotCopyFiles(CopyTreeFailure),
+    CopyFiles(CopyTreeFailure),
     #[error("Failed to hardlink the git repos")]
-    CouldNotHardlink(HardlinkingFailure),
+    Hardlink(HardlinkingFailure),
     #[error("Could not create the objects folder in the destination folder")]
-    CouldNotCreateObjectsFolder {
+    CreateObjectsFolder {
         src: std::io::Error,
         path: GitObjectsFolder,
     },
@@ -73,20 +73,20 @@ pub enum CopyGitDirError {
 fn copy_git_dir(
     source_path: &InternalGitDirectory,
     destination_path: &InternalGitDirectory,
-) -> Result<(), CopyGitDirError> {
-    copy_tree_clean(source_path, destination_path).map_err(CopyGitDirError::CouldNotCopyFiles)?;
+) -> Result<(), CopyGitDirFailure> {
+    copy_tree_clean(source_path, destination_path).map_err(CopyGitDirFailure::CopyFiles)?;
 
     //link the objects up
     let source_objects = source_path.objects_folder();
     let destination_objects = destination_path.objects_folder();
     fs::create_dir_all(&destination_objects).map_err(|e| {
-        CopyGitDirError::CouldNotCreateObjectsFolder {
+        CopyGitDirFailure::CreateObjectsFolder {
             src: e,
             path: destination_objects.clone(),
         }
     })?;
     hardlink_objects(&source_objects, &destination_objects)
-        .map_err(CopyGitDirError::CouldNotHardlink)?;
+        .map_err(CopyGitDirFailure::Hardlink)?;
 
     Ok(())
 }
@@ -170,22 +170,22 @@ fn hardlink_objects(
 #[derive(Error, Debug)]
 pub enum CopyTreeFailure {
     #[error(transparent)]
-    WalkDirError(#[from] walkdir::Error),
+    WalkDir(#[from] walkdir::Error),
 
     #[error("Failed to create relative paths")]
-    CreateRelativePathError(#[from] relative_path::FromPathError),
+    CreateRelativePath(#[from] relative_path::FromPathError),
 
     #[error("Failed to create the relative path during copying the tree")]
-    StripPrefixError(relative_path::StripPrefixError),
+    StripPrefix(relative_path::StripPrefixError),
 
     #[error("Could not copy file across")]
-    CopyError {
+    Copy {
         source: std::io::Error,
         from: PathBuf,
         to: PathBuf,
     },
     #[error("Could not create destination directory")]
-    DestCreationError {
+    DestCreation {
         source: std::io::Error,
         from: InternalGitDirectory,
         to: InternalGitDirectory,
@@ -198,7 +198,7 @@ fn copy_tree_clean(
     dest: &InternalGitDirectory,
 ) -> Result<(), CopyTreeFailure> {
     if !dest.exists() {
-        fs::create_dir_all(dest).map_err(|e| CopyTreeFailure::DestCreationError {
+        fs::create_dir_all(dest).map_err(|e| CopyTreeFailure::DestCreation {
             source: e,
             from: src.clone(),
             to: dest.clone(),
@@ -232,7 +232,7 @@ fn copy_tree_clean(
         } else {
             fs::copy(entry_path, &destination_path).map(|_| ())
         }
-        .map_err(|e| CopyTreeFailure::CopyError {
+        .map_err(|e| CopyTreeFailure::Copy {
             source: e,
             from: entry_path.to_path_buf(),
             to: destination_path.clone(),

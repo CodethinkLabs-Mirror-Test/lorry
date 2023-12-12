@@ -114,7 +114,7 @@ async fn issue_job(
         lorry_name: lorry_row.lorry_name,
         lorry_spec: lorry_row.lorry_spec,
         id: new_job_id,
-        path: path,
+        path,
         purge_cutoff: lorry_row.purge_before,
     })
 }

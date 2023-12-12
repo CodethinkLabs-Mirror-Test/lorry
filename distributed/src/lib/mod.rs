@@ -215,7 +215,11 @@ impl<S> tracing_subscriber::Layer<S> for Logger
 where
     S: tracing::Subscriber,
 {
-    fn on_event(&self, event: &tracing::Event<'_>, ctx: tracing_subscriber::layer::Context<'_, S>) {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _ctx: tracing_subscriber::layer::Context<'_, S>,
+    ) {
         let mut concat_visitor = ConcatVisitor::new();
         event.record(&mut concat_visitor);
 

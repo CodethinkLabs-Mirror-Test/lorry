@@ -65,7 +65,7 @@ fn get_all_relative_paths<P: AsRef<Path>>(p: P, top_level: bool) -> Vec<String> 
         .map(|r| r.unwrap().path())
         .filter(|f| f.is_dir());
 
-    let f: _ = dirs.flat_map(|d| get_all_relative_paths(d, false));
+    let f = dirs.flat_map(|d| get_all_relative_paths(d, false));
     //.collect::<Vec<_>>();
 
     if !top_level {
@@ -125,22 +125,21 @@ fn repos_equal(left: &Path, right: &Path) -> Result<(), String> {
     file_pairs
         .map(|(u, d)| (left.join(u), right.join(d)))
         .filter_map(|(upstream_file, downstream_file)| {
-            if std::fs::read(&upstream_file).expect(&format!(
-                "couldnt read {}",
-                &upstream_file.to_string_lossy()
-            )) != std::fs::read(&downstream_file).expect(&format!(
-                "couldnt read {}",
-                &downstream_file.to_string_lossy()
-            )) {
+            if std::fs::read(&upstream_file)
+                .unwrap_or_else(|_| panic!("couldnt read {}", &upstream_file.to_string_lossy()))
+                != std::fs::read(&downstream_file).unwrap_or_else(|_| {
+                    panic!("couldnt read {}", &downstream_file.to_string_lossy())
+                })
+            {
                 Some(Err::<(), String>(format!(
                     "Files {:?} and {:?} not equal: {:?} vs {:?}",
                     left_file_list,
                     right_file_list,
-                    std::fs::read(&upstream_file).expect(&format!(
+                    std::fs::read(&upstream_file).unwrap_or_else(|_| panic!(
                         "couldnt read {}",
                         &upstream_file.to_string_lossy()
                     )),
-                    std::fs::read(&downstream_file).expect(&format!(
+                    std::fs::read(&downstream_file).unwrap_or_else(|_| panic!(
                         "couldnt read {}",
                         &downstream_file.to_string_lossy()
                     ))
@@ -489,7 +488,7 @@ async fn purge() {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .open(&upstream.join("tracked_file"))
+            .open(upstream.join("tracked_file"))
             .unwrap();
 
         write!(f, "tracked data is here and it should be mirrored").unwrap();

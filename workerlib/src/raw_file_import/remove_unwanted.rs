@@ -8,46 +8,46 @@ use crate::{Arguments, InternalGitDirectory};
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
 #[derive(Debug, Error)]
-pub enum RemoveUnwantedFilesError {
+pub enum RemoveUnwantedFilesFailure {
     #[error("Attempted to delete old worktree files from disk, but failed")]
-    CouldNotDeleteOldWorktree {
+    DeleteOldWorktree {
         source: std::io::Error,
         worktree: PathBuf,
     },
 
     #[error("Attempted to delete leftover woroktrees from previous runs, but failed")]
-    CouldNotCleanUpOldWorktree {
+    CleanUpOldWorktree {
         source: CommandExecutionError,
         worktree: PathBuf,
     },
 
     #[error("Attempted to prune worktree created by run of raw file importer, but failed")]
-    CouldNotCleanUpNewWorktree {
+    CleanUpNewWorktree {
         source: CommandExecutionError,
         worktree: PathBuf,
     },
 
     #[error("Attempted delete worktree created by run of raw file importer, but failed")]
-    CouldNotDeleteNewWorktree {
+    DeleteNewWorktree {
         source: std::io::Error,
         worktree: PathBuf,
     },
 
     #[error("Could not create a fresh worktree from the downstream repo")]
-    CouldNotCreateNewWorktree {
+    CreateNewWorktree {
         source: CommandExecutionError,
         worktree: PathBuf,
     },
 
     #[error("Could not remove the file from the git repository")]
-    CouldNotRemoveFromRepo {
+    RemoveFromRepo {
         source: CommandExecutionError,
         file: String,
         repo: PathBuf,
     },
 
     #[error("Could not remove an unwanted file from disk")]
-    CouldNotDeleteUnwantedFile {
+    DeleteUnwantedFile {
         source: std::io::Error,
         file: PathBuf,
     },
@@ -61,7 +61,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
     old_files: Vec<T>,
     desired_files: Vec<T>,
     arguments: &Arguments,
-) -> Result<(), RemoveUnwantedFilesError> {
+) -> Result<(), RemoveUnwantedFilesFailure> {
     let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
 
     progress(
@@ -80,7 +80,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
         )
         .await;
         fs::remove_dir_all(&worktree).map_err(|e| {
-            RemoveUnwantedFilesError::CouldNotDeleteOldWorktree {
+            RemoveUnwantedFilesFailure::DeleteOldWorktree {
                 source: e,
                 worktree: worktree.clone(),
             }
@@ -91,7 +91,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
         .args(&["worktree", "prune"])
         .execute(local_git_repo, debug)
         .await
-        .map_err(|e| RemoveUnwantedFilesError::CouldNotCleanUpOldWorktree {
+        .map_err(|e| RemoveUnwantedFilesFailure::CleanUpOldWorktree {
             source: e,
             worktree: worktree.clone(),
         })?;
@@ -102,7 +102,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
         .args(&["--checkout", raw_file_branch])
         .execute(local_git_repo, debug)
         .await
-        .map_err(|e| RemoveUnwantedFilesError::CouldNotCreateNewWorktree {
+        .map_err(|e| RemoveUnwantedFilesFailure::CreateNewWorktree {
             source: e,
             worktree: worktree.clone(),
         })?;
@@ -126,7 +126,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
             .arg(file_path.as_str())
             .execute(&worktree, debug)
             .await
-            .map_err(|e| RemoveUnwantedFilesError::CouldNotRemoveFromRepo {
+            .map_err(|e| RemoveUnwantedFilesFailure::RemoveFromRepo {
                 source: e,
                 file: file_path.as_str().to_string(),
                 repo: worktree.clone(),
@@ -141,7 +141,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
             .any(|p| p == Some(file_name))
         {
             fs::remove_file(git_dir_prefix.join(file_name)).map_err(|e| {
-                RemoveUnwantedFilesError::CouldNotDeleteUnwantedFile {
+                RemoveUnwantedFilesFailure::DeleteUnwantedFile {
                     source: e,
                     file: git_dir_prefix.join(file_name),
                 }
@@ -183,7 +183,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
         }
     }
     fs::remove_dir_all(&worktree).map_err(|e| {
-        RemoveUnwantedFilesError::CouldNotDeleteNewWorktree {
+        RemoveUnwantedFilesFailure::DeleteNewWorktree {
             source: e,
             worktree: worktree.clone(),
         }
@@ -193,7 +193,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
         .args(&["worktree", "prune"])
         .execute(local_git_repo, debug)
         .await
-        .map_err(|e| RemoveUnwantedFilesError::CouldNotCleanUpNewWorktree {
+        .map_err(|e| RemoveUnwantedFilesFailure::CleanUpNewWorktree {
             source: e,
             worktree: worktree.clone(),
         })?;
