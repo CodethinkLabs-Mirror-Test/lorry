@@ -1,5 +1,7 @@
 # Lorry 2
 
+[[_TOC_]]
+
 Lorry 2 is a mirroring service primarily for git repositories, designed to allow for changes to upstream projects
 without affecting downstream dependencies. This is managed by tracking an upstream repository and pushing any changes to
 a separate repository held elsewhere, with manual intervention required to remove references or modify history.
