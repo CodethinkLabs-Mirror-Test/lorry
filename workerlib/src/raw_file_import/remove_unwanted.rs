@@ -182,11 +182,9 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
             .await;
         }
     }
-    fs::remove_dir_all(&worktree).map_err(|e| {
-        RemoveUnwantedFilesFailure::DeleteNewWorktree {
-            source: e,
-            worktree: worktree.clone(),
-        }
+    fs::remove_dir_all(&worktree).map_err(|e| RemoveUnwantedFilesFailure::DeleteNewWorktree {
+        source: e,
+        worktree: worktree.clone(),
     })?;
 
     CommandBuilder::new("git")

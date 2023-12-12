@@ -85,8 +85,7 @@ fn copy_git_dir(
             path: destination_objects.clone(),
         }
     })?;
-    hardlink_objects(&source_objects, &destination_objects)
-        .map_err(CopyGitDirFailure::Hardlink)?;
+    hardlink_objects(&source_objects, &destination_objects).map_err(CopyGitDirFailure::Hardlink)?;
 
     Ok(())
 }
