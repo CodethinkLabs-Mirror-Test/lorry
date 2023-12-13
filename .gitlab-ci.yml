@@ -1,10 +1,24 @@
 # CI for Lorry2
 
-cargo:test:
-  stage: test
-  image: "rust:bookworm"
-  
+include:
+  - project: "rust-ci/rust-ci"
+    ref: "v0.2.2"
+    file: "base-pipeline.yml"
+    inputs:
+      rust-image: "rust:bookworm"
+      test-args: "--workspace --verbose"
+
+# Add "Deploy" to rust-ci stages (annoyingly you can't use reference tags here)
+stages:
+  - "Lint"
+  - "Test"
+  - "Docs"
+  - "Production"
+  - "Deploy"
+
+"test (rust-ci)":
   before_script:
+    - !reference [.rust-ci, default, before_script]
     - apt update -y
     - apt install -y build-essential git git-lfs
     - git config --global user.name "Test in CI"
@@ -12,8 +26,8 @@ cargo:test:
     - git config --global init.defaultBranch main
 
   script:
-    - rustc --version && cargo --version && git lfs --version
-    - cargo test --workspace --verbose
+    - git lfs --version
+    - !reference [.rust-ci, test, script]
   artifacts:
     paths:
       - target/tmp/tests
@@ -23,7 +37,7 @@ cargo:test:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 main-build:container:
-  stage: deploy
+  stage: Deploy
   image: docker:latest
 
   services:
@@ -38,7 +52,7 @@ main-build:container:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 mr-build:container:
-  stage: deploy
+  stage: Deploy
   image: docker:latest
 
   services:
