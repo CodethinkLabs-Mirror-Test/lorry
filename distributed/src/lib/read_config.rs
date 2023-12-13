@@ -1,29 +1,67 @@
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
+use super::{now_in_secs, state_db::StateDatabase, ControllerSettings};
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
-use utils::command_wrapper::CommandBuilder;
+use tokio::time::{sleep_until, Instant};
+use tracing::{error, info};
 
-use super::state_db;
+use utils::command_wrapper::CommandBuilder;
 
 /// Path to the endpoint to update the controller configuration.
 pub const PATH: &str = "/1.0/read-configuration";
 
+/// Periodically re-read the configuration
+#[tracing::instrument]
+pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: ControllerSettings) {
+    loop {
+        let start = Instant::now();
+        match lorry_read_config(&pool, &app_settings).await {
+            Ok(_) => info!("Controller successfully re-read confgit"),
+            Err(err) => {
+                error!("{err}");
+                pool.record_error(&format!("{err}"), "", None, now_in_secs())
+                    .await
+                    .unwrap_or_else(|e| {
+                        error!("Failed to log error to database {e}");
+                        Default::default()
+                    });
+            }
+        };
+        sleep_until(start + Duration::from_secs(120)).await;
+    }
+}
+
 /// Pull configuration from the remote configuration repository and update configuration based on it.
+///
+/// This function is intended for use within an axum route.
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn read_config(
-    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+    State((db, app_settings)): State<(Arc<StateDatabase>, ControllerSettings)>,
 ) -> Result<Json<String>, ReadConfigError> {
-    get_confgit(&app_settings)
+    lorry_read_config(&db, &app_settings)
+        .await
+        .map(|_| "Configuration has been updated!".to_string().into())
+}
+
+/// Pull configuration from the remote configuration repository and update configuration based on it.
+///
+/// This function is intended for internal use within lorry - including outside of axum routes.
+pub(crate) async fn lorry_read_config(
+    db: &StateDatabase,
+    app_settings: &ControllerSettings,
+) -> Result<(), ReadConfigError> {
+    get_confgit(app_settings)
         .await
         .map_err(ReadConfigError::FailedToFetchConfgit)?;
 
-    let config_obj = match read_config_file(&app_settings) {
+    let config_obj = match read_config_file(app_settings) {
         Ok(v) => Ok(v),
         Err(e) => Err(ReadConfigError::FailedToReadConfigFile(e)),
     }?;
@@ -38,7 +76,7 @@ pub(crate) async fn read_config(
     for section in config_obj {
         match section {
             Config::Lorries(l) => {
-                let added = add_matching_lorries_to_statedb(&db, l, &app_settings)
+                let added = add_matching_lorries_to_statedb(db, l, app_settings)
                     .await
                     .map_err(|e| ReadConfigError::FailedToAddLorriesToDB(Box::new(e)))?;
                 lorries_to_remove = &lorries_to_remove - &added;
@@ -58,7 +96,7 @@ pub(crate) async fn read_config(
 
     //TODO we may have a redirect in the request, and must handle it?
 
-    Ok("Configuration has been updated!".to_string().into())
+    Ok(())
 }
 
 impl axum::response::IntoResponse for ReadConfigError {
@@ -98,9 +136,9 @@ enum AddLorryToDbError {
 
 #[tracing::instrument(skip_all)]
 async fn add_matching_lorries_to_statedb(
-    db: &state_db::StateDatabase,
+    db: &StateDatabase,
     l: LorryConfig,
-    app_settings: &super::ControllerSettings,
+    app_settings: &ControllerSettings,
 ) -> Result<std::collections::HashSet<super::comms::LorryPath>, AddLorryToDbError> {
     let filenames = l
         .globs
@@ -190,8 +228,8 @@ fn get_valid_lorry_specs(
 
 const CONFIG_FILENAME: &str = "lorry-controller.conf";
 fn read_config_file(
-    app_settings: &super::ControllerSettings,
-) -> Result<Vec<Config>, Box<dyn std::error::Error>> {
+    app_settings: &ControllerSettings,
+) -> Result<Vec<Config>, Box<dyn std::error::Error + Send + Sync>> {
     let filename = app_settings.configuration_directory.join(CONFIG_FILENAME);
     tracing::debug!("Reading configuration file {:?}", filename);
 
@@ -237,13 +275,13 @@ pub struct LorryConfig {
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum ReadConfigError {
     #[error("An error occurred when trying to mirror the upstream configuration git repo")]
-    FailedToFetchConfgit(Box<dyn std::error::Error>),
+    FailedToFetchConfgit(Box<dyn std::error::Error + Send + Sync>),
 
     #[error("An error occurred when trying to read and  parse the configurationo")]
-    FailedToReadConfigFile(Box<dyn std::error::Error>),
+    FailedToReadConfigFile(Box<dyn std::error::Error + Send + Sync>),
 
     #[error("An error occurred when trying to add a lorry config to the database")]
-    FailedToAddLorriesToDB(Box<dyn std::error::Error>),
+    FailedToAddLorriesToDB(Box<dyn std::error::Error + Send + Sync>),
 
     #[error("An error occurred removing unneeded lorries from config")]
     FailedToRemoveLorries(sqlx::Error),
@@ -254,8 +292,8 @@ pub(crate) enum ReadConfigError {
 
 #[tracing::instrument(skip_all)]
 async fn get_confgit(
-    app_settings: &super::ControllerSettings,
-) -> Result<(), Box<dyn std::error::Error>> {
+    app_settings: &ControllerSettings,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let confdir = &app_settings.configuration_directory;
     if !confdir.exists() {
         git_clone_confgit(app_settings, confdir).await
@@ -265,9 +303,9 @@ async fn get_confgit(
 }
 #[tracing::instrument(skip_all)]
 async fn update_confgit(
-    app_settings: &super::ControllerSettings,
+    app_settings: &ControllerSettings,
     confdir: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tracing::info!("Updating CONFGIT in {:?}", &confdir);
 
     CommandBuilder::new("git")
@@ -298,9 +336,9 @@ async fn update_confgit(
 
 #[tracing::instrument(skip_all)]
 async fn git_clone_confgit(
-    app_settings: &super::ControllerSettings,
+    app_settings: &ControllerSettings,
     confdir: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let url = &app_settings.confgit_url;
     let branch = &app_settings.confgit_branch;
     tracing::info!("Cloning {} to {:?}", url, &confdir);

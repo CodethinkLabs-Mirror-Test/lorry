@@ -5,6 +5,8 @@ use axum::{
     Router,
 };
 
+use tokio::spawn;
+use tracing::error;
 use tracing_subscriber::{prelude::*, Layer};
 
 use sqlx::migrate::MigrateDatabase;
@@ -51,7 +53,7 @@ pub mod report_errors;
 
 pub mod health_check;
 
-use comms::Communication;
+use comms::{Communication, TimeStamp};
 
 //TODO this feels a little fragile
 /// Concatanation of the major subcomponents of the controller.
@@ -83,6 +85,14 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
 
     tracing::info!("finished connecting to DB");
     let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
+
+    let periodic_read = spawn(read_config::periodic(pool.clone(), app_settings.clone()));
+    spawn(async move {
+        if periodic_read.await.is_err() {
+            // Thread panicked or was cancelled
+            error!("Lorry is no longer auto-reading confgit");
+        }
+    });
 
     //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs
     let router = Router::new()
@@ -238,16 +248,23 @@ where
         let message = report_errors::ErrorLog {
             error_message: message,
             endpoint: endpoint_we_errored_on.unwrap_or("".to_string()),
-            timestamp: comms::TimeStamp::new(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .expect("This should not be run on pre-1970 times")
-                    .as_secs()
-                    .try_into()
-                    .expect("timestamp too big, consider upping the size of internal timestamps!"),
-            ),
+            timestamp: now_in_secs(),
             for_lorry: lorry_we_errored_on.map(comms::LorryPath::new),
         };
         self.tx.send(message).expect("Logger reciever shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
     }
+}
+
+/// Returns the current time in seconds
+///
+/// Will panic if you've got access to the TARDIS.
+fn now_in_secs() -> TimeStamp {
+    TimeStamp::new(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("This should not be run on pre-1970 times")
+            .as_secs()
+            .try_into()
+            .expect("timestamp too big, consider upping the size of internal timestamps!"),
+    )
 }
