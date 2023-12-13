@@ -7,6 +7,7 @@ include:
     inputs:
       rust-image: "rust:bookworm"
       test-args: "--workspace --verbose"
+      release-build-args: "--root .production-build --path distributed --locked"
 
 # Add "Deploy" to rust-ci stages (annoyingly you can't use reference tags here)
 stages:
