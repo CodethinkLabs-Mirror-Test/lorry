@@ -101,7 +101,6 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
             post(update_lorry_status::update_lorry_status),
         )
         .route(comms::JobRequest::PATH, post(give_job::give_job_to_worker))
-        .route(read_config::PATH, get(read_config::read_config))
         .route(list_lorries::PATH, get(list_lorries::list_all_lorries))
         .route(list_jobs::PATH, get(list_jobs::list_all_jobs))
         .route(purge_repo::PATH, post(purge_repo::purge_repo))

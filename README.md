@@ -155,18 +155,6 @@ The following endpoints are available for users to interact with the controller.
 
 Returns `200 OK` if there are no issues, or an error message if something is wrong.
 
-#### Read Configuration
-
-`GET /1.0/read-configuration`
-
-This endpoint will cause the controller to clone or update the mirror configuration repository.
-
-Example output:
-
-```text
-"Configuration has been updated!"
-```
-
 #### List Jobs
 
 `GET /1.0/list-jobs`

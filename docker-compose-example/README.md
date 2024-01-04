@@ -79,16 +79,8 @@ lorry/lorry2:
   url: https://gitlab.com/Codethinklabs/lorry/lorry2
 ```
 
-Add those files, commit, and push them to the server.
-
-Next we need to instruct lorry-controller to read the updated configuration:
-
-```shell
-curl http://127.0.0.1:3000/1.0/read-configuration
-```
-
-When that returns, it'll say something like: `"Configuration has been updated!"`
-and after that, you can see if the lorry has been loaded with:
+Add those files, commit, and push them to the server. Next see if the lorry has
+been loaded with:
 
 ```shell
 curl http://127.0.0.1:3000/1.0/list-lorries

@@ -5,23 +5,18 @@ use std::{
 };
 
 use super::{now_in_secs, state_db::StateDatabase, ControllerSettings};
-use axum::{extract::State, Json};
-use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::time::{sleep_until, Instant};
 use tracing::{error, info};
 
 use utils::command_wrapper::CommandBuilder;
 
-/// Path to the endpoint to update the controller configuration.
-pub const PATH: &str = "/1.0/read-configuration";
-
 /// Periodically re-read the configuration
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: ControllerSettings) {
     loop {
         let start = Instant::now();
-        match lorry_read_config(&pool, &app_settings).await {
+        match read_config(&pool, &app_settings).await {
             Ok(_) => info!("Controller successfully re-read confgit"),
             Err(err) => {
                 error!("{err}");
@@ -38,22 +33,8 @@ pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: ControllerS
 }
 
 /// Pull configuration from the remote configuration repository and update configuration based on it.
-///
-/// This function is intended for use within an axum route.
-#[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
-pub(crate) async fn read_config(
-    State((db, app_settings)): State<(Arc<StateDatabase>, ControllerSettings)>,
-) -> Result<Json<String>, ReadConfigError> {
-    lorry_read_config(&db, &app_settings)
-        .await
-        .map(|_| "Configuration has been updated!".to_string().into())
-}
-
-/// Pull configuration from the remote configuration repository and update configuration based on it.
-///
-/// This function is intended for internal use within lorry - including outside of axum routes.
-pub(crate) async fn lorry_read_config(
+async fn read_config(
     db: &StateDatabase,
     app_settings: &ControllerSettings,
 ) -> Result<(), ReadConfigError> {
@@ -97,35 +78,6 @@ pub(crate) async fn lorry_read_config(
     //TODO we may have a redirect in the request, and must handle it?
 
     Ok(())
-}
-
-impl axum::response::IntoResponse for ReadConfigError {
-    fn into_response(self) -> axum::response::Response {
-        let (status, err_msg) = match self {
-            ReadConfigError::FailedToFetchConfgit(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to fetch config git repo: {:?}", e),
-            ),
-            ReadConfigError::FailedToReadConfigFile(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to read config: {:?}", e),
-            ),
-            ReadConfigError::FailedToAddLorriesToDB(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to add lorries to DB: {:?}", e),
-            ),
-            ReadConfigError::FailedToRemoveLorries(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to remove unneccessary lorries from DB: {:?}", e),
-            ),
-            ReadConfigError::FailedDBTransaction(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("DB transaction failed: {:?}", e),
-            ),
-        };
-
-        (status, err_msg).into_response()
-    }
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -175,11 +127,9 @@ async fn add_matching_lorries_to_statedb(
                     Some(b)
                 }
                 Err(e) => {
-                    tracing::error!(
-                        endpoint =%PATH,
-                        "There was an error trying to read the lorry spec: {}",
-                        e
-                    ); //Just skip the spec; we shouldn't return an Error if just *one* lorry is malformed, we should process the rest!
+                    // Just skip the spec - we shouldn't return an Error if just
+                    // *one* lorry is malformed, we should process the rest!
+                    tracing::error!("There was an error trying to read the lorry spec: {}", e);
                     None
                 }
             }
@@ -237,13 +187,13 @@ fn read_config_file(
         Ok(s) => match serde_yaml::from_str::<Vec<Config>>(&s) {
             Ok(j) => Ok(j),
             Err(e) => {
-                tracing::error!(endpoint = %PATH, "Error parsing config: {}", e);
+                tracing::error!("Error parsing config: {}", e);
                 Err(Box::new(e)) //TODO test this error case
             }
         },
         Err(e) => {
             tracing::error!(
-                endpoint = %PATH,"There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
+                "There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
             Err(Box::new(e)) //TODO test this error case
         }
     }
@@ -273,7 +223,7 @@ pub struct LorryConfig {
 }
 
 #[derive(thiserror::Error, Debug)]
-pub(crate) enum ReadConfigError {
+enum ReadConfigError {
     #[error("An error occurred when trying to mirror the upstream configuration git repo")]
     FailedToFetchConfgit(Box<dyn std::error::Error + Send + Sync>),
 
