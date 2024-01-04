@@ -7,7 +7,7 @@ use axum::{
 
 use tokio::spawn;
 use tracing::error;
-use tracing_subscriber::{prelude::*, Layer};
+use tracing_subscriber::{prelude::*, EnvFilter, Layer};
 
 use sqlx::migrate::MigrateDatabase;
 
@@ -172,9 +172,7 @@ fn create_logger(
                 )
                 .with_file(true)
                 .with_line_number(true)
-                .with_filter(tracing_subscriber::filter::filter_fn(|m| {
-                    m.level() != &tracing::Level::TRACE
-                })),
+                .with_filter(EnvFilter::from_env("LORRY_LOG")),
         );
 
     (

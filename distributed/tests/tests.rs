@@ -412,6 +412,7 @@ async fn one_mirror_one_job() {
 
     let controller = distributed::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
+    let _guard = tracing::subscriber::set_default(controller.logger);
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     let mut server_handle = tokio::spawn(async move {
@@ -527,7 +528,8 @@ async fn purge() {
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
-    let g = tracing::subscriber::set_default(controller.logger);
+    let _guard = tracing::subscriber::set_default(controller.logger);
+
     let app = controller.router.into_make_service();
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
@@ -699,7 +701,6 @@ async fn purge() {
         .join("git-b")
         .exists());
 
-    drop(g);
     //hurray the purge was carried out successfully, and we recovered from corrupted internals sucessfully
 }
 
@@ -793,6 +794,7 @@ async fn remove_ghost_jobs() {
 
     let controller = distributed::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
+    let _guard = tracing::subscriber::set_default(controller.logger);
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     let mut server_handle = tokio::spawn(async move {
@@ -1067,7 +1069,7 @@ async fn error_logging() {
 
     let controller = distributed::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
-    let g = tracing::subscriber::set_default(controller.logger);
+    let _guard = tracing::subscriber::set_default(controller.logger);
 
     let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
     let mut server_handle = tokio::spawn(async move {
@@ -1188,8 +1190,6 @@ async fn error_logging() {
             && e.endpoint
                 == <distributed::comms::StatusUpdate as distributed::comms::Communication>::PATH
     }));
-
-    drop(g);
 }
 
 //TODO tests to make:
