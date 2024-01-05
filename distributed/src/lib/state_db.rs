@@ -35,7 +35,7 @@ impl Deref for StateDatabase {
 //TODO tear this one up into "queries" and "updates" submodules? Or some other organisation, anything over this single clump of code
 impl StateDatabase {
     //TODO so much duplicated code here, figure out how to condense it
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn connect(db_url: &str) -> Result<StateDatabase, sqlx::Error> {
         let me = SqlitePool::connect(db_url)
             .await
@@ -53,7 +53,7 @@ impl StateDatabase {
         Ok(me)
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
         sqlx::query!("SELECT * FROM lorries ORDER BY (last_run + interval)")
             //TODO this code is repeated with find_lorry_running_job; maybe they can be squashed together?
@@ -87,7 +87,7 @@ impl StateDatabase {
             })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn append_to_job_output(
         &self,
         job_id: comms::JobId,
@@ -106,7 +106,7 @@ impl StateDatabase {
         })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_current_time(&self) -> comms::TimeStamp {
         //TODO consider removing this table, I don't see a purpose for it, like max_jobs; when would I *ever* want to set this? I want the real time!
         let r = sqlx::query!("SELECT * FROM time").fetch_one(&self.0).await;
@@ -118,7 +118,7 @@ impl StateDatabase {
         }
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn set_job_updated(
         &self,
         job_id: comms::JobId,
@@ -133,7 +133,7 @@ impl StateDatabase {
             })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn find_lorry_running_job(
         &self,
         job_id: &comms::JobId,
@@ -167,7 +167,7 @@ impl StateDatabase {
         }
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_lorry_info(
         &self,
         path: &comms::LorryPath,
@@ -199,7 +199,7 @@ impl StateDatabase {
         Ok(ret.into())
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_job_info(&self, job_id: comms::JobId) -> Result<JobRow, sqlx::Error> {
         let r = sqlx::query!("SELECT * FROM jobs WHERE job_id = ?", job_id)
             .fetch_one(&self.0)
@@ -230,7 +230,7 @@ impl StateDatabase {
         Ok(ret)
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_job_start_and_end_times(
         &self,
         job_id: comms::JobId,
@@ -249,7 +249,7 @@ impl StateDatabase {
     }
 
     //TODO is kill_status *ever* passed false? may as well drop it then, to make clear thisfn is for making the job to be killed
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn set_kill_job(
         &self,
         job_id: comms::JobId,
@@ -272,7 +272,7 @@ impl StateDatabase {
         })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_job_output(&self, job_id: comms::JobId) -> Result<String, sqlx::Error> {
         //we're not doing the linked-list model in the end and instead allowing the DB to handle the concatanation, which should be a little less slow than doing it on the application end
         let last_output = sqlx::query!("SELECT output FROM jobs WHERE job_id IS ?", job_id)
@@ -288,7 +288,7 @@ impl StateDatabase {
 
     //TODO wouldn't ot make more sense to place the output in the jobs table and instead have lorry rows forign key link into jobs?
     // We already place the output there so it would only reduce the duplication of data
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn set_lorry_last_run_status(
         &self,
         path: &comms::LorryPath,
@@ -315,7 +315,7 @@ impl StateDatabase {
     }
 
     /// Tell the DB that the job with id `job_id` has exited, with the exit code and disk usage info in the `exit_status` struct
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn set_job_exit(
         &self,
         job_id: comms::JobId,
@@ -338,7 +338,7 @@ impl StateDatabase {
     }
 
     //TODO maybe these args could be combined into one LorryRow or something?
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn add_to_lorries(
         &self,
         path: &comms::LorryPath,
@@ -368,7 +368,7 @@ impl StateDatabase {
 
     //Set the running job ID for the lorry at `path`. If None, this means the job it was running has finished and it has no job.
     //TODO maybe this should be two seperate functions, one for clearing the field and one for se4tting it to a real value?
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn set_running_job(
         &self,
         path: &comms::LorryPath,
@@ -392,7 +392,7 @@ impl StateDatabase {
         })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_running_jobs(&self) -> Result<Vec<super::comms::JobId>, sqlx::Error> {
         sqlx::query!("SELECT running_job FROM lorries WHERE running_job IS NOT NULL")
             .map(|r| super::comms::JobId::new(r.running_job.unwrap())) //the SQL query verifies that running_job is not-none so this unwrap is OK
@@ -404,7 +404,7 @@ impl StateDatabase {
             })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_running_queue(&self) -> Result<bool, sqlx::Error> {
         Ok(sqlx::query!("SELECT running FROM running_queue")
             .fetch_one(&self.0)
@@ -413,7 +413,7 @@ impl StateDatabase {
             != 0)
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_next_job_id(&self) -> Result<comms::JobId, sqlx::Error> {
         let r = sqlx::query!("SELECT job_id FROM next_job_id",)
             .fetch_one(&self.0)
@@ -437,7 +437,7 @@ impl StateDatabase {
         Ok(comms::JobId::new(r))
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn add_new_job(
         &self,
         job_id: comms::JobId,
@@ -455,7 +455,7 @@ impl StateDatabase {
             })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_lorries_paths(
         &self,
     ) -> Result<Vec<super::comms::LorryPath>, sqlx::Error> {
@@ -469,7 +469,7 @@ impl StateDatabase {
             })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn remove_lorry(
         &self,
         path: &super::comms::LorryPath,
@@ -483,7 +483,7 @@ impl StateDatabase {
             }) //TODO this map_err is everywhere, it's a bit boilerplatey now, no?
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn set_repo_to_purge(&self) -> Result<SqliteQueryResult, sqlx::Error> {
         let now = self.get_current_time().await;
 
@@ -496,7 +496,7 @@ impl StateDatabase {
             })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn get_individual_job_records(
         &self,
     ) -> Result<Vec<super::list_jobs::JobResult>, sqlx::Error> {
@@ -534,7 +534,7 @@ impl StateDatabase {
     // UNDER ***NO*** CIRCUMSTANCE SHOULD YOU PUT A `tracing::error!` or `tracing::warn!` HERE
     // BECUASE THE SYSTEM WILL ATTEMPT TO LOG THOSE TO DB, USING THIS VERY FUNCTION
     // WHICH CAN RESULT IN AN INFINITE LOOP AS IT ERRORS AGAIN TRYING LOG ITS OWN ERROR
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn record_error(
         &self,
         error: &str,
@@ -558,7 +558,7 @@ impl StateDatabase {
     }
 
     //TODO perhaps a param like cutoff date? Or will that be handled by the cleanup endpoint
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn fetch_errors(
         &self,
     ) -> Result<Vec<crate::report_errors::ErrorLog>, sqlx::Error> {
@@ -577,7 +577,7 @@ impl StateDatabase {
             })
     }
 
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn test_connection(&self) -> Result<(), sqlx::Error> {
         self.0.acquire().await?;
         Ok(())

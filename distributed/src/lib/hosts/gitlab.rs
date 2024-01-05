@@ -29,7 +29,7 @@ where
 }
 
 impl GitLabDownstream {
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn prepare_repo(
         &self,
         repo_path: &comms::LorryPath,
@@ -237,7 +237,7 @@ impl GitLabDownstream {
     }
 
     /// Go through the path components. For each path component, make sure that the respective group exists, to create the full group tree, in preperation for creating a project at the most deeply nested group
-    #[tracing::instrument]
+    #[tracing::instrument(skip_all)]
     async fn create_parent_groups(
         &self,
         path_components: &Vec<&str>,

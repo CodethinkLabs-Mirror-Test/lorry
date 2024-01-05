@@ -9,9 +9,9 @@ use axum::{extract::State, Json};
 /// The minion calls this endpoint to update the controller about logging that has happened so far. The controller responds
 /// by updating the minion if the job has been cancelled in the mean time since the last check-in.
 #[axum_macros::debug_handler]
-#[tracing::instrument]
+#[tracing::instrument(skip(db))]
 pub(crate) async fn update_lorry_status(
-    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+    State((db, _app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
     Json(status_msg): Json<comms::StatusUpdate>,
 ) -> Json<<comms::StatusUpdate as comms::Communication>::Response> {
     match update_status_body(&status_msg, &db).await {
