@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU16, Ordering},
+    time::Duration,
 };
 
 use tempfile::{Builder, TempDir};
@@ -406,6 +407,7 @@ async fn one_mirror_one_job() {
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        confgit_update_period: Duration::from_secs(120),
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -521,6 +523,7 @@ async fn purge() {
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        confgit_update_period: Duration::from_secs(120),
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -780,6 +783,7 @@ async fn remove_ghost_jobs() {
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        confgit_update_period: Duration::from_secs(120),
         downstream: distributed::downstream::Downstream::Local(
             distributed::hosts::local::LocalDownstream {
                 base_dir: downstream,
@@ -1053,6 +1057,7 @@ async fn error_logging() {
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        confgit_update_period: Duration::from_secs(120),
         downstream: distributed::downstream::Downstream::Local(
             distributed::hosts::local::LocalDownstream {
                 base_dir: downstream,

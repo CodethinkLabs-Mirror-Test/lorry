@@ -1,7 +1,6 @@
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 use super::{now_in_secs, state_db::StateDatabase, ControllerSettings};
@@ -28,7 +27,7 @@ pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: ControllerS
                     });
             }
         };
-        sleep_until(start + Duration::from_secs(120)).await;
+        sleep_until(start + app_settings.confgit_update_period).await;
     }
 }
 

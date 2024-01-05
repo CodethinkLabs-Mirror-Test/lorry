@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::{
     routing::{get, post},
@@ -137,6 +137,8 @@ pub struct ControllerSettings {
 
     /// Inspect the branch with this name when pulling in `confgit_url` for configuration files.
     pub confgit_branch: String,
+
+    pub confgit_update_period: Duration,
 }
 
 //TODO place this in some common functions module

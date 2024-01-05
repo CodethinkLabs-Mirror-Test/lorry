@@ -81,6 +81,10 @@ configuration file.
 * `--confgit-branch` **Required**
   * Branch to use for the mirror configuration repository.
   * Config file: `confgit-url`
+* `--confgit-update-period`
+  * Interval between lorry checking `confgit` for updates. Express in ISO8601
+    duration format. Defaults to 2 minutes.
+  * Config file: `confgit-update-period`
 * `--configuration-directory` Default: `.` (current directory)
   * The local directory to clone the mirror configuration repository in to (as specified by `confgit-url`).
   * Config file: `configuration-directory`
