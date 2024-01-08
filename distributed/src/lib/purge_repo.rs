@@ -19,9 +19,8 @@ use super::state_db;
 #[tracing::instrument]
 pub(crate) async fn purge_repo(
     State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
-    Json(path): Json<String>,
 ) -> Result<Json<String>, PurgeError> {
-    db.set_repo_to_purge(path.as_str()).await?;
+    db.set_repo_to_purge().await?;
 
     Ok("Repo has been marked for deletion from local systems"
         .to_string()

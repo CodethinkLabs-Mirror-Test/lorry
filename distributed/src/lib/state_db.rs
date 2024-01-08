@@ -343,8 +343,6 @@ impl StateDatabase {
         &self,
         path: &comms::LorryPath,
         text: &std::collections::BTreeMap<&comms::LorryPath, workerlib::LorrySpec>,
-        from_host: &str,
-        from_path: &str,
         interval: comms::Interval,
         timeout: comms::Interval,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
@@ -486,10 +484,7 @@ impl StateDatabase {
     }
 
     #[tracing::instrument]
-    pub(crate) async fn set_repo_to_purge(
-        &self,
-        path: &str,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
+    pub(crate) async fn set_repo_to_purge(&self) -> Result<SqliteQueryResult, sqlx::Error> {
         let now = self.get_current_time().await;
 
         sqlx::query!("UPDATE lorries SET purge_from_before = ?", now)

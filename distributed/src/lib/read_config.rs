@@ -162,7 +162,7 @@ async fn add_matching_lorries_to_statedb(
         let mut b = std::collections::BTreeMap::new();
         b.insert(&path, obj);
         let spec = b;
-        db.add_to_lorries(&path, &spec, "", "", interval, timeout)
+        db.add_to_lorries(&path, &spec, interval, timeout)
             .await
             .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a asingle object?
 
