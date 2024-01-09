@@ -1,7 +1,10 @@
 use clap::{arg, Parser};
 use distributed::downstream::PartialDownstreamSetup;
 use serde::Deserialize;
-use std::{net::SocketAddr, path::PathBuf, str::FromStr};
+use std::{net::SocketAddr, path::PathBuf, str::FromStr, time::Duration};
+
+/// The default period to wait before lorry re-reads the confgit
+const DEFAULT_UPDATE_PERIOD: Duration = Duration::from_secs(120);
 
 #[derive(Parser, Debug, Deserialize)]
 #[command(author, version, about, long_about = None)]
@@ -20,10 +23,20 @@ struct PartialControllerArguments {
     configuration_directory: Option<PathBuf>,
 
     /// Get the configuration git repo from this git URL; it will be mirrored to `configuration-directory`.
-    /// This can be a local git repositority or a remote; so long as it is a git repo.
+    /// This can be a local git repository or a remote; so long as it is a git repo.
     #[arg(long = "confgit-url")]
     #[serde(rename = "confgit-url")]
     confgit_url: Option<String>, //TODO use a URL?
+
+    /// The period between lorry's attempt to re-read the confgit
+    ///
+    /// Defaults to 2 minutes.
+    ///
+    /// Note, lorry reads the confgit immediately at startup, regardless of the
+    /// value set here.
+    #[arg(long = "confgit-update-period")]
+    #[serde(rename = "confgit-update-period")]
+    confgit_update_period: Option<iso8601::Duration>,
 
     /// Name of the branch on `confgit-url` that contains the configuration. The base config file should
     /// be called `lorry-controller.conf`, and in the root of the worktree.
@@ -49,6 +62,8 @@ struct ControllerConfig {
     confgit_url: String,
 
     confgit_branch: String,
+
+    confgit_update_period: Duration,
 
     downstream: distributed::downstream::DownstreamSetup,
 
@@ -144,6 +159,9 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                 confgit_branch: args.confgit_branch.or(read_file.confgit_branch),
                 downstream: d,
                 port: args.port.or(read_file.port),
+                confgit_update_period: args
+                    .confgit_update_period
+                    .or(read_file.confgit_update_period),
             }
         } else {
             args
@@ -156,6 +174,10 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                 .unwrap_or(PathBuf::from_str(".").expect("this is a valid path")),
             confgit_url: args.confgit_url.expect("Must specify confgit-url"),
             confgit_branch: args.confgit_branch.expect("Must specify confgit-branch"),
+            confgit_update_period: args
+                .confgit_update_period
+                .map(Duration::from)
+                .unwrap_or_else(|| DEFAULT_UPDATE_PERIOD.to_owned()),
             downstream: args
                 .downstream
                 .expect("Must specify a downstream")
@@ -190,6 +212,7 @@ async fn main() {
         .expect("Could not connect to downstream"),
         configuration_directory: args.configuration_directory,
         confgit_url: args.confgit_url,
+        confgit_update_period: args.confgit_update_period,
         confgit_branch: args.confgit_branch,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], args.port));

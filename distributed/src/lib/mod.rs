@@ -1,10 +1,12 @@
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::{
     routing::{get, post},
     Router,
 };
 
+use tokio::spawn;
+use tracing::error;
 use tracing_subscriber::{prelude::*, Layer};
 
 use sqlx::migrate::MigrateDatabase;
@@ -15,7 +17,7 @@ mod state_db;
 /// Send mirror specifications to minion instances to carry out.
 mod give_job;
 
-/// Recieve updates on how a job is going, including recieving logs from the minion program denoting mirror status.
+/// Receive updates on how a job is going, including receiving logs from the minion program denoting mirror status.
 mod update_lorry_status;
 
 //TODO make these pub(crate) instead and figure out which types specifically need to be made public
@@ -51,10 +53,9 @@ pub mod report_errors;
 
 pub mod health_check;
 
-use comms::Communication;
+use comms::{Communication, TimeStamp};
 
-//TODO this feels a little fragile
-/// Concatanation of the major subcomponents of the controller.
+/// Concatenation of the major sub-components of the controller.
 pub struct ControllerComponents {
     /// The server that listens on endpoints to manage minion instances.
     pub router: Router,
@@ -84,6 +85,14 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     tracing::info!("finished connecting to DB");
     let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
 
+    let periodic_read = spawn(read_config::periodic(pool.clone(), app_settings.clone()));
+    spawn(async move {
+        if periodic_read.await.is_err() {
+            // Thread panicked or was cancelled
+            error!("Lorry is no longer auto-reading confgit");
+        }
+    });
+
     //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs
     let router = Router::new()
         .route(
@@ -91,7 +100,6 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
             post(update_lorry_status::update_lorry_status),
         )
         .route(comms::JobRequest::PATH, post(give_job::give_job_to_worker))
-        .route(read_config::PATH, get(read_config::read_config))
         .route(list_lorries::PATH, get(list_lorries::list_all_lorries))
         .route(list_jobs::PATH, get(list_jobs::list_all_jobs))
         .route(purge_repo::PATH, post(purge_repo::purge_repo))
@@ -128,6 +136,8 @@ pub struct ControllerSettings {
 
     /// Inspect the branch with this name when pulling in `confgit_url` for configuration files.
     pub confgit_branch: String,
+
+    pub confgit_update_period: Duration,
 }
 
 //TODO place this in some common functions module
@@ -224,7 +234,7 @@ where
         event.record(&mut concat_visitor);
 
         //TODO what about other fields? We aren't recording them, if the caller happens to give them...
-        //TODO also use CTX to get the span this occured in
+        //TODO also use CTX to get the span this occurred in
         //TODO turns out we can't actually do that since tracing doesn't store that into; the subscriber has to implement keeping track of that!
         let lorry_we_errored_on = concat_visitor.concatted.remove("lorry");
 
@@ -238,16 +248,23 @@ where
         let message = report_errors::ErrorLog {
             error_message: message,
             endpoint: endpoint_we_errored_on.unwrap_or("".to_string()),
-            timestamp: comms::TimeStamp::new(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .expect("This should not be run on pre-1970 times")
-                    .as_secs()
-                    .try_into()
-                    .expect("timestamp too big, consider upping the size of internal timestamps!"),
-            ),
+            timestamp: now_in_secs(),
             for_lorry: lorry_we_errored_on.map(comms::LorryPath::new),
         };
-        self.tx.send(message).expect("Logger reciever shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
+        self.tx.send(message).expect("Logger receiver shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
     }
+}
+
+/// Returns the current time in seconds
+///
+/// Will panic if you've got access to the TARDIS.
+fn now_in_secs() -> TimeStamp {
+    TimeStamp::new(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("This should not be run on pre-1970 times")
+            .as_secs()
+            .try_into()
+            .expect("timestamp too big, consider upping the size of internal timestamps!"),
+    )
 }

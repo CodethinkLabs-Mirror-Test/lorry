@@ -81,6 +81,10 @@ configuration file.
 * `--confgit-branch` **Required**
   * Branch to use for the mirror configuration repository.
   * Config file: `confgit-url`
+* `--confgit-update-period`
+  * Interval between lorry checking `confgit` for updates. Express in ISO8601
+    duration format. Defaults to 2 minutes.
+  * Config file: `confgit-update-period`
 * `--configuration-directory` Default: `.` (current directory)
   * The local directory to clone the mirror configuration repository in to (as specified by `confgit-url`).
   * Config file: `configuration-directory`
@@ -154,18 +158,6 @@ The following endpoints are available for users to interact with the controller.
 `GET /1.0/health-check`
 
 Returns `200 OK` if there are no issues, or an error message if something is wrong.
-
-#### Read Configuration
-
-`GET /1.0/read-configuration`
-
-This endpoint will cause the controller to clone or update the mirror configuration repository.
-
-Example output:
-
-```text
-"Configuration has been updated!"
-```
 
 #### List Jobs
 

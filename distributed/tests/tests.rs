@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU16, Ordering},
+    time::Duration,
 };
 
 use tempfile::{Builder, TempDir};
@@ -255,30 +256,6 @@ async fn wait_for_mirror(
     }
 }
 
-async fn update_controller_config(controller_addr: &url::Url) {
-    {
-        tracing::info!("telling server to update conf");
-        let client = reqwest::Client::new();
-        let mut url = controller_addr
-            .join(distributed::read_config::PATH)
-            .expect("Could not create the full request URL");
-        url.set_port(Some(controller_addr.port().unwrap())).unwrap();
-
-        let request = client.get(url).header("content-type", "application/json");
-
-        //get the response
-        let response = request.send().await.unwrap();
-        let r = response.status().is_success();
-
-        tracing::debug!(
-            "Response from updating config...{:?}",
-            &response.text().await
-        );
-
-        assert!(r);
-    }
-}
-
 async fn set_up_minion(
     temp_dir: &TempDir,
     downstream: &Path,
@@ -345,7 +322,8 @@ fn get_controller_base_address() -> reqwest::Url {
     format!("http://127.0.0.1:{this_port}").parse().unwrap()
 }
 
-#[tokio::test]
+// Extra thread needed so that server can read confgif in background
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_mirror_one_job() {
     const TEST_LORRY_NAME: &str = "mrorr";
     const TEST_LORRY_PREFIX: &str = "upstream";
@@ -429,6 +407,7 @@ async fn one_mirror_one_job() {
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        confgit_update_period: Duration::from_secs(120),
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -438,9 +417,6 @@ async fn one_mirror_one_job() {
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
-
-    // ping the read_config endpoint to update CONFGIT
-    update_controller_config(&controller_addr).await;
 
     let (mut client_handle, _minion_config_dir, _minion_working_area) =
         set_up_minion(&temp_dir, &downstream, &controller_addr).await;
@@ -462,7 +438,8 @@ async fn one_mirror_one_job() {
     tracing::info!("Done!");
 }
 
-#[tokio::test]
+// Extra thread needed so that server can read confgif in background
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn purge() {
     const TEST_LORRY_NAME: &str = "mrorr";
     const TEST_LORRY_PREFIX: &str = "prefix";
@@ -546,6 +523,7 @@ async fn purge() {
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        confgit_update_period: Duration::from_secs(120),
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -557,9 +535,6 @@ async fn purge() {
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
-    // ping the read_config endpoint so update CONFGIT
-
-    update_controller_config(&controller_addr).await;
 
     let (mut client_handle, _minion_config_dir, minion_working_area) =
         set_up_minion(&temp_dir, &downstream, &controller_addr).await;
@@ -808,6 +783,7 @@ async fn remove_ghost_jobs() {
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        confgit_update_period: Duration::from_secs(120),
         downstream: distributed::downstream::Downstream::Local(
             distributed::hosts::local::LocalDownstream {
                 base_dir: downstream,
@@ -822,9 +798,6 @@ async fn remove_ghost_jobs() {
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
-    // ping the read_config endpoint so update CONFGIT
-
-    update_controller_config(&controller_addr).await;
 
     //give the server time to update its config
 
@@ -1084,6 +1057,7 @@ async fn error_logging() {
         configuration_directory: controller_config_dir,
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
+        confgit_update_period: Duration::from_secs(120),
         downstream: distributed::downstream::Downstream::Local(
             distributed::hosts::local::LocalDownstream {
                 base_dir: downstream,
@@ -1099,9 +1073,6 @@ async fn error_logging() {
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
-    // ping the read_config endpoint so update CONFGIT
-
-    update_controller_config(&controller_addr).await;
 
     //give the server time to update its config
 
