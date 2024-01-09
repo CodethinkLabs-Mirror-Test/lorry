@@ -16,12 +16,11 @@ use super::state_db;
 /// This endpoint tells the controller that future minions checking in on this lorry should delete internal repos
 /// from before the time the endpoint was called.
 #[axum_macros::debug_handler]
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub(crate) async fn purge_repo(
-    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
-    Json(path): Json<String>,
+    State((db, _app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<String>, PurgeError> {
-    db.set_repo_to_purge(path.as_str()).await?;
+    db.set_repo_to_purge().await?;
 
     Ok("Repo has been marked for deletion from local systems"
         .to_string()

@@ -9,9 +9,9 @@ pub const PATH: &str = "/1.0/errors";
 
 /// Respond with a list of logged errors, both mirroring erros on the minion end, and internal ones.
 #[axum_macros::debug_handler]
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub(crate) async fn report_errors(
-    State((db, app_settings)): State<(
+    State((db, _app_settings)): State<(
         Arc<super::state_db::StateDatabase>,
         super::ControllerSettings,
     )>,

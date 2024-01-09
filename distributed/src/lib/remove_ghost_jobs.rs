@@ -23,9 +23,9 @@ use super::state_db;
 pub const PATH: &str = "/1.0/remove-ghost-jobs";
 
 #[axum_macros::debug_handler]
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub(crate) async fn remove_ghost_jobs(
-    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+    State((db, _app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<GhostBustingResults>, GhostBustingError> {
     let running_jobs = match db
         .get_running_jobs()

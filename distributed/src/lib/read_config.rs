@@ -15,7 +15,7 @@ pub const PATH: &str = "/1.0/read-configuration";
 
 /// Pull configuration from the remote configuration repository and update configuration based on it.
 #[axum_macros::debug_handler]
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub(crate) async fn read_config(
     State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<String>, ReadConfigError> {
@@ -96,7 +96,7 @@ enum AddLorryToDbError {
     DBOperationFailed(sqlx::Error),
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn add_matching_lorries_to_statedb(
     db: &state_db::StateDatabase,
     l: LorryConfig,
@@ -162,7 +162,7 @@ async fn add_matching_lorries_to_statedb(
         let mut b = std::collections::BTreeMap::new();
         b.insert(&path, obj);
         let spec = b;
-        db.add_to_lorries(&path, &spec, "", "", interval, timeout)
+        db.add_to_lorries(&path, &spec, interval, timeout)
             .await
             .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a asingle object?
 
@@ -252,7 +252,7 @@ pub(crate) enum ReadConfigError {
     FailedDBTransaction(#[from] sqlx::Error),
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn get_confgit(
     app_settings: &super::ControllerSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -263,7 +263,7 @@ async fn get_confgit(
         update_confgit(app_settings, confdir).await
     }
 }
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn update_confgit(
     app_settings: &super::ControllerSettings,
     confdir: &Path,
@@ -296,7 +296,7 @@ async fn update_confgit(
     Ok(())
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn git_clone_confgit(
     app_settings: &super::ControllerSettings,
     confdir: &Path,

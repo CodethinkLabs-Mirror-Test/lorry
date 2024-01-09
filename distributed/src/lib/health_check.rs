@@ -13,9 +13,9 @@ pub const PATH: &str = "/1.0/health-check";
 
 /// Check that all the components of the controller are working properly
 #[axum_macros::debug_handler]
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub(crate) async fn health_check(
-    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+    State((db, _app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<(), HealthError> {
     //Test the DB connection is working
     db.test_connection()

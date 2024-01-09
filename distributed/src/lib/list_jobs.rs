@@ -8,7 +8,7 @@ pub const PATH: &str = "/1.0/list-jobs";
 
 /// Respond with a list of all the jobs that have ever been run in this controller's history,
 #[axum_macros::debug_handler]
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub(crate) async fn list_all_jobs(
     State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
 ) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
@@ -55,10 +55,10 @@ pub struct JobResult {
     pub host: String,
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn get_all_jobs(
     db: &state_db::StateDatabase,
-    app_settings: super::ControllerSettings,
+    _app_settings: super::ControllerSettings,
 ) -> Result<Vec<JobResult>, sqlx::Error> {
     //let now = db.get_current_time().await;
     Ok(db

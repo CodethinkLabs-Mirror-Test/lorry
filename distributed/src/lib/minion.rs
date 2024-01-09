@@ -165,7 +165,7 @@ async fn kill_job(
     //TODO not too sure if this is correct
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 ///Retunrs true if we recieved the kill signal from the controller
 async fn update_controller_about_job(
     job_id: comms::JobId,
@@ -232,7 +232,7 @@ async fn get_lorry_disk_usage(job_spec_path: &str, args: &MinionArguments) -> co
 }
 
 //TODO consider changing from a dyn Error into a specific error type
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn webapp_request<P>(
     params_to_send: P,
     args: &MinionArguments,
@@ -268,7 +268,7 @@ where
     }
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn poll_job(
     process_handle: &mut JoinHandle<Result<(), workerlib::MirroringError>>,
     lorry_name: &str,
@@ -364,7 +364,7 @@ fn create_mirroring_process(
 ///connect to the controller service specified in args.
 ///go to controller url /1.0/give-me-job. process the response.
 ///if it is a real job, return it, otherwise None
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn get_new_job(args: &MinionArguments) -> Option<comms::Job> {
     let params_to_send = comms::JobRequest {
         host: gethostname::gethostname()
