@@ -17,7 +17,7 @@ mod state_db;
 /// Send mirror specifications to minion instances to carry out.
 mod give_job;
 
-/// Recieve updates on how a job is going, including recieving logs from the minion program denoting mirror status.
+/// Receive updates on how a job is going, including receiving logs from the minion program denoting mirror status.
 mod update_lorry_status;
 
 //TODO make these pub(crate) instead and figure out which types specifically need to be made public
@@ -55,8 +55,7 @@ pub mod health_check;
 
 use comms::{Communication, TimeStamp};
 
-//TODO this feels a little fragile
-/// Concatanation of the major subcomponents of the controller.
+/// Concatenation of the major sub-components of the controller.
 pub struct ControllerComponents {
     /// The server that listens on endpoints to manage minion instances.
     pub router: Router,
@@ -235,7 +234,7 @@ where
         event.record(&mut concat_visitor);
 
         //TODO what about other fields? We aren't recording them, if the caller happens to give them...
-        //TODO also use CTX to get the span this occured in
+        //TODO also use CTX to get the span this occurred in
         //TODO turns out we can't actually do that since tracing doesn't store that into; the subscriber has to implement keeping track of that!
         let lorry_we_errored_on = concat_visitor.concatted.remove("lorry");
 
@@ -252,7 +251,7 @@ where
             timestamp: now_in_secs(),
             for_lorry: lorry_we_errored_on.map(comms::LorryPath::new),
         };
-        self.tx.send(message).expect("Logger reciever shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
+        self.tx.send(message).expect("Logger receiver shouldn't be dropped; it's in a loop it can only exit if this transmitter is dropped!")
     }
 }
 

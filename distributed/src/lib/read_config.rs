@@ -74,8 +74,6 @@ async fn read_config(
     .collect::<Result<Vec<_>, _>>()
     .map_err(ReadConfigError::FailedToRemoveLorries)?;
 
-    //TODO we may have a redirect in the request, and must handle it?
-
     Ok(())
 }
 
