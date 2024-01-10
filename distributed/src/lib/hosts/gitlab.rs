@@ -240,7 +240,7 @@ impl GitLabDownstream {
     #[tracing::instrument(skip_all)]
     async fn create_parent_groups(
         &self,
-        path_components: &Vec<&str>,
+        path_components: &[&str],
     ) -> Result<gitlab::GroupId, Box<dyn std::error::Error + Send>> {
         struct Group {
             full_path: String,
