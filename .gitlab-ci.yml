@@ -37,31 +37,37 @@ stages:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
-main-build:container:
+.container-build:
   stage: Deploy
   image: docker:latest
-
   services:
     - docker:dind
-
-  script:
+  before_script:
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" .
-    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"
 
+release-build:container:
+  extends: .container-build
+  script:
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
+  rules:
+    # The regex here matches any tag that starts with e.g. "v1.45.789"
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
+
+main-build:container:
+  extends: .container-build
+  script:
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
+    # In theory this is the latest version of default branch so push it as such
+    - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 mr-build:container:
-  stage: Deploy
-  image: docker:latest
-
-  services:
-    - docker:dind
-
+  extends: .container-build
   script:
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" .
-
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
