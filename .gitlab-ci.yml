@@ -5,7 +5,7 @@ include:
     ref: "v0.2.2"
     file: "base-pipeline.yml"
     inputs:
-      rust-image: "rust:bookworm"
+      rust-image: "rust:1.75.0-bookworm"
       test-args: "--workspace --verbose"
       release-build-args: "--root .production-build --path distributed --locked"
 
@@ -39,7 +39,7 @@ stages:
 
 .container-build:
   stage: Deploy
-  image: docker:latest
+  image: docker:24.0.7
   services:
     - docker:dind
   before_script:
