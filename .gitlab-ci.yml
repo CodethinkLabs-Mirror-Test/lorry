@@ -57,7 +57,7 @@ release-build:container:
 main-build:container:
   extends: .container-build
   script:
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA" .
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"  -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH" .
     - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
     # In theory this is the latest version of default branch so push it as such
     - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
