@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::{net::SocketAddr, path::PathBuf, str::FromStr, time::Duration};
 
 /// The default period to wait before lorry re-reads the confgit
-const DEFAULT_UPDATE_PERIOD: Duration = Duration::from_secs(120);
+const DEFAULT_PERIOD: Duration = Duration::from_secs(120);
 
 #[derive(Parser, Debug, Deserialize)]
 #[command(author, version, about, long_about = None)]
@@ -38,6 +38,13 @@ struct PartialControllerArguments {
     #[serde(rename = "confgit-update-period")]
     confgit_update_period: Option<iso8601::Duration>,
 
+    /// The period between lorry's removal of ghost jobs
+    ///
+    /// Defaults to 2 minutes.
+    #[arg(long = "remove-ghost-period")]
+    #[serde(rename = "remove-ghost-period")]
+    remove_ghost_period: Option<iso8601::Duration>,
+
     /// Name of the branch on `confgit-url` that contains the configuration. The base config file should
     /// be called `lorry-controller.conf`, and in the root of the worktree.
     #[arg(long = "confgit-branch")]
@@ -64,6 +71,8 @@ struct ControllerConfig {
     confgit_branch: String,
 
     confgit_update_period: Duration,
+
+    remove_ghost_period: Duration,
 
     downstream: distributed::downstream::DownstreamSetup,
 
@@ -162,6 +171,7 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                 confgit_update_period: args
                     .confgit_update_period
                     .or(read_file.confgit_update_period),
+                remove_ghost_period: args.remove_ghost_period.or(read_file.remove_ghost_period),
             }
         } else {
             args
@@ -177,7 +187,11 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
             confgit_update_period: args
                 .confgit_update_period
                 .map(Duration::from)
-                .unwrap_or_else(|| DEFAULT_UPDATE_PERIOD.to_owned()),
+                .unwrap_or_else(|| DEFAULT_PERIOD.to_owned()),
+            remove_ghost_period: args
+                .remove_ghost_period
+                .map(Duration::from)
+                .unwrap_or_else(|| DEFAULT_PERIOD.to_owned()),
             downstream: args
                 .downstream
                 .expect("Must specify a downstream")
@@ -213,6 +227,7 @@ async fn main() {
         configuration_directory: args.configuration_directory,
         confgit_url: args.confgit_url,
         confgit_update_period: args.confgit_update_period,
+        remove_ghost_period: args.remove_ghost_period,
         confgit_branch: args.confgit_branch,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], args.port));

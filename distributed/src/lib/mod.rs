@@ -5,8 +5,8 @@ use axum::{
     Router,
 };
 
-use tokio::spawn;
-use tracing::error;
+use tokio::{select, spawn};
+use tracing::{debug, error, info};
 use tracing_subscriber::{prelude::*, EnvFilter, Layer};
 
 use sqlx::migrate::MigrateDatabase;
@@ -82,14 +82,27 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
 
     let pool = Arc::new(pool);
 
-    tracing::info!("finished connecting to DB");
+    info!("finished connecting to DB");
     let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
 
-    let periodic_read = spawn(read_config::periodic(pool.clone(), app_settings.clone()));
+    let periodics = spawn({
+        let pool = pool.clone();
+        let app_settings = app_settings.clone();
+        async move {
+            select! {
+                _ = read_config::periodic(&pool, &app_settings) => {
+                    debug!("Periodic read of config stopped for some reason, restarting now!");
+                }
+                _ = remove_ghost_jobs::periodic(&pool, &app_settings) => {
+                    debug!("Periodic removal of ghost jobs stopped for some reason, restarting now!");
+                }
+            }
+        }
+    });
     spawn(async move {
-        if periodic_read.await.is_err() {
+        if periodics.await.is_err() {
             // Thread panicked or was cancelled
-            error!("Lorry is no longer auto-reading confgit");
+            error!("Lorry is no longer auto-reading confgit or auto-removing ghost jobs");
         }
     });
 
@@ -103,10 +116,6 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         .route(list_lorries::PATH, get(list_lorries::list_all_lorries))
         .route(list_jobs::PATH, get(list_jobs::list_all_jobs))
         .route(purge_repo::PATH, post(purge_repo::purge_repo))
-        .route(
-            remove_ghost_jobs::PATH,
-            get(remove_ghost_jobs::remove_ghost_jobs),
-        )
         .route(report_errors::PATH, get(report_errors::report_errors))
         .route(health_check::PATH, get(health_check::health_check))
         .with_state((pool, app_settings));
@@ -138,6 +147,8 @@ pub struct ControllerSettings {
     pub confgit_branch: String,
 
     pub confgit_update_period: Duration,
+
+    pub remove_ghost_period: Duration,
 }
 
 //TODO place this in some common functions module

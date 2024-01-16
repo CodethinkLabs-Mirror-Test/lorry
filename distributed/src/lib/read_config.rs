@@ -12,10 +12,10 @@ use utils::command_wrapper::CommandBuilder;
 
 /// Periodically re-read the configuration
 #[tracing::instrument(skip_all)]
-pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: ControllerSettings) {
+pub(crate) async fn periodic(pool: &Arc<StateDatabase>, app_settings: &ControllerSettings) {
     loop {
         let start = Instant::now();
-        match read_config(&pool, &app_settings).await {
+        match read_config(pool, app_settings).await {
             Ok(_) => info!("Controller successfully re-read confgit"),
             Err(err) => {
                 error!("{err}");

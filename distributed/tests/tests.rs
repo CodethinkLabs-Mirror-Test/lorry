@@ -408,6 +408,7 @@ async fn one_mirror_one_job() {
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
+        remove_ghost_period: Duration::from_secs(120),
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -525,6 +526,7 @@ async fn purge() {
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
+        remove_ghost_period: Duration::from_secs(120),
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -704,6 +706,7 @@ async fn purge() {
     //hurray the purge was carried out successfully, and we recovered from corrupted internals sucessfully
 }
 
+// #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 #[tokio::test]
 async fn remove_ghost_jobs() {
     const TEST_LORRY_NAME: &str = "mrorr";
@@ -774,7 +777,7 @@ async fn remove_ghost_jobs() {
         )],
     );
 
-    //set up the "remote" downstream - this is isrrelevant but required for config. If the minion were real, it would mirror to here
+    //set up the "remote" downstream - this is irrelevant but required for config. If the minion were real, it would mirror to here
     let downstream = temp_dir.path().join("downstream");
     std::fs::create_dir_all(&downstream).unwrap();
 
@@ -785,6 +788,7 @@ async fn remove_ghost_jobs() {
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
+        remove_ghost_period: Duration::from_secs(5),
         downstream: distributed::downstream::Downstream::Local(
             distributed::hosts::local::LocalDownstream {
                 base_dir: downstream,
@@ -844,8 +848,9 @@ async fn remove_ghost_jobs() {
         .expect("Should get a job!");
 
     // wait some time, let the server run, for say,3 MIRRORING_INTERVALs. If we miss 3 mirroring cycles we certainly should be considered a ghost job!
+    // Add 5 to account for ghost removal period.
     match tokio::time::timeout(
-        std::time::Duration::from_secs(MIRRORING_INTERVAL as u64 * 3),
+        std::time::Duration::from_secs(MIRRORING_INTERVAL as u64 * 3 + 5),
         async {
             tokio::select!(
                 _ = &mut server_handle => panic!("Server shouldn't exit!"),
@@ -857,30 +862,8 @@ async fn remove_ghost_jobs() {
         Ok(_) => panic!("This shouldn't happen"),
         Err(_) => tracing::debug!("Time has passed..."),
     }
-    //call get-jobs again, to verify that the controller will not serve the job up
-    let request = client
-        .post(get_job_url.clone())
-        .header("content-type", "application/json")
-        .json(&distributed::comms::JobRequest {
-            host: gethostname::gethostname()
-                .to_str()
-                .expect("My HostName is not a valid string.")
-                .to_string(),
-            pid: std::process::id(),
-        });
 
-    let response = request.send().await.unwrap();
-
-    assert!(!server_handle.is_finished());
-
-    assert!(response
-        .json::<Option<distributed::comms::Job>>()
-        .await
-        .expect("should not fail to parse!")
-        .is_none());
-
-    //call list_jobs to check that the job is considered running (it isn't being run since it isn't a real minion...)
-
+    // call list-jobs to check that the jobs is no longer (because lorry's "remove ghost jobs" task caught it)
     let list_jobs_url = controller_addr.join(distributed::list_jobs::PATH).unwrap();
     let request = client
         .get(list_jobs_url)
@@ -888,49 +871,7 @@ async fn remove_ghost_jobs() {
 
     let response = request.send().await.unwrap();
 
-    //We treat the error type as a string, becuase we don't want to parse it anyway, and it would require implementing Deserialize on it.
-    let body = response
-        .json::<Vec<distributed::list_jobs::JobResult>>()
-        .await
-        .expect("should not fail to parse!");
-
-    assert!(body.len() == 1);
-
-    assert!(body
-        .iter()
-        .any(|j| j.id == assigned_job.id
-            && j.exit_status == distributed::comms::JobExitStatus::Running));
-
-    //Call the remove-ghost-jobs endpoint and check we didn't recieve any errors
-    let request = client
-        .get(
-            controller_addr
-                .join(distributed::remove_ghost_jobs::PATH)
-                .unwrap(),
-        )
-        .header("content-type", "application/json");
-
-    let response = request.send().await.unwrap();
-
-    let body = response
-        .json::<distributed::remove_ghost_jobs::GhostBustingResults>()
-        .await
-        .unwrap();
-
-    assert_eq!(body.failed_to_check.len(), 0);
-    assert_eq!(body.failed_to_stop.len(), 0);
-    assert_eq!(body.stopped_ghosts.len(), 1);
-    assert!(body.stopped_ghosts.iter().all(|j| j.id == assigned_job.id));
-
-    // call list-jobs again to verify the job is no lionger considered running
-    let list_jobs_url = controller_addr.join(distributed::list_jobs::PATH).unwrap();
-    let request = client
-        .get(list_jobs_url)
-        .header("content-type", "application/json");
-
-    let response = request.send().await.unwrap();
-
-    //We treat the error type as a string, becuase we don't want to parse it anyway, and it would require implementing Deserialize on it.
+    //We treat the error type as a string, because we don't want to parse it anyway, and it would require implementing Deserialize on it.
     let body = response
         .json::<Vec<distributed::list_jobs::JobResult>>()
         .await
@@ -1060,6 +1001,7 @@ async fn error_logging() {
         confgit_url: confgit_dir.to_str().unwrap().to_string(),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
+        remove_ghost_period: Duration::from_secs(120),
         downstream: distributed::downstream::Downstream::Local(
             distributed::hosts::local::LocalDownstream {
                 base_dir: downstream,
