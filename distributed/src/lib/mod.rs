@@ -90,10 +90,10 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         let app_settings = app_settings.clone();
         async move {
             select! {
-                _ = read_config::periodic(&pool, &app_settings) => {
+                _ = read_config::periodic(pool.clone(), &app_settings) => {
                     debug!("Periodic read of config stopped for some reason, restarting now!");
                 }
-                _ = remove_ghost_jobs::periodic(&pool, &app_settings) => {
+                _ = remove_ghost_jobs::periodic(pool, &app_settings) => {
                     debug!("Periodic removal of ghost jobs stopped for some reason, restarting now!");
                 }
             }

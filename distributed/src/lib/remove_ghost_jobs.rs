@@ -19,10 +19,10 @@ use tracing::{error, info};
 
 /// Periodically remove ghost jobs
 #[tracing::instrument(skip_all)]
-pub(crate) async fn periodic(pool: &Arc<StateDatabase>, app_settings: &ControllerSettings) {
+pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: &ControllerSettings) {
     loop {
         let start = Instant::now();
-        match remove_ghost_jobs(pool, app_settings).await {
+        match remove_ghost_jobs(pool.clone(), app_settings).await {
             Ok(res) => info!("Attempted to remove ghosts: {res:#?}"),
             Err(err) => error!("Failed to remove ghosts: {err}"),
         };
@@ -32,7 +32,7 @@ pub(crate) async fn periodic(pool: &Arc<StateDatabase>, app_settings: &Controlle
 
 #[tracing::instrument(skip_all)]
 pub(crate) async fn remove_ghost_jobs(
-    db: &Arc<StateDatabase>,
+    db: Arc<StateDatabase>,
     _app_settings: &ControllerSettings,
 ) -> Result<GhostBustingResults, GhostBustingError> {
     let running_jobs = db.get_running_jobs().await?;
