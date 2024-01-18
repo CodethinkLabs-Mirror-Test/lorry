@@ -47,7 +47,7 @@ pub(crate) async fn list_all_jobs_pretty(
     todo!()
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct JobResult {
     pub id: super::comms::JobId,
     pub path: String,

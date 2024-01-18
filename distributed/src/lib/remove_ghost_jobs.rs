@@ -8,35 +8,34 @@
 //TODO call this on startup; when we are started there is the possibility a job was running when the whole system was
 // previously shut down, which would leave a job as a ghost
 
-use std::sync::Arc;
-
-use axum::{extract::State, Json};
-use reqwest::StatusCode;
-
-use crate::comms;
-
 use super::comms::JobId;
+use crate::state_db::StateDatabase;
+use crate::{comms, ControllerSettings};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use thiserror::Error;
+use tokio::time::{sleep_until, Instant};
+use tracing::{error, info};
 
-use super::state_db;
+/// Periodically remove ghost jobs
+#[tracing::instrument(skip_all)]
+pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: &ControllerSettings) {
+    loop {
+        let start = Instant::now();
+        match remove_ghost_jobs(pool.clone(), app_settings).await {
+            Ok(res) => info!("Attempted to remove ghosts: {res:#?}"),
+            Err(err) => error!("Failed to remove ghosts: {err}"),
+        };
+        sleep_until(start + app_settings.remove_ghost_period).await;
+    }
+}
 
-/// Path to the ghost job removal endpoint
-pub const PATH: &str = "/1.0/remove-ghost-jobs";
-
-#[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn remove_ghost_jobs(
-    State((db, _app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
-) -> Result<Json<GhostBustingResults>, GhostBustingError> {
-    let running_jobs = match db
-        .get_running_jobs()
-        .await
-        .map_err(GhostBustingError::CouldNotGetRunningJobs)
-    {
-        Ok(v) => v,
-        Err(e) => {
-            return Err(e);
-        }
-    };
+    db: Arc<StateDatabase>,
+    _app_settings: &ControllerSettings,
+) -> Result<GhostBustingResults, GhostBustingError> {
+    let running_jobs = db.get_running_jobs().await?;
 
     let current_time: super::comms::TimeStamp = db.get_current_time().await;
 
@@ -129,18 +128,17 @@ pub(crate) async fn remove_ghost_jobs(
         stopped_ghosts: succeeded_ghost_jobs,
         failed_to_stop: failed_ghosts,
         failed_to_check: uncertain_jobs,
-    }
-    .into())
+    })
 }
 
-#[derive(thiserror::Error, Debug)]
+#[derive(Error, Debug)]
 pub(crate) enum GhostBustingError {
-    #[error(transparent)]
-    CouldNotGetRunningJobs(sqlx::Error),
+    #[error("There was an error trying to find what jobs are currently running: {0}")]
+    CouldNotGetRunningJobs(#[from] sqlx::Error),
 }
 
 /// Struct containing information about the results of running the remove_ghost_jobs operation.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct GhostBustingResults {
     /// Ghost jobs that were successfully stopped
     pub stopped_ghosts: Vec<StoppedJob>,
@@ -150,10 +148,10 @@ pub struct GhostBustingResults {
     pub failed_to_check: Vec<UnknownJob>,
 } //TODO is stopped_ghosts is empty, shouldn't that be reported as an error...?
 
-/// TODO these three are similair enough I'm sure they can be merged together in some way
+/// TODO these three are similar enough I'm sure they can be merged together in some way
 
 /// Details about ghost jobs that were detected and marked as no longer running.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct StoppedJob {
     pub id: JobId,
     /// The lorry the job was supposed to mirror
@@ -161,7 +159,7 @@ pub struct StoppedJob {
 }
 
 /// Details about jobs that were detected as ghosts but could not be marked as not running for whatever reason.
-#[derive(serde::Serialize, Debug, serde::Deserialize)]
+#[derive(Serialize, Debug, Deserialize)]
 pub struct FailedJob {
     id: JobId,
     /// The repository the job was supposed to mirror
@@ -171,31 +169,9 @@ pub struct FailedJob {
 }
 
 /// Jobs that were found that are mirroring some repository that the controller does not know about.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct UnknownJob {
     id: JobId,
     path: Option<comms::LorryPath>,
     err: String,
-}
-
-impl axum::response::IntoResponse for GhostBustingError {
-    fn into_response(self) -> axum::response::Response {
-        let (status, err_msg) = match self {
-            GhostBustingError::CouldNotGetRunningJobs(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!(
-                    "There was an error trying to find what jobs are currently running: {:?}",
-                    e
-                ),
-            ),
-        };
-
-        tracing::error!(
-            endpoint =%PATH,
-            "Failed to carry out ghost-job-clearing operation:{}",
-            err_msg
-        );
-
-        (status, err_msg).into_response()
-    }
 }

@@ -85,6 +85,11 @@ configuration file.
   * Interval between lorry checking `confgit` for updates. Express in ISO8601
     duration format. Defaults to 2 minutes.
   * Config file: `confgit-update-period`
+* `--remove-ghost-period`
+  * Interval between lorry removing ghost jobs. Express in ISO8601 duration
+    format. Defaults to 2 minutes.
+  * Config file: `remove-ghost-period`
+
 * `--configuration-directory` Default: `.` (current directory)
   * The local directory to clone the mirror configuration repository in to (as specified by `confgit-url`).
   * Config file: `configuration-directory`
@@ -247,23 +252,6 @@ Example Output:
     "for_lorry": "lorry-mirrors/github/octocat/hello-world"
   }
 ]
-```
-
-#### Remove Ghost Jobs
-
-`GET /1.0/remove-ghost-jobs`
-
-Removes active jobs which have been running for longer than expected. Checks if a worker has missed several mirroring
-cycles and removes any jobs attached to that worker for others to pick up.
-
-Example Output:
-
-```json
-{
-  "stopped_ghosts": [],
-  "failed_to_stop": [],
-  "failed_to_check": []
-}
 ```
 
 ## Worker Configuration
