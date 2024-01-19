@@ -22,14 +22,24 @@ struct Arguments {
 
     #[arg()]
     lorry_specification_files: Vec<PathBuf>,
+
+    #[arg()]
+    mirror_server_base_url: String,
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = Arguments::parse();
 
     //println!("{:?}", args);
-    let (mirroring_args, lorry_specification_files, test_parsing_only, verbose, tx, handle) =
-        process_arguments(args);
+    let (
+        mirroring_args,
+        lorry_specification_files,
+        mirror_server_base_url,
+        test_parsing_only,
+        verbose,
+        tx,
+        handle,
+    ) = process_arguments(args);
     //println!("Mirroring args:{:?}", mirroring_args);
     //println!("topo args:{:?}", test_parsing_only);
     let mut failed_to_read = vec![];
@@ -92,7 +102,8 @@ async fn main() {
         std::process::exit(if handle.await.is_ok() { 0 } else { 1 });
     }
 
-    let mirroring_results = workerlib::mirror_many(lorry_results, &mirroring_args).await;
+    let mirroring_results =
+        workerlib::mirror_many(lorry_results, &mirror_server_base_url, &mirroring_args).await;
 
     let mirrors_failed = mirroring_results
         .into_iter()
@@ -130,6 +141,7 @@ fn process_arguments(
 ) -> (
     workerlib::Arguments,
     Vec<PathBuf>,
+    String,
     bool,
     bool,
     logging::Sender,
@@ -186,6 +198,7 @@ fn process_arguments(
     (
         final_args,
         args.lorry_specification_files,
+        args.mirror_server_base_url,
         parsing_only,
         verbose,
         tx,

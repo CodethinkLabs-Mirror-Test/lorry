@@ -50,7 +50,6 @@ where
     (
         crate::Arguments {
             working_area: ensure_path_exists(&final_args.working_area.unwrap()),
-            mirror_server_base_url: final_args.mirror_base_url.unwrap(),
             pull_only: final_args.pull_only.unwrap(),
             verbose_logging: final_args.verbose.unwrap(),
             repack: final_args.repack.unwrap(),

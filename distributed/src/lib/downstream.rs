@@ -22,6 +22,17 @@ impl Downstream {
             Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await,
         }
     }
+
+    pub(crate) fn mirror_base_url(&self) -> String {
+        match self {
+            Downstream::GitLab(g) => g.git_url.clone(),
+            Downstream::Local(l) => l
+                .base_dir
+                .to_str()
+                .expect("Local path is unrepresentable")
+                .to_string(),
+        }
+    }
 }
 
 /// Configuration for the connection to the downstream host. Can be converted to a `Downstream` to create the connection.
@@ -161,15 +172,16 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
             } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
                 gitlab_instance: if insecure {
-                    gitlab::GitlabBuilder::new(hostname, private_token)
+                    gitlab::GitlabBuilder::new(hostname.clone(), private_token)
                         .insecure()
                         .build_async()
                         .await?
                 } else {
-                    gitlab::GitlabBuilder::new(hostname, private_token)
+                    gitlab::GitlabBuilder::new(hostname.clone(), private_token)
                         .build_async()
                         .await?
                 },
+                git_url: format!("ssh://git@{}", hostname),
             })),
         }
     }

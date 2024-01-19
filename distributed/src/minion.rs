@@ -67,10 +67,6 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                     .settings
                     .working_area
                     .unwrap_or(acc.mirroring_settings.working_area),
-                mirror_server_base_url: cur
-                    .settings
-                    .mirror_base_url
-                    .unwrap_or(acc.mirroring_settings.mirror_server_base_url),
                 pull_only: cur
                     .settings
                     .pull_only

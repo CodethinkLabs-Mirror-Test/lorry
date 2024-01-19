@@ -41,8 +41,6 @@ pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 pub struct Arguments {
     /// Directory for holding intermediate git repos and other internal data
     pub working_area: PathBuf,
-    /// base URL to use for pushing to mirror server. Could also be a filepath.
-    pub mirror_server_base_url: String,
 
     /// only mirror from upstreams, do not push to downstream mirror server
     pub pull_only: bool,
@@ -73,7 +71,6 @@ impl Arguments {
         (
             Self {
                 working_area: PathBuf::from("workd"),
-                mirror_server_base_url: "".to_string(),
                 pull_only: false,
                 verbose_logging: false,
                 repack: true,
@@ -176,6 +173,7 @@ pub enum MirroringError {
 pub async fn mirror(
     lorry_name: &str,
     lorry_details: &LorrySpec,
+    mirror_server_base_url: &str,
     arguments: &Arguments,
 ) -> Result<(), MirroringError> {
     progress(
@@ -195,7 +193,7 @@ pub async fn mirror(
     if !arguments.pull_only {
         //we should push to the mirror server
         workspace
-            .with_active(lorry_details, arguments)
+            .with_active(lorry_details, mirror_server_base_url, arguments)
             .await
             .map_err(MirroringError::DownstreamPushFailed)?;
     }
@@ -227,6 +225,7 @@ pub enum PushToMirrorError {
 async fn push_to_mirror_server(
     lorry_details: &LorrySpec,
     lorry_name: &str,
+    mirror_server_base_url: &str,
     active_repo: &InternalGitDirectory,
     arguments: &Arguments,
 ) -> Result<(), PushToMirrorError> {
@@ -240,7 +239,7 @@ async fn push_to_mirror_server(
     .as_ref()
     .map(|v| v.iter().map(AsRef::as_ref).collect())
     .unwrap_or(vec!["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]);
-    let url_to_push_to = format!("{}/{}.git", arguments.mirror_server_base_url, lorry_name);
+    let url_to_push_to = format!("{}/{}.git", mirror_server_base_url, lorry_name);
     if url_to_push_to.starts_with('/') {
         //this repo is bieng pushed to the local filesystem
         //make sure it exists first
@@ -372,13 +371,14 @@ async fn try_mirror(
 /// Returns a vector of all the results of the mirroring operations
 pub async fn mirror_many(
     lorry_specification_files: Vec<std::collections::BTreeMap<String, LorrySpec>>,
+    mirror_server_base_url: &str,
     mirroring_args: &Arguments,
 ) -> Vec<(String, Result<(), MirroringError>)> {
     let lorry_results = lorry_specification_files.into_iter().flat_map(|lorries| {
         lorries
             .into_iter()
             .map(|(repo_name, lorry)| async move {
-                let res = mirror(&repo_name, &lorry, mirroring_args).await;
+                let res = mirror(&repo_name, &lorry, mirror_server_base_url, mirroring_args).await;
                 (repo_name, res)
             })
             .collect::<Vec<_>>()

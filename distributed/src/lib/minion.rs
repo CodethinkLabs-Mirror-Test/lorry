@@ -106,8 +106,12 @@ async fn run_job(
         }
     }
 
-    let mut process_handle =
-        create_mirroring_process(j.lorry_name.clone(), j.lorry_spec, args.clone());
+    let mut process_handle = create_mirroring_process(
+        j.lorry_name.clone(),
+        j.lorry_spec,
+        j.mirror_server_base_url,
+        args.clone(),
+    );
     //TODO try to get around this clone; it exists almost entirely becuase kill_job takes the lorry name too - and that's not a commonly used path, while polling is going to happen all the time!
 
     loop {
@@ -353,11 +357,18 @@ async fn poll_job(
 fn create_mirroring_process(
     lorry_name: String,
     lorry_spec: workerlib::LorrySpec,
+    mirror_server_base_url: String,
     args: std::sync::Arc<MinionArguments>,
 ) -> JoinHandle<Result<(), workerlib::MirroringError>> {
     //tracing::debug!("Running job {} on {}", j.job_id, j.path,);
     tokio::spawn(async move {
-        workerlib::mirror(&lorry_name, &lorry_spec, &args.mirroring_settings).await
+        workerlib::mirror(
+            &lorry_name,
+            &lorry_spec,
+            &mirror_server_base_url,
+            &args.mirroring_settings,
+        )
+        .await
     })
 }
 
