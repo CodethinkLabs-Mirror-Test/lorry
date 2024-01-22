@@ -104,8 +104,7 @@ The following positional commands exist on the controller:
 Based on the setting of the `downstream` option, extra options are required. For the `gitlab` option:
 
 * `--hostname` **Required**
-  * The host name for the downstream host server. When configuring a worker, this should be the same as
-    the `downstream-base-url` for a worker.
+  * The host name for the downstream host server. 
   * Config file: `hostname`
 * `--visibility` **Required**
   * The visibility setting to use when the controller creates a repository for minions to mirror to.
@@ -271,10 +270,6 @@ file. Note that any options passed on the command line will take precedence over
 * `--working-area` Default: `workd`
   * Directory to perform mirroring operations inside.
   * Config file: `working-area`
-* `--downstream-base-url` **Required**
-  * Base URL of the downstream host. This only needs the base URL such as `ssh://git@gitlab.com`, any further groups and
-    paths will be appended before pushing.
-  * Config file: `downstream-base-url`
 * `--repack` Default: `true`
   * Whether to run `git gc` on mirrored repos before pushing to the downstream mirror.
   * Config file: `repack`
@@ -313,9 +308,6 @@ The following is a basic configuration file with all available options. This is 
 
 # Main working directory for mirrors
 # working-area = "workd"
-
-# Base URL of target git instance
-downstream-base-url = "ssh://git@gitlab.com"
 
 # Run garbage collection on the mirror before pushing downstream
 # repack = true
@@ -538,8 +530,6 @@ The worker migration will take some values from the original minion config. Note
 multiple files (which is not supported in Lorry 2). Using our example configuration from above, you will want to pull
 the following values:
 
-* `downstream-base-url` Pull this from the `mirror-base-url-*` values. Lorry 2 does not support different push and fetch
-  domains.
 * `working-area` Copy this setting across or modify as needed for the new deployment
 * `controller-address` Build this from the `webapp-host` and `webapp-port`
 * `controller-timeout` Copy from `webapp-timeout`

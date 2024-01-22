@@ -34,7 +34,6 @@ where
         .into_iter()
         .fold(PartialArguments::default(), |acc, cur| PartialArguments {
             working_area: cur.working_area.or(acc.working_area),
-            mirror_base_url: cur.mirror_base_url.or(acc.mirror_base_url),
             pull_only: cur.pull_only.or(acc.pull_only),
             verbose: cur.verbose.or(acc.verbose),
             repack: cur.repack.or(acc.repack),
@@ -50,7 +49,6 @@ where
     (
         crate::Arguments {
             working_area: ensure_path_exists(&final_args.working_area.unwrap()),
-            mirror_server_base_url: final_args.mirror_base_url.unwrap(),
             pull_only: final_args.pull_only.unwrap(),
             verbose_logging: final_args.verbose.unwrap(),
             repack: final_args.repack.unwrap(),
@@ -80,11 +78,6 @@ pub struct PartialArguments {
     #[arg(long = "working-area", short = 'w')]
     #[serde(rename = "working-area")]
     pub working_area: Option<PathBuf>,
-
-    ///base URL to use for the mirror server
-    #[arg(long = "downstream-base-url")]
-    #[serde(rename = "downstream-base-url")]
-    pub mirror_base_url: Option<String>,
 
     ///only pull from upstreams, do not push to mirror server (default:disabled)
     #[arg(long = "pull-only")]
@@ -140,7 +133,6 @@ impl Default for PartialArguments {
     fn default() -> PartialArguments {
         PartialArguments {
             working_area: Some(PathBuf::from("workd")),
-            mirror_base_url: Some("".to_string()),
             pull_only: Some(false),
             verbose: Some(false),
             repack: Some(true),

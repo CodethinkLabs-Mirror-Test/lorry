@@ -258,7 +258,6 @@ async fn wait_for_mirror(
 
 async fn set_up_minion(
     temp_dir: &TempDir,
-    downstream: &Path,
     controller_addr: &url::Url,
 ) -> (tokio::task::JoinHandle<()>, PathBuf, PathBuf) {
     let minion_config_dir = temp_dir.path().join("minion_config");
@@ -269,7 +268,6 @@ async fn set_up_minion(
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
         let controller_addr = controller_addr.clone();
         let workd = minion_working_area.clone();
-        let downstream = downstream.to_path_buf();
         async move {
             let client_args = distributed::minion::MinionArguments {
                 controller_address: controller_addr,
@@ -277,7 +275,6 @@ async fn set_up_minion(
                 sleep: std::time::Duration::from_secs(5),
                 mirroring_settings: workerlib::Arguments {
                     working_area: workd.clone(),
-                    mirror_server_base_url: downstream.clone().to_str().unwrap().to_string(),
                     pull_only: false,
                     verbose_logging: false,
                     repack: false,
@@ -421,7 +418,7 @@ async fn one_mirror_one_job() {
     });
 
     let (mut client_handle, _minion_config_dir, _minion_working_area) =
-        set_up_minion(&temp_dir, &downstream, &controller_addr).await;
+        set_up_minion(&temp_dir, &controller_addr).await;
 
     //Tests if the job has completed
     assert!(wait_for_mirror(
@@ -541,7 +538,7 @@ async fn purge() {
     });
 
     let (mut client_handle, _minion_config_dir, minion_working_area) =
-        set_up_minion(&temp_dir, &downstream, &controller_addr).await;
+        set_up_minion(&temp_dir, &controller_addr).await;
 
     //Tests if the job has completed; do this multiple times to allow the internal repos to populate
     for iter in 0..4 {

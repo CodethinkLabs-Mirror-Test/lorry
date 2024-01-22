@@ -89,9 +89,17 @@ impl Workspace<'_> {
     pub(crate) async fn with_active(
         &self,
         lorry_spec: &LorrySpec,
+        mirror_server_base_url: &str,
         arguments: &Arguments,
     ) -> Result<(), PushToMirrorError> {
-        crate::push_to_mirror_server(lorry_spec, self.name, &self.active_repo, arguments).await
+        crate::push_to_mirror_server(
+            lorry_spec,
+            self.name,
+            mirror_server_base_url,
+            &self.active_repo,
+            arguments,
+        )
+        .await
     }
 }
 
