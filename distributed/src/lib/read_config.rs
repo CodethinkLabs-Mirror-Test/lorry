@@ -165,10 +165,10 @@ async fn add_matching_lorries_to_statedb(
 
 fn get_valid_lorry_specs(
     filename: PathBuf,
-) -> Result<std::collections::BTreeMap<String, workerlib::LorrySpec>, Box<dyn std::error::Error>> {
-    let s = std::fs::read_to_string(filename)?;
-
-    Ok(workerlib::extract_lorry_specs(s)?)
+) -> Result<std::collections::BTreeMap<String, workerlib::LorrySpec>, ReadConfigError> {
+    let s = std::fs::read_to_string(&filename)
+        .map_err(|e| ReadConfigError::IOError(filename.clone(), e))?;
+    workerlib::extract_lorry_specs(s).map_err(|e| ReadConfigError::SpecParse(filename, e))
 }
 
 const CONFIG_FILENAME: &str = "lorry-controller.conf";
@@ -233,6 +233,12 @@ enum ReadConfigError {
 
     #[error(transparent)]
     FailedDBTransaction(#[from] sqlx::Error),
+
+    #[error("IO error for file {0:?}: {1}")]
+    IOError(PathBuf, std::io::Error),
+
+    #[error("Failed to parse specs in {0}: {1}")]
+    SpecParse(PathBuf, serde_yaml::Error),
 }
 
 #[tracing::instrument(skip_all)]
