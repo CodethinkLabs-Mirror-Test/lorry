@@ -3,8 +3,6 @@ use std::collections::BTreeMap;
 use relative_path::RelativePathBuf;
 use serde::{Deserialize, Serialize};
 
-use thiserror::Error;
-
 /// Represents the contents of a single `.lorry` file. Is passed to the `mirror` function to specify the upstream, the form it takes, as well as other information like the namepace to place the mirror under.
 //TODO hoist the refspecs field up, given it's shared by all variants?
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -55,19 +53,13 @@ fn empty_relative_path() -> RelativePathBuf {
     RelativePathBuf::new()
 }
 
-#[derive(Error, Debug)]
-pub enum LorryExtractionError {
-    #[error("YAML parsing error")]
-    YAMLError(serde_yaml::Error),
-}
-
 /// Attempts to convert a string-like, presumably the contents of a `.lorry` file, into the internal representation of a lorry spec.
 ///
 /// This spec object can then be passed to `mirror`.
 pub fn extract_lorry_specs<S: AsRef<str>>(
     s: S,
-) -> Result<BTreeMap<String, LorrySpec>, LorryExtractionError> {
-    let lorries = serde_yaml::from_str(s.as_ref()).map_err(LorryExtractionError::YAMLError)?;
+) -> Result<BTreeMap<String, LorrySpec>, serde_yaml::Error> {
+    let lorries = serde_yaml::from_str(s.as_ref())?;
     Ok(lorries)
 }
 
