@@ -1,13 +1,11 @@
+use super::{now_in_secs, state_db::StateDatabase, ControllerSettings};
+use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-
-use super::{now_in_secs, state_db::StateDatabase, ControllerSettings};
-use serde::{Deserialize, Serialize};
 use tokio::time::{sleep_until, Instant};
 use tracing::{error, info};
-
 use utils::command_wrapper::CommandBuilder;
 
 /// Periodically re-read the configuration
