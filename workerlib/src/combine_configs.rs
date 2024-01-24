@@ -73,59 +73,50 @@ fn ensure_path_exists(path: &std::path::PathBuf) -> std::path::PathBuf {
 //TODO the partialarguments stuff can be moved to the binary, now that it's the on;y thing using this.
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
+#[serde(rename = "kebab-case")]
 pub struct PartialArguments {
     ///Directory for holding intermediate git repos and other internal data (default: workd/)
     #[arg(long = "working-area", short = 'w')]
-    #[serde(rename = "working-area")]
     pub working_area: Option<PathBuf>,
 
     ///only pull from upstreams, do not push to mirror server (default:disabled)
     #[arg(long = "pull-only")]
-    #[serde(rename = "pull-only")]
     pub pull_only: Option<bool>,
 
     ///report to STDOUT (default:disabled)
     #[arg(long = "verbose", short)]
-    #[serde(rename = "verbose")]
     pub verbose: Option<bool>,
 
     ///repack git repos when an import has been updaed (default:enabled)
     #[arg(long = "repack")]
-    #[serde(rename = "repack")]
     pub repack: Option<bool>,
 
     ///keep multiple timestamped backups (default:disabled)
     #[arg(long = "keep-multiple-backups")]
-    #[serde(rename = "keep-multiple-backups")]
     pub keep_multiple_backups: Option<bool>,
 
     ///option for `git push` to pass to the downstream server
     #[arg(long = "push-option")]
-    #[serde(rename = "push-option")]
     pub push_options: Option<Vec<String>>,
 
     ///validate SSL/TLS server certifications (default:enabled)
     #[arg(long = "check-certificates")]
-    #[serde(rename = "check-certificates")]
     pub check_certs: Option<bool>,
 
     //TODO `test_parsing_only`, `log`, and `log_level` aren't used by minion, why are they here...
     ///validate `.lorry` files only, do not carry out mirroring operations. (default:disabled)
     #[arg(long = "test-parsing-only")]
-    #[serde(rename = "test-parsing-only")]
     pub test_parsing_only: Option<bool>,
 
     /// The file to which to log to. Use "stderr" to output to standard error, or leave unspecified to suppress logging.
     /// options: "stderr", "none","syslog" (TODO not implemented), or a file path (TODO not implemented)
     #[arg(long = "log")]
-    #[serde(rename = "log")]
     pub log: Option<String>,
 
     /// threshold of logging messages. Messages belew this level are suppressed
     /// One of "debug","info","warning","error","critical","fatal"
     /// TODO note that we only ever use "DEBUG", so we can probably drop or simplify this
     #[arg(long = "log-level")]
-    #[serde(rename = "log-level")]
     pub log_level: Option<logging::LogLevel>,
 }
 
