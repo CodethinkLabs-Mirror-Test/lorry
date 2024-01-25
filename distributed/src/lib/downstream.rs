@@ -130,11 +130,10 @@ impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
                 insecure,
             } => {
                 let hostname = hostname.ok_or(DownstreamSetupError::MissingHostname)?;
-                let mut hostname = match Url::parse(&hostname) {
+                let hostname = match Url::parse(&hostname) {
                     // Parsing hostname *should* fail because user should not have specified the scheme
                     Ok(_) => return Err(DownstreamSetupError::InvalidHostname(hostname)),
-                    // TODO: fix this so it doesn't enforce ssh
-                    Err(_) => Url::parse(&format!("ssh://{hostname}")).unwrap(),
+                    Err(_) => Url::parse(&format!("https://{hostname}")).unwrap(),
                 };
                 if hostname.has_authority() {
                     warn!(
@@ -142,7 +141,6 @@ impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
                         hostname.authority()
                     );
                 }
-                hostname.set_username("git").unwrap();
 
                 Ok(Self::Gitlab {
                     hostname,
@@ -186,24 +184,20 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                 downstream_visibility,
                 private_token,
                 insecure,
-            } => {
-                // TODO: Fix this so it doesn't enforce ssh
-                let git_url = Url::parse(&format!("ssh://git@{}", hostname.host_str().unwrap()))?;
-                Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
-                    downstream_visibility: downstream_visibility.into(),
-                    gitlab_instance: if insecure {
-                        gitlab::GitlabBuilder::new(hostname.clone(), private_token)
-                            .insecure()
-                            .build_async()
-                            .await?
-                    } else {
-                        gitlab::GitlabBuilder::new(hostname.clone(), private_token)
-                            .build_async()
-                            .await?
-                    },
-                    git_url,
-                }))
-            }
+            } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
+                downstream_visibility: downstream_visibility.into(),
+                gitlab_instance: if insecure {
+                    gitlab::GitlabBuilder::new(hostname.host_str().unwrap(), private_token)
+                        .insecure()
+                        .build_async()
+                        .await?
+                } else {
+                    gitlab::GitlabBuilder::new(hostname.host_str().unwrap(), private_token)
+                        .build_async()
+                        .await?
+                },
+                git_url: hostname,
+            })),
         }
     }
 }

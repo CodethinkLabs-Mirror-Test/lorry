@@ -43,9 +43,10 @@ where
             test_parsing_only: cur.test_parsing_only.or(acc.test_parsing_only),
             log: cur.log.or(acc.log),
             log_level: cur.log_level.or(acc.log_level),
+            private_token: cur.private_token.or(acc.private_token),
         });
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    //these unwraps are OK becuase all the defaults are non-None
+    //these unwraps are OK because all the defaults are non-None
     (
         crate::Arguments {
             working_area: ensure_path_exists(&final_args.working_area.unwrap()),
@@ -118,6 +119,10 @@ pub struct PartialArguments {
     /// TODO note that we only ever use "DEBUG", so we can probably drop or simplify this
     #[arg(long = "log-level")]
     pub log_level: Option<logging::LogLevel>,
+
+    /// Private token for the minion to use when pushing
+    #[arg(long = "private-token")]
+    pub private_token: Option<String>,
 }
 
 impl Default for PartialArguments {
@@ -133,6 +138,7 @@ impl Default for PartialArguments {
             test_parsing_only: Some(false),
             log: None,
             log_level: Some(logging::LogLevel::Info),
+            private_token: None,
         }
     }
 }

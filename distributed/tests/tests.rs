@@ -283,6 +283,8 @@ async fn set_up_minion(
                     check_ssl_certificates: false,
                     transmitter: tx,
                 },
+                username: None,
+                private_token: None,
             };
 
             distributed::minion::work(client_args, &mut rx).await;
