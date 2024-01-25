@@ -2,6 +2,7 @@ use super::comms;
 use rand::Rng;
 use std::{str::FromStr, time::Duration};
 use tokio::{task::JoinHandle, time::sleep};
+use url::Url;
 
 /// Configuration for the minion program.
 #[derive(Debug)]
@@ -357,7 +358,7 @@ async fn poll_job(
 fn create_mirroring_process(
     lorry_name: String,
     lorry_spec: workerlib::LorrySpec,
-    mirror_server_base_url: String,
+    mirror_server_base_url: Url,
     args: std::sync::Arc<MinionArguments>,
 ) -> JoinHandle<Result<(), workerlib::MirroringError>> {
     //tracing::debug!("Running job {} on {}", j.job_id, j.path,);

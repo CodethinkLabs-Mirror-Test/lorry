@@ -8,6 +8,7 @@ use std::{
 //TODO in tests where we are assert errers, rewrite to assert the specific error case we are expecting
 
 use tempfile::{Builder, TempDir};
+use url::Url;
 use workerlib::{extract_lorry_specs, mirror, Arguments, MirroringError, PushToMirrorError};
 
 //cribbed from git-testament
@@ -247,7 +248,7 @@ async fn mirroring_creates_downstream() {
         } //drain the channel
     });
 
-    let mirror_dir = mirror_dir.path().to_str().unwrap();
+    let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
         pull_only: false,
@@ -259,7 +260,7 @@ async fn mirroring_creates_downstream() {
         transmitter: tx,
     };
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     let clientside_repo = prep_temp_folder("single_mirror_client");
 
     let clientside_dir = clientside_repo.path().join(repo_name);
@@ -278,7 +279,7 @@ async fn mirroring_creates_downstream() {
     .unwrap();
 
     commit_changes(upstream_dir.path());
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     run_cmd(&clientside_dir, "git", &["pull"]);
 
     //test that the repo is updated
@@ -319,7 +320,7 @@ async fn a_b_switching_creates_repos() {
     let _logger_handle = tokio::task::spawn(async move {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
-    let mirror_dir = mirror_dir.path().to_str().unwrap();
+    let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
         pull_only: false,
@@ -331,7 +332,7 @@ async fn a_b_switching_creates_repos() {
         transmitter: tx,
     };
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     let mirror_repo_a = lorry_dir.path().join(repo_name).join("git-a");
 
@@ -348,7 +349,12 @@ async fn a_b_switching_creates_repos() {
         "git",
         &[
             "clone",
-            PathBuf::from(mirror_dir).join(repo_name).to_str().unwrap(),
+            mirror_dir
+                .to_file_path()
+                .unwrap()
+                .join(repo_name)
+                .to_str()
+                .unwrap(),
             repo_name,
         ],
     );
@@ -358,7 +364,7 @@ async fn a_b_switching_creates_repos() {
     write_to_file(&developer_repo.join("file"), "Second commit".as_bytes()).unwrap();
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     //these changes should show up in `git-b` but not `git-a`
     run_cmd(client_a.path().join(repo_name), "git", &["pull"]);
     assert_repos_not_equal!(&developer_repo, client_a.path());
@@ -366,7 +372,7 @@ async fn a_b_switching_creates_repos() {
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     //The changes are now in git-a, so should show up in both git-a and the mirror
     run_cmd(client_a.path().join(repo_name), "git", &["pull"]);
@@ -409,7 +415,7 @@ async fn a_b_switching_preserves_a_repo() {
     let _logger_handle = tokio::task::spawn(async move {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
-    let mirror_dir = mirror_dir.path().to_str().unwrap();
+    let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
         pull_only: false,
@@ -421,27 +427,32 @@ async fn a_b_switching_preserves_a_repo() {
         transmitter: tx,
     };
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap(); //creates git-a
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-a
     run_cmd(
         client_dir.path(),
         "git",
         &[
             "clone",
-            PathBuf::from(mirror_dir).join(repo_name).to_str().unwrap(),
+            mirror_dir
+                .to_file_path()
+                .unwrap()
+                .join(repo_name)
+                .to_str()
+                .unwrap(),
             repo_name,
         ],
     );
     assert_repos_equal!(&developer_repo, &client_repo);
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap(); //creates git-b
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-b
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap(); //overwrites git-a
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //overwrites git-a
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap(); //overwrites git-b
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //overwrites git-b
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
 
@@ -476,7 +487,7 @@ async fn a_b_switching_preserves_a_repo() {
     assert_repos_equal!(&internal_repo_a, &internal_repo_b);
 
     //this should fail to mirror to git-a.
-    assert!(match mirror(repo_name, lorry, mirror_dir, &args).await {
+    assert!(match mirror(repo_name, lorry, &mirror_dir, &args).await {
         Ok(_) => false,
         Err(e) => matches!(e, MirroringError::GitMirrorFailed(_)),
     });
@@ -496,7 +507,7 @@ async fn a_b_switching_preserves_a_repo() {
     //git-a no longer exists, we can't compare to it. We just want to make sure git-b is preserved
     assert!(!internal_repo_a.exists());
     assert_repos_equal!(&developer_repo, &bkup_b_repo);
-    assert!(match mirror(repo_name, lorry, mirror_dir, &args).await {
+    assert!(match mirror(repo_name, lorry, &mirror_dir, &args).await {
         Ok(_) => false,
         Err(e) => matches!(e, MirroringError::GitMirrorFailed(_)),
     });
@@ -554,7 +565,7 @@ async fn keep_multiple_backups_on() {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
 
-    let mirror_dir = "";
+    let mirror_dir = Url::from_directory_path("/").unwrap();
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
         pull_only: true,
@@ -567,21 +578,21 @@ async fn keep_multiple_backups_on() {
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timstamp, and this will cause a crash becuase lorry attempts to rername them to the sanme name
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     //git-a and git-b directories should be set up
 
     let mirror_local_dirname = working_area.join(repo_name.replace('/', "_"));
@@ -629,7 +640,7 @@ async fn keep_multiple_backups_off() {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
 
-    let mirror_dir = "";
+    let mirror_dir = Url::from_directory_path("/").unwrap();
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
         pull_only: true,
@@ -642,21 +653,21 @@ async fn keep_multiple_backups_off() {
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timstamp, and this will cause a crash becuase lorry attempts to rername them to the sanme name
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     //git-a and git-b directories should be set up
 
     let mirror_local_dirname = working_area.join(repo_name.replace('/', "_"));
@@ -706,7 +717,7 @@ async fn push_mirror_downstream() {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
 
-    let mirror_dir = downstream.path().to_str().unwrap();
+    let mirror_dir = Url::from_directory_path(downstream.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
         pull_only: false, //We are testing this param
@@ -718,7 +729,7 @@ async fn push_mirror_downstream() {
         transmitter: tx,
     };
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     //we should see a copy of the repo at `downstream`
 
     //pull from repo to check the result is equal to the upstream
@@ -771,7 +782,7 @@ async fn no_push_mirror_downstream() {
     let _logger_handle = tokio::task::spawn(async move {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
-    let mirror_git_dir = mirror_dir.path().to_str().unwrap();
+    let mirror_git_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
         pull_only: true, //testing that that stops mirroring
@@ -782,23 +793,23 @@ async fn no_push_mirror_downstream() {
         check_ssl_certificates: false,
         transmitter: tx,
     };
-    mirror(repo_name, lorry, mirror_git_dir, &args)
+    mirror(repo_name, lorry, &mirror_git_dir, &args)
         .await
         .unwrap();
     //should not be anything in mirror-dir
     assert!(mirror_dir.path().read_dir().unwrap().count() == 0);
 
-    mirror(repo_name, lorry, mirror_git_dir, &args)
+    mirror(repo_name, lorry, &mirror_git_dir, &args)
         .await
         .unwrap();
     assert!(mirror_dir.path().read_dir().unwrap().count() == 0);
 
-    mirror(repo_name, lorry, mirror_git_dir, &args)
+    mirror(repo_name, lorry, &mirror_git_dir, &args)
         .await
         .unwrap();
     assert!(mirror_dir.path().read_dir().unwrap().count() == 0);
 
-    mirror(repo_name, lorry, mirror_git_dir, &args)
+    mirror(repo_name, lorry, &mirror_git_dir, &args)
         .await
         .unwrap();
     assert!(mirror_dir.path().read_dir().unwrap().count() == 0);
@@ -857,7 +868,7 @@ async fn migration() {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
 
-    let mirror_dir = "";
+    let mirror_dir = Url::from_directory_path("/").unwrap();
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
         pull_only: true,
@@ -869,7 +880,7 @@ async fn migration() {
         transmitter: tx,
     };
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     assert!(working_area.join("test").join("git-a").exists());
 
@@ -964,7 +975,7 @@ async fn error_on_rewritten_history() {
     let _logger_handle = tokio::task::spawn(async move {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
-    let mirror_dir = mirror_dir.path().to_str().unwrap();
+    let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
         pull_only: false,
@@ -976,14 +987,19 @@ async fn error_on_rewritten_history() {
         transmitter: tx,
     };
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     run_cmd(
         client_dir.path(),
         "git",
         &[
             "clone",
-            Path::new(mirror_dir).join("test").to_str().unwrap(),
+            mirror_dir
+                .to_file_path()
+                .unwrap()
+                .join("test")
+                .to_str()
+                .unwrap(),
             "test",
         ],
     );
@@ -993,42 +1009,42 @@ async fn error_on_rewritten_history() {
     write_to_file(&developer_repo.join("file"), "Second commit".as_bytes()).unwrap();
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     write_to_file(&developer_repo.join("file"), "Third commit".as_bytes()).unwrap();
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     run_cmd(&client_repo, "git", &["pull"]);
 
     write_to_file(&developer_repo.join("file"), "Fourth commit".as_bytes()).unwrap();
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
 
     write_to_file(&developer_repo.join("file"), "Fifth commit".as_bytes()).unwrap();
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push"]);
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     write_to_file(&force_pusher_repo.join("file"), "Third commit".as_bytes()).unwrap();
     commit_changes(&developer_repo);
     run_cmd(&developer_repo, "git", &["push", "--force"]);
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
     assert_repos_not_equal!(&force_pusher_repo, &client_repo);
     assert_repos_not_equal!(&force_pusher_repo, &developer_repo);
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
     assert_repos_not_equal!(&force_pusher_repo, &client_repo);
     assert_repos_not_equal!(&force_pusher_repo, &developer_repo);
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     run_cmd(&client_repo, "git", &["pull"]);
     assert_repos_equal!(&developer_repo, &client_repo);
     assert_repos_not_equal!(&force_pusher_repo, &client_repo);
@@ -1096,7 +1112,7 @@ async fn raw_files() {
     let _logger_handle = tokio::task::spawn(async move {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
-    let mirror_dir = mirror_dir.path().to_str().unwrap();
+    let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
         pull_only: false,
@@ -1116,7 +1132,7 @@ async fn raw_files() {
 
     //for i in 1..10 {
     //println!("iter:{}", i);
-    let res = mirror(repo_name, lorry, mirror_dir, &args).await;
+    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
     if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
         res
     {
@@ -1214,7 +1230,7 @@ async fn raw_files() {
     .unwrap()[repo_name];
 
     //mirror twice becuase otherwisethe updates will only be in git-b...
-    let res = mirror(repo_name, lorry, mirror_dir, &args).await;
+    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
     if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
         res
     {
@@ -1224,7 +1240,7 @@ async fn raw_files() {
         panic!();
     }
 
-    let res = mirror(repo_name, lorry, mirror_dir, &args).await;
+    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
     if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
         res
     {
@@ -1285,7 +1301,7 @@ async fn raw_files() {
     ))
     .unwrap()[repo_name];
     //mirror twice becuase otherwisethe updates will only be in git-b...
-    let res = mirror(repo_name, lorry, mirror_dir, &args).await;
+    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
     if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
         res
     {
@@ -1295,7 +1311,7 @@ async fn raw_files() {
         panic!();
     }
 
-    let res = mirror(repo_name, lorry, mirror_dir, &args).await;
+    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
     if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
         res
     {
@@ -1364,7 +1380,7 @@ async fn update_count() {
     let _logger_handle = tokio::task::spawn(async move {
         while let Some((_, _)) = rx.recv().await {} //drain the channel
     });
-    let mirror_dir = mirror_dir.path().to_str().unwrap();
+    let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
         pull_only: true,
@@ -1376,13 +1392,13 @@ async fn update_count() {
         transmitter: tx,
     };
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.unwrap();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     let mut update_count = String::new();
     fs::OpenOptions::new()
@@ -1403,13 +1419,13 @@ async fn update_count() {
 
     upstream_dir.close().unwrap();
 
-    mirror(repo_name, lorry, mirror_dir, &args).await.err();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.err();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.err();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.err();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.err();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.err();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
-    mirror(repo_name, lorry, mirror_dir, &args).await.err();
+    mirror(repo_name, lorry, &mirror_dir, &args).await.err();
 
     let mut update_count = String::new();
     fs::OpenOptions::new()

@@ -24,7 +24,7 @@ struct Arguments {
     lorry_specification_files: Vec<PathBuf>,
 
     #[arg()]
-    mirror_server_base_url: String,
+    mirror_server_base_url: url::Url,
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -141,7 +141,7 @@ fn process_arguments(
 ) -> (
     workerlib::Arguments,
     Vec<PathBuf>,
-    String,
+    url::Url,
     bool,
     bool,
     logging::Sender,

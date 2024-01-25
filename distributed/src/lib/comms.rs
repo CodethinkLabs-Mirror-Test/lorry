@@ -1,6 +1,7 @@
 use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 /// Represents a request made by the minion of the controller. Is a `serde` type so that it can be encoded and sent over a network,
 /// and requires the same of the response type. This gives guarantees as to the layout and type of the messages sent between the
@@ -121,7 +122,7 @@ pub struct Job {
     pub purge_cutoff: TimeStamp, //If the working copies were mirrored before this date, delete them
     // It may even make sense to pre-calculate the location of the downstream git repo, rather than just pass along
     // the base URL. We have all the information to do so server-side, and would simplify the client.
-    pub mirror_server_base_url: String,
+    pub mirror_server_base_url: Url,
 }
 
 //Represents the partial file path that identifies a lorry spec; i.e by the relative upstream path it will be mirrored to.

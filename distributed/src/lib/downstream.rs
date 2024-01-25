@@ -2,6 +2,8 @@
 
 use crate::comms;
 use crate::hosts;
+use tracing::warn;
+use url::Url;
 
 /// Connection to a downstream host.
 #[derive(Clone, Debug)]
@@ -23,14 +25,12 @@ impl Downstream {
         }
     }
 
-    pub(crate) fn mirror_base_url(&self) -> String {
+    pub(crate) fn mirror_base_url(&self) -> Url {
         match self {
             Downstream::GitLab(g) => g.git_url.clone(),
-            Downstream::Local(l) => l
-                .base_dir
-                .to_str()
-                .expect("Local path is unrepresentable")
-                .to_string(),
+            // Don't care out the panic here - `Local` is only used for testing purposes!
+            Downstream::Local(l) => Url::from_directory_path(&l.base_dir)
+                .expect("Lorry needs an absolute file path for local downstreams"),
         }
     }
 }
@@ -47,7 +47,7 @@ pub enum DownstreamSetup {
     Gitlab {
         /// The base host name of the server.
         /// Please do not include a scheme identifier.
-        hostname: String,
+        hostname: Url,
 
         /// Visibility setting for the created repositories
         downstream_visibility: Visibility,
@@ -102,8 +102,11 @@ pub enum DownstreamSetupError {
     #[error("Local downstream was supplied no directory")]
     NoBaseDir,
 
-    #[error("Remote downstream has no valid hostname")]
-    InvalidHostname,
+    #[error("Remote downstream hostname not provided")]
+    MissingHostname,
+
+    #[error("Invalid downstream hostname - should not include scheme or authority! {0} ")]
+    InvalidHostname(String),
 
     #[error("Remote downstream has not been given a valid visiblity option for its mirrors")]
     InvalidVisibility,
@@ -126,9 +129,23 @@ impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
                 private_token,
                 insecure,
             } => {
-                // gitlab API uses https so we should be OK
+                let hostname = hostname.ok_or(DownstreamSetupError::MissingHostname)?;
+                let mut hostname = match Url::parse(&hostname) {
+                    // Parsing hostname *should* fail because user should not have specified the scheme
+                    Ok(_) => return Err(DownstreamSetupError::InvalidHostname(hostname)),
+                    // TODO: fix this so it doesn't enforce ssh
+                    Err(_) => Url::parse(&format!("ssh://{hostname}")).unwrap(),
+                };
+                if hostname.has_authority() {
+                    warn!(
+                        "Lorry will ignore the auth provided in 'hostname': {}",
+                        hostname.authority()
+                    );
+                }
+                hostname.set_username("git").unwrap();
+
                 Ok(Self::Gitlab {
-                    hostname: hostname.ok_or(DownstreamSetupError::InvalidHostname)?,
+                    hostname,
                     downstream_visibility: downstream_visibility
                         .ok_or(DownstreamSetupError::InvalidVisibility)?,
                     private_token: private_token.ok_or(DownstreamSetupError::NoToken)?,
@@ -169,20 +186,24 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                 downstream_visibility,
                 private_token,
                 insecure,
-            } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
-                downstream_visibility: downstream_visibility.into(),
-                gitlab_instance: if insecure {
-                    gitlab::GitlabBuilder::new(hostname.clone(), private_token)
-                        .insecure()
-                        .build_async()
-                        .await?
-                } else {
-                    gitlab::GitlabBuilder::new(hostname.clone(), private_token)
-                        .build_async()
-                        .await?
-                },
-                git_url: format!("ssh://git@{}", hostname),
-            })),
+            } => {
+                // TODO: Fix this so it doesn't enforce ssh
+                let git_url = Url::parse(&format!("ssh://git@{}", hostname.host_str().unwrap()))?;
+                Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
+                    downstream_visibility: downstream_visibility.into(),
+                    gitlab_instance: if insecure {
+                        gitlab::GitlabBuilder::new(hostname.clone(), private_token)
+                            .insecure()
+                            .build_async()
+                            .await?
+                    } else {
+                        gitlab::GitlabBuilder::new(hostname.clone(), private_token)
+                            .build_async()
+                            .await?
+                    },
+                    git_url,
+                }))
+            }
         }
     }
 }
