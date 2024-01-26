@@ -9,7 +9,7 @@ use std::{
 
 use tempfile::{Builder, TempDir};
 use url::Url;
-use workerlib::{extract_lorry_specs, mirror, Arguments, MirroringError, PushToMirrorError};
+use workerlib::{extract_lorry_specs, mirror, Arguments, MirroringError};
 
 //cribbed from git-testament
 fn prep_temp_folder(name: &str) -> TempDir {
@@ -1124,25 +1124,9 @@ async fn raw_files() {
         transmitter: tx,
     };
 
-    //expect everything to be fine up until failing to push
-    //that isn't *correct*, but it it "OK" since it is a limitation of the test enviroment.
-    //git LFS does not like pushing to a local URL.
-    //The push instuction should pass in the real enviroment, and given that pushing is the last operation in the sequence, then that means the mirror operation ran fine.
-    //See: https://github.com/git-lfs/git-lfs/issues/2164
-
     //for i in 1..10 {
     //println!("iter:{}", i);
-    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
-    if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
-        res
-    {
-        eprintln!("'success': {:?}", source);
-    } else {
-        eprintln!("{:?}", res);
-        // retain the lorry dir for debugging
-        drop(lorry_dir.into_path());
-        unreachable!();
-    }
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     //}
     //test the internal repos. They should be OK,even if the downstream isn't
 
@@ -1230,25 +1214,9 @@ async fn raw_files() {
     .unwrap()[repo_name];
 
     //mirror twice becuase otherwisethe updates will only be in git-b...
-    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
-    if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
-        res
-    {
-        eprintln!("'success': {:?}", source);
-    } else {
-        eprintln!("{:?}", res);
-        panic!();
-    }
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
-    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
-    if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
-        res
-    {
-        eprintln!("'success': {:?}", source);
-    } else {
-        eprintln!("{:?}", res);
-        panic!();
-    }
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     run_cmd(&client_git_dir, "git", &["pull"]);
 
@@ -1301,24 +1269,9 @@ async fn raw_files() {
     ))
     .unwrap()[repo_name];
     //mirror twice becuase otherwisethe updates will only be in git-b...
-    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
-    if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
-        res
-    {
-        eprintln!("'success': {:?}", source);
-    } else {
-        eprintln!("{:?}", res);
-        panic!();
-    }
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
-    let res = mirror(repo_name, lorry, &mirror_dir, &args).await;
-    if let Err(MirroringError::DownstreamPushFailed(PushToMirrorError::CouldNotPush { source })) =
-        res
-    {
-        eprintln!("'success': {:?}", source);
-    } else {
-        panic!("{:?}", res);
-    }
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     run_cmd(&client_git_dir, "git", &["pull"]);
 
