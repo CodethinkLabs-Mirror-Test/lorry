@@ -2,6 +2,8 @@ use super::comms;
 use rand::Rng;
 use std::{str::FromStr, time::Duration};
 use tokio::{task::JoinHandle, time::sleep};
+use tracing::info;
+use url::Url;
 
 /// Configuration for the minion program.
 #[derive(Debug)]
@@ -11,6 +13,12 @@ pub struct MinionArguments {
 
     /// Controller's address.
     pub controller_address: reqwest::Url,
+
+    /// Username to use for auth when pushing to mirror
+    pub username: Option<String>,
+
+    /// Token for minion to use when pushing to mirror
+    pub private_token: Option<String>,
 
     /// Timout for requests made to the controller.
     pub controller_timeout: Duration,
@@ -30,6 +38,8 @@ impl MinionArguments {
                     .expect("This is a valid IP address"),
                 controller_timeout: Duration::from_secs(10),
                 sleep: Duration::from_secs(rand::thread_rng().gen_range(30..=60)),
+                private_token: None,
+                username: None,
             },
             rx,
         )
@@ -106,10 +116,34 @@ async fn run_job(
         }
     }
 
+    let mirror_server_base_url = if let Some(ref token) = args.private_token {
+        info!("Using https to push to mirror");
+        let mut url = j.mirror_server_base_url;
+        url.set_username(&args.username.clone().expect("Internal Error: private token provided without username - lorry should've caught this earlier!"))
+            .expect("Internal error: Lorry failed to apply credentials for downstream server");
+        url.set_password(Some(token))
+            .expect("Internal error: Lorry failed to apply credentials for downstream server");
+        url
+    } else if j.mirror_server_base_url.scheme() == "file" {
+        j.mirror_server_base_url
+    } else {
+        info!("Using ssh to push to mirror");
+        Url::parse(&format!(
+            "ssh://git@{}",
+            j.mirror_server_base_url
+                .host_str()
+                .unwrap_or_else(|| panic!(
+                    "Internal error: Lorry passed empty hostname to minion: {}",
+                    j.mirror_server_base_url
+                ))
+        ))
+        .expect("Internal error: Failed to build ssh URL")
+    };
+
     let mut process_handle = create_mirroring_process(
         j.lorry_name.clone(),
         j.lorry_spec,
-        j.mirror_server_base_url,
+        mirror_server_base_url,
         args.clone(),
     );
     //TODO try to get around this clone; it exists almost entirely becuase kill_job takes the lorry name too - and that's not a commonly used path, while polling is going to happen all the time!
@@ -357,7 +391,7 @@ async fn poll_job(
 fn create_mirroring_process(
     lorry_name: String,
     lorry_spec: workerlib::LorrySpec,
-    mirror_server_base_url: String,
+    mirror_server_base_url: Url,
     args: std::sync::Arc<MinionArguments>,
 ) -> JoinHandle<Result<(), workerlib::MirroringError>> {
     //tracing::debug!("Running job {} on {}", j.job_id, j.path,);

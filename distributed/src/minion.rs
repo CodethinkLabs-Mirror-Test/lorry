@@ -1,8 +1,10 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use distributed::minion::MinionArguments;
 use serde::Deserialize;
+use thiserror::Error;
+use tracing::error;
 
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
@@ -15,6 +17,15 @@ pub struct PartialMinionCommandLineArgs {
     #[arg(long = "controller-address")]
     #[serde(rename = "controller-address")]
     controller_address: Option<reqwest::Url>, //Default:0.0.0.0:3000
+
+    /// Username for auth when pushing to git server
+    #[arg(long = "username")]
+    username: Option<String>,
+
+    /// Token for minion to use when pushing to git server
+    #[arg(long = "private-token")]
+    #[serde(rename = "private-token")]
+    private_token: Option<String>,
 
     /// The timout to set for requests to the controller (default: 10s)
     #[arg(long = "controller-timeout")]
@@ -40,8 +51,18 @@ struct MinionCommandLineArgs {
     lorry_config_file: Option<PathBuf>,
 }
 
-impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
-    fn from(value: MinionCommandLineArgs) -> (MinionArguments, logging::Reciever) {
+#[derive(Error, Debug)]
+enum MinionError {
+    #[error("You must provide *both* a username and private-token in the minion config to mirror via https.
+NOTE you don't need to provide any auth for ssh.")]
+    InvalidAuth,
+}
+
+impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
+    type Error = MinionError;
+    fn try_from(
+        value: MinionCommandLineArgs,
+    ) -> Result<(MinionArguments, logging::Reciever), Self::Error> {
         let config_fragments = value
             .lorry_config_file
             .and_then(|p| {
@@ -91,6 +112,8 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                 transmitter: acc.mirroring_settings.transmitter,
             },
             controller_address: cur.controller_address.unwrap_or(acc.controller_address),
+            username: cur.username.or(acc.username),
+            private_token: cur.private_token.or(acc.private_token),
             controller_timeout: cur
                 .timeout
                 .map(std::time::Duration::from_secs)
@@ -101,12 +124,17 @@ impl From<MinionCommandLineArgs> for (MinionArguments, logging::Reciever) {
                 .unwrap_or(acc.sleep),
         });
 
-        (conf, rx)
+        match (&conf.username, &conf.private_token) {
+            (Some(_), Some(_)) => (),
+            _ => return Err(MinionError::InvalidAuth),
+        };
+
+        Ok((conf, rx))
     }
 }
 
 #[tokio::main]
-pub async fn main() {
+pub async fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_file(true)
         .with_line_number(true)
@@ -116,7 +144,15 @@ pub async fn main() {
         .try_init()
         .ok();
 
-    let (args, mut rx) = MinionCommandLineArgs::parse().into();
+    let (args, mut rx) = match MinionCommandLineArgs::parse().try_into() {
+        Ok(out) => out,
+        Err(e) => {
+            error!("Minion failed: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
 
-    distributed::minion::work(args, &mut rx).await
+    distributed::minion::work(args, &mut rx).await;
+    error!("Minion seems to have crashed");
+    ExitCode::FAILURE
 }

@@ -1,6 +1,7 @@
 use futures::StreamExt;
 use futures::TryStreamExt;
 use gitlab::api::AsyncQuery;
+use url::Url;
 
 use crate::comms;
 use crate::downstream;
@@ -9,7 +10,7 @@ use crate::downstream;
 pub struct GitLabDownstream {
     pub downstream_visibility: gitlab::api::common::VisibilityLevel,
     pub gitlab_instance: gitlab::AsyncGitlab,
-    pub git_url: String,
+    pub git_url: Url,
 }
 
 trait GitlabErrorReport {

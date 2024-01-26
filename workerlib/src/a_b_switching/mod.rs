@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use thiserror::Error;
+use url::Url;
 
 use logging::{debug, progress};
 
@@ -89,7 +90,7 @@ impl Workspace<'_> {
     pub(crate) async fn with_active(
         &self,
         lorry_spec: &LorrySpec,
-        mirror_server_base_url: &str,
+        mirror_server_base_url: &Url,
         arguments: &Arguments,
     ) -> Result<(), PushToMirrorError> {
         crate::push_to_mirror_server(

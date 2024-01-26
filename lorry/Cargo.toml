@@ -17,4 +17,5 @@ logging = {path = "../logging"}
 tokio = {version="1.27.0",features= ["sync","io-std","io-util"]}
 futures = "0.3.28"
 toml = "0.7.5"
+url = "2.5.0"
 

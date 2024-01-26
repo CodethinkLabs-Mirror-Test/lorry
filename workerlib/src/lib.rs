@@ -1,8 +1,5 @@
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
-use std::{
-    path::{Path, PathBuf},
-    str::FromStr,
-};
+use std::path::{Path, PathBuf};
 
 ///Handles the internal local repos and carries out A/B switching so that there is always a stable copy
 mod a_b_switching;
@@ -27,6 +24,7 @@ use futures::TryFutureExt;
 use logging::progress;
 use lorry_specs::SingleLorry;
 use thiserror::Error;
+use url::Url;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
 use a_b_switching::InternalGitDirectory;
@@ -173,7 +171,7 @@ pub enum MirroringError {
 pub async fn mirror(
     lorry_name: &str,
     lorry_details: &LorrySpec,
-    mirror_server_base_url: &str,
+    mirror_server_base_url: &Url,
     arguments: &Arguments,
 ) -> Result<(), MirroringError> {
     progress(
@@ -218,6 +216,9 @@ pub enum PushToMirrorError {
         "Downstream is specified as a path on the local filesystem, but the path is malformed."
     )]
     InvalidPath(String),
+
+    #[error("Failed to construct path to downstream git repo")]
+    ParseError(#[from] url::ParseError),
 }
 
 ///Once the upstream has been pulled in successfully, we can call this function to push the results up to our downstream
@@ -225,7 +226,7 @@ pub enum PushToMirrorError {
 async fn push_to_mirror_server(
     lorry_details: &LorrySpec,
     lorry_name: &str,
-    mirror_server_base_url: &str,
+    mirror_server_base_url: &Url,
     active_repo: &InternalGitDirectory,
     arguments: &Arguments,
 ) -> Result<(), PushToMirrorError> {
@@ -239,18 +240,18 @@ async fn push_to_mirror_server(
     .as_ref()
     .map(|v| v.iter().map(AsRef::as_ref).collect())
     .unwrap_or(vec!["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]);
-    let url_to_push_to = format!("{}/{}.git", mirror_server_base_url, lorry_name);
-    if url_to_push_to.starts_with('/') {
+    let url_to_push_to = mirror_server_base_url.join(&format!("{lorry_name}.git"))?;
+    if url_to_push_to.scheme() == "file" {
+        let url_to_push_to = url_to_push_to
+            .to_file_path()
+            .map_err(|_| PushToMirrorError::InvalidPath(url_to_push_to.to_string()))?;
         //this repo is bieng pushed to the local filesystem
         //make sure it exists first
-        if !PathBuf::from_str(&url_to_push_to)
-            .map_err(|_| PushToMirrorError::InvalidPath(url_to_push_to.clone()))?
-            .exists()
-        {
+        if !url_to_push_to.exists() {
             progress(
                 format!(
                     "Creating local repo {} so that we can push to it",
-                    &url_to_push_to
+                    &url_to_push_to.to_string_lossy()
                 ),
                 arguments.verbose_logging,
                 &arguments.transmitter,
@@ -263,7 +264,7 @@ async fn push_to_mirror_server(
                     "--bare",
                     "-b",
                     crate::DEFAULT_BRANCH_NAME,
-                    &url_to_push_to,
+                    &url_to_push_to.to_string_lossy(),
                 ])
                 .execute(active_repo, debug)
                 .await
@@ -286,7 +287,7 @@ async fn push_to_mirror_server(
                 .map(|s| (format!("--push-option={}", s)))
                 .collect::<Vec<_>>(),
         )
-        .arg(&url_to_push_to)
+        .arg(&url_to_push_to.to_string())
         .args(&refspecs)
         .execute(active_repo, debug)
         .await
@@ -371,7 +372,7 @@ async fn try_mirror(
 /// Returns a vector of all the results of the mirroring operations
 pub async fn mirror_many(
     lorry_specification_files: Vec<std::collections::BTreeMap<String, LorrySpec>>,
-    mirror_server_base_url: &str,
+    mirror_server_base_url: &Url,
     mirroring_args: &Arguments,
 ) -> Vec<(String, Result<(), MirroringError>)> {
     let lorry_results = lorry_specification_files.into_iter().flat_map(|lorries| {
