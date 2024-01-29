@@ -1,4 +1,4 @@
-//TODO the way this is implemnted, it might make more sense to use a Trait Object instead of an enum?
+//TODO the way this is implemented, it might make more sense to use a Trait Object instead of an enum?
 
 use crate::comms;
 use crate::hosts;
@@ -108,7 +108,7 @@ pub enum DownstreamSetupError {
     #[error("Invalid downstream hostname - should not include scheme or authority! {0} ")]
     InvalidHostname(String),
 
-    #[error("Remote downstream has not been given a valid visiblity option for its mirrors")]
+    #[error("Remote downstream has not been given a valid visibility option for its mirrors")]
     InvalidVisibility,
 
     #[error("Remote downstream was not supplied an access token")]

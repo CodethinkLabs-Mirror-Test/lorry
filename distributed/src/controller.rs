@@ -46,7 +46,7 @@ struct PartialControllerArguments {
     remove_ghost_period: Option<iso8601::Duration>,
 
     /// Name of the branch on `confgit-url` that contains the configuration. The base config file should
-    /// be called `lorry-controller.conf`, and in the root of the worktree.
+    /// be called `lorry-controller.conf`, and in the root of the work-tree.
     #[arg(long = "confgit-branch")]
     #[serde(rename = "confgit-branch")]
     confgit_branch: Option<String>,
@@ -216,7 +216,7 @@ async fn main() {
     let args: ControllerConfig = ControllerCommandLineArguments::parse().into();
 
     let db_url = args.state_db; //TODO allow DB to be configurable: i.e could be SQLite, could be Postgres
-                                //TODO fetch this from the enviroement vars or .env file rather than just the CLI.
+                                //TODO fetch this from the environment vars or .env file rather than just the CLI.
 
     let settings: distributed::ControllerSettings = distributed::ControllerSettings {
         downstream: async_convert::TryInto::<distributed::downstream::Downstream>::try_into(

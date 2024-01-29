@@ -37,7 +37,7 @@ impl Display for LogLevel {
 }
 
 pub type Sender = tokio::sync::mpsc::UnboundedSender<(LogLevel, String)>;
-pub type Reciever = tokio::sync::mpsc::UnboundedReceiver<(LogLevel, String)>;
+pub type Receiver = tokio::sync::mpsc::UnboundedReceiver<(LogLevel, String)>;
 
 pub async fn debug<'a>(msg: impl Into<String>, tx: &Sender) {
     // it's OK to unwrap here, since this can only panic if the caller drops their reciever.

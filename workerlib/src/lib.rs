@@ -63,7 +63,7 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    pub fn base() -> (Self, logging::Reciever) {
+    pub fn base() -> (Self, logging::Receiver) {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
 
         (
