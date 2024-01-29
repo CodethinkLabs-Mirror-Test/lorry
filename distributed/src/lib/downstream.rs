@@ -105,7 +105,13 @@ pub enum DownstreamSetupError {
     #[error("Remote downstream hostname not provided")]
     MissingHostname,
 
-    #[error("Invalid downstream hostname - should not include scheme or authority! {0} ")]
+    #[error(
+        "Invalid downstream hostname {0}.
+If you have included a scheme/protocol: please remove it.
+If you have specified a path: lorry cannot currently handle this.
+Please open an issue at <https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues>.
+"
+    )]
     InvalidHostname(String),
 
     #[error("Remote downstream has not been given a valid visibility option for its mirrors")]
@@ -130,20 +136,22 @@ impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
                 insecure,
             } => {
                 let hostname = hostname.ok_or(DownstreamSetupError::MissingHostname)?;
-                let hostname = match Url::parse(&hostname) {
-                    // Parsing hostname *should* fail because user should not have specified the scheme
-                    Ok(_) => return Err(DownstreamSetupError::InvalidHostname(hostname)),
-                    Err(_) => Url::parse(&format!("https://{hostname}")).unwrap(),
-                };
-                if hostname.has_authority() {
+                let mut downstream_url = Url::parse(&format!("https://{hostname}"))
+                    .map_err(|_| DownstreamSetupError::InvalidHostname(hostname.clone()))?;
+                if downstream_url.path() != "/" {
+                    return Err(DownstreamSetupError::InvalidHostname(hostname));
+                }
+                if downstream_url.username() != "" || downstream_url.password().is_some() {
                     warn!(
-                        "Lorry will ignore the auth provided in 'hostname': {}",
-                        hostname.authority()
+                        "Lorry will ignore the authentication credentials provided in 'hostname': {}",
+                        downstream_url.authority()
                     );
+                    downstream_url.set_password(None).unwrap();
+                    downstream_url.set_username("").unwrap();
                 }
 
                 Ok(Self::Gitlab {
-                    hostname,
+                    hostname: downstream_url,
                     downstream_visibility: downstream_visibility
                         .ok_or(DownstreamSetupError::InvalidVisibility)?,
                     private_token: private_token.ok_or(DownstreamSetupError::NoToken)?,
@@ -187,12 +195,14 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
             } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
                 gitlab_instance: if insecure {
-                    gitlab::GitlabBuilder::new(hostname.host_str().unwrap(), private_token)
+                    // Use `authority` here rather than `host_str` to include port specification
+                    // Any username and password should've been removed earlier by lorry
+                    gitlab::GitlabBuilder::new(hostname.authority(), private_token)
                         .insecure()
                         .build_async()
                         .await?
                 } else {
-                    gitlab::GitlabBuilder::new(hostname.host_str().unwrap(), private_token)
+                    gitlab::GitlabBuilder::new(hostname.authority(), private_token)
                         .build_async()
                         .await?
                 },
