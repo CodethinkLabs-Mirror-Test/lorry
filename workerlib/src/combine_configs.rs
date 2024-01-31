@@ -5,17 +5,17 @@ use clap::Parser;
 use serde::Deserialize;
 
 //TODO recent change means this can be changed quite a bit;
-//shouldn't need unwraps, just use a defualt() Arguments as athe accumulator!
+//shouldn't need unwraps, just use a default() Arguments as the accumulator!
 // Once we do that, we can move this up from the lib to the bin, since `lorry`
 //bin is the only place using it
 
-/// Combines the fields of the given configation fragments to get a full set of arguments to pass to the `mirror` function.
+/// Combines the fields of the given configuration fragments to get a full set of arguments to pass to the `mirror` function.
 /// The most recent value for a given setting takes precedence. Should no value be provided, this function provides a sensible default.
 /// Also returns, in order:
 /// * A boolean indicating if to stop after the file parsing step of each lorry: this would be used to test if the files re valid without also trying to carry out the full mirror.
 /// * Whether to use verbose debugging or not
 /// * The logging target. TODO this should not be a string!
-/// * The logging level limit - messages less important than this are discarded. //TODO but lorry doesn't need the full logginglevel struct!
+/// * The logging level limit - messages less important than this are discarded. //TODO but lorry doesn't need the full logging level struct!
 pub fn combine_configs<T>(
     config_files: T,
 ) -> (
@@ -25,7 +25,7 @@ pub fn combine_configs<T>(
     Option<String>,
     Option<logging::LogLevel>,
     logging::Sender,
-    logging::Reciever,
+    logging::Receiver,
 )
 where
     T: IntoIterator<Item = PartialArguments>,
@@ -38,7 +38,7 @@ where
             verbose: cur.verbose.or(acc.verbose),
             repack: cur.repack.or(acc.repack),
             keep_multiple_backups: cur.keep_multiple_backups.or(acc.keep_multiple_backups),
-            push_options: cur.push_options.or(acc.push_options), //TODO should push-options be concatted rather than substituted? old cliapp code didn't, but maybe that is more logical
+            push_options: cur.push_options.or(acc.push_options), //TODO should push-options be concatenated rather than substituted? old cliapp code didn't, but maybe that is more logical
             check_certs: cur.check_certs.or(acc.check_certs),
             test_parsing_only: cur.test_parsing_only.or(acc.test_parsing_only),
             log: cur.log.or(acc.log),
@@ -71,7 +71,7 @@ fn ensure_path_exists(path: &std::path::PathBuf) -> std::path::PathBuf {
     std::fs::create_dir_all(path).unwrap();
     path.canonicalize().unwrap()
 }
-//TODO the partialarguments stuff can be moved to the binary, now that it's the on;y thing using this.
+//TODO the partial arguments stuff can be moved to the binary, now that it's the on;y thing using this.
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
 #[serde(rename = "kebab-case")]
@@ -88,7 +88,7 @@ pub struct PartialArguments {
     #[arg(long = "verbose", short)]
     pub verbose: Option<bool>,
 
-    ///repack git repos when an import has been updaed (default:enabled)
+    ///repack git repos when an import has been updated (default:enabled)
     #[arg(long = "repack")]
     pub repack: Option<bool>,
 
@@ -114,7 +114,7 @@ pub struct PartialArguments {
     #[arg(long = "log")]
     pub log: Option<String>,
 
-    /// threshold of logging messages. Messages belew this level are suppressed
+    /// threshold of logging messages. Messages below this level are suppressed
     /// One of "debug","info","warning","error","critical","fatal"
     /// TODO note that we only ever use "DEBUG", so we can probably drop or simplify this
     #[arg(long = "log-level")]

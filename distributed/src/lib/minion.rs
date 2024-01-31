@@ -29,7 +29,7 @@ pub struct MinionArguments {
 
 impl MinionArguments {
     /// Initialise a config struct with default values, with an associated logging pipeline
-    pub fn base() -> (Self, logging::Reciever) {
+    pub fn base() -> (Self, logging::Receiver) {
         let (ms, rx) = workerlib::Arguments::base();
         (
             Self {
@@ -49,7 +49,7 @@ impl MinionArguments {
 /// Run a minion.
 /// * `args` - all the configuration necessary to run the minion program
 /// * `reciever` - should be connected to the transmitter passed into `workerlib`'s logging functionality.
-pub async fn work(args: MinionArguments, reciever: &mut logging::Reciever) {
+pub async fn work(args: MinionArguments, reciever: &mut logging::Receiver) {
     let args = std::sync::Arc::new(args);
 
     loop {
@@ -72,7 +72,7 @@ pub async fn work(args: MinionArguments, reciever: &mut logging::Reciever) {
 async fn run_job(
     j: comms::Job,
     args: std::sync::Arc<MinionArguments>,
-    reciever: &mut logging::Reciever,
+    reciever: &mut logging::Receiver,
 ) {
     {
         //Test if we need to remove the internal repos becuase the controller believes they are corrupt
@@ -311,7 +311,7 @@ async fn poll_job(
     process_handle: &mut JoinHandle<Result<(), workerlib::MirroringError>>,
     lorry_name: &str,
     args: &MinionArguments,
-    reciever: &mut logging::Reciever,
+    reciever: &mut logging::Receiver,
 ) -> (String, comms::JobExitStatus) {
     if !process_handle.is_finished() {
         //The mirroring process is still running
