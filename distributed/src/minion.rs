@@ -8,6 +8,7 @@ use tracing::error;
 
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
+#[serde(rename = "kebab-case")]
 pub struct PartialMinionCommandLineArgs {
     #[command(flatten)]
     #[serde(flatten)]
@@ -15,7 +16,6 @@ pub struct PartialMinionCommandLineArgs {
 
     /// The URL the controller is listening on
     #[arg(long = "controller-address")]
-    #[serde(rename = "controller-address")]
     controller_address: Option<reqwest::Url>, //Default:0.0.0.0:3000
 
     /// Username for auth when pushing to git server
@@ -24,18 +24,23 @@ pub struct PartialMinionCommandLineArgs {
 
     /// Token for minion to use when pushing to git server
     #[arg(long = "private-token")]
-    #[serde(rename = "private-token")]
     private_token: Option<String>,
+
+    /// Downstream host name
+    #[arg(long = "host-name")]
+    host_name: Option<String>,
+
+    /// Downstream port
+    #[arg(long = "port")]
+    port: Option<u16>,
 
     /// The timout to set for requests to the controller (default: 10s)
     #[arg(long = "controller-timeout")]
-    #[serde(rename = "controller-timeout")]
     timeout: Option<u64>, //default 10
 
     /// How long to wait between requests to the controller upon receiving a message that there are no jobs.
     /// Excluding this value, or setting it to 0, gives this a random value between 30 and 60 seconds.
     #[arg(long = "sleep")]
-    #[serde(rename = "sleep")]
     sleep: Option<u64>,
 }
 
@@ -114,6 +119,8 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
             controller_address: cur.controller_address.unwrap_or(acc.controller_address),
             username: cur.username.or(acc.username),
             private_token: cur.private_token.or(acc.private_token),
+            host_name: cur.host_name.or(acc.host_name),
+            port: cur.port.or(acc.port),
             controller_timeout: cur
                 .timeout
                 .map(std::time::Duration::from_secs)

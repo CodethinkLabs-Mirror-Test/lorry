@@ -2,7 +2,7 @@ use super::comms;
 use rand::Rng;
 use std::{str::FromStr, time::Duration};
 use tokio::{task::JoinHandle, time::sleep};
-use tracing::{debug, info};
+use tracing::info;
 use url::Url;
 
 /// Configuration for the minion program.
@@ -20,7 +20,13 @@ pub struct MinionArguments {
     /// Token for minion to use when pushing to mirror
     pub private_token: Option<String>,
 
-    /// Timout for requests made to the controller.
+    /// Downstream hostname
+    pub host_name: Option<String>,
+
+    /// Downstream port
+    pub port: Option<u16>,
+
+    /// Timeout for requests made to the controller.
     pub controller_timeout: Duration,
 
     /// How long to wait for if the controller did not give a job.
@@ -40,6 +46,8 @@ impl MinionArguments {
                 sleep: Duration::from_secs(rand::thread_rng().gen_range(30..=60)),
                 private_token: None,
                 username: None,
+                host_name: None,
+                port: None,
             },
             rx,
         )
@@ -48,22 +56,22 @@ impl MinionArguments {
 
 /// Run a minion.
 /// * `args` - all the configuration necessary to run the minion program
-/// * `reciever` - should be connected to the transmitter passed into `workerlib`'s logging functionality.
-pub async fn work(args: MinionArguments, reciever: &mut logging::Receiver) {
+/// * `receiver` - should be connected to the transmitter passed into `workerlib`'s logging functionality.
+pub async fn work(args: MinionArguments, receiver: &mut logging::Receiver) {
     let args = std::sync::Arc::new(args);
 
     loop {
         tracing::info!("Getting a new job...");
         let new_job = get_new_job(args.as_ref()).await;
         match new_job {
-            Some(j) => run_job(j, args.clone(), reciever).await,
+            Some(j) => run_job(j, args.clone(), receiver).await,
             None => {
                 //TODO use the proper logging interface
                 tracing::info!(
                     "Got no job from the controller, sleeping for {}s",
                     args.sleep.as_secs()
                 );
-                sleep(args.sleep).await; //TODO could use TimerFuture, which works better with the async by descheduling a task. That said, there shouldn't be any other tasks!
+                sleep(args.sleep).await; //TODO could use TimerFuture, which works better with the async by de-scheduling a task. That said, there shouldn't be any other tasks!
             }
         }
     }
@@ -72,10 +80,10 @@ pub async fn work(args: MinionArguments, reciever: &mut logging::Receiver) {
 async fn run_job(
     j: comms::Job,
     args: std::sync::Arc<MinionArguments>,
-    reciever: &mut logging::Receiver,
+    receiver: &mut logging::Receiver,
 ) {
     {
-        //Test if we need to remove the internal repos becuase the controller believes they are corrupt
+        //Test if we need to remove the internal repos because the controller believes they are corrupt
         let lorry_working_area = args
             .mirroring_settings
             .working_area
@@ -105,7 +113,7 @@ async fn run_job(
                     Err(e) => {
                         update_controller_about_job(
                             j.id,
-                           format!( "Tried and failed to delete internal repo: we must not have the correct permsissions. Error was: {e}"),
+                           format!( "Tried and failed to delete internal repo: we must not have the correct permissions. Error was: {e}"),
                             comms::JobExitStatus::failure(get_lorry_disk_usage(&j.lorry_name, args.as_ref()).await),
                             args.as_ref(),
                         ).await;
@@ -116,7 +124,7 @@ async fn run_job(
         }
     }
 
-    let mirror_server_base_url = if let Some(ref token) = args.private_token {
+    let mut mirror_server_base_url = if let Some(ref token) = args.private_token {
         let mut url = j.mirror_server_base_url;
         if j.insecure.expect("Internal error: It looks like you want to use a remote downstream but `insecure` hasn't been specified") {
             info!("Using http to push to mirror");
@@ -145,18 +153,30 @@ async fn run_job(
         .expect("Internal error: Failed to build ssh URL")
     };
 
+    if let Some(host_name) = &args.host_name {
+        mirror_server_base_url
+            .set_host(Some(host_name))
+            .expect("Logic error: Failed to set host name specified in worker conf");
+    }
+
+    if let Some(port) = args.port {
+        mirror_server_base_url
+            .set_port(Some(port))
+            .expect("Logic error: Failed to set port number specified in worker conf");
+    }
+
     let mut process_handle = create_mirroring_process(
         j.lorry_name.clone(),
         j.lorry_spec,
         mirror_server_base_url,
         args.clone(),
     );
-    //TODO try to get around this clone; it exists almost entirely becuase kill_job takes the lorry name too - and that's not a commonly used path, while polling is going to happen all the time!
+    //TODO try to get around this clone; it exists almost entirely because kill_job takes the lorry name too - and that's not a commonly used path, while polling is going to happen all the time!
 
     loop {
         let (logging, exit_status) =
-            poll_job(&mut process_handle, &j.lorry_name, args.as_ref(), reciever).await;
-        //update the controller about the current job ststus
+            poll_job(&mut process_handle, &j.lorry_name, args.as_ref(), receiver).await;
+        //update the controller about the current job status
         let kill_signal =
             update_controller_about_job(j.id, logging, exit_status, args.as_ref()).await;
         //if the job completed, return
@@ -169,8 +189,8 @@ async fn run_job(
             break;
         }
         if kill_signal {
-            tracing::debug!("Recieved signal to kill job");
-            //we recieved the kill signal from the controller, kill the running process and clean up
+            tracing::debug!("Received signal to kill job");
+            //we received the kill signal from the controller, kill the running process and clean up
             let exit = kill_job(process_handle, &j.lorry_name, args.as_ref()).await;
             args.mirroring_settings
                 .transmitter
@@ -181,7 +201,7 @@ async fn run_job(
                 .ok();
             let remaining_log = {
                 let mut b = Vec::new();
-                while let Ok((l, msg)) = reciever.try_recv() {
+                while let Ok((l, msg)) = receiver.try_recv() {
                     b.push(format!("{}:{}", l, msg));
                 }
                 b.join("\n")
@@ -209,7 +229,7 @@ async fn kill_job(
 }
 
 #[tracing::instrument(skip_all)]
-///Retunrs true if we recieved the kill signal from the controller
+///Returns true if we received the kill signal from the controller
 async fn update_controller_about_job(
     job_id: comms::JobId,
     log: String,
@@ -233,7 +253,7 @@ async fn update_controller_about_job(
 
 ///TODO with all these `tracing::error`s, I'm beginning to wonder if this should not just return a Result instead... But we can fail slightly less hard if we return a zero for disk usage
 ///TODO why does this allow negative values? How do I use negative disk space
-/// FIXME this function is failing because we keep passing it  the job "path" which is it's path on the ustream, not its path in the local working area. This means it looks at the wrong (nonexistent) directory
+/// FIXME this function is failing because we keep passing it  the job "path" which is it's path on the upstream, not its path in the local working area. This means it looks at the wrong (nonexistent) directory
 async fn get_lorry_disk_usage(job_spec_path: &str, args: &MinionArguments) -> comms::DiskUsage {
     let dir_name = args
         .mirroring_settings
@@ -299,7 +319,7 @@ where
         .post(url)
         //.header("Content-type", "application/x-www-form-urlencoded") //TODO this is not specifying JSON. The python version does not send JSON, but we are.
         .header("content-type", "application/json")
-        .json(&params_to_send) //This shouldn't fail by user error, becuase the specification of Communication structs should be well-formed
+        .json(&params_to_send) //This shouldn't fail by user error, because the specification of Communication structs should be well-formed
         .timeout(args.controller_timeout);
 
     //get the response
@@ -316,14 +336,14 @@ async fn poll_job(
     process_handle: &mut JoinHandle<Result<(), workerlib::MirroringError>>,
     lorry_name: &str,
     args: &MinionArguments,
-    reciever: &mut logging::Receiver,
+    receiver: &mut logging::Receiver,
 ) -> (String, comms::JobExitStatus) {
     if !process_handle.is_finished() {
         //The mirroring process is still running
         //fetch output from it
         let output =
-        //TODO docs say that if the timout happens first, then the future is *cancelled*. Does this mean process_output is dropped,or that the next message is lost, or that it is reverted to the previous state?
-            match tokio::time::timeout(Duration::from_secs(10), reciever.recv()).await {
+        //TODO docs say that if the timeout happens first, then the future is *cancelled*. Does this mean process_output is dropped,or that the next message is lost, or that it is reverted to the previous state?
+            match tokio::time::timeout(Duration::from_secs(10), receiver.recv()).await {
                 Ok(results) => match results {
                     Some((log_level, msg)) => format!("{}:{}\n", log_level, msg),
                     None => panic!("Minion message channel was closed! This shouldn't ever happen."), //The channel was closed. This should never happen, since it requires `worker` to panic (it's a library, it shouldn't), or be cancelled (we don't cancel it)
@@ -335,7 +355,7 @@ async fn poll_job(
             };
         (output, comms::JobExitStatus::Running)
     } else {
-        //miroring process finished
+        //mirroring process finished
 
         //drain the message buffer and send everything to to the controller
         //TODO originally, this was done is 1024-byte chunks. why?
@@ -351,8 +371,8 @@ async fn poll_job(
             Err(e) => panic!("Underlying `worker` task panicked or was cancelled. This should never happen.\n Error: {}",e),
         };
         tracing::debug!("Getting output logs");
-        let mut output = vec![]; //TODO give this an initial capcity because we know that there can't be more than a certain amount of messages in the buffer
-        while let Ok((lvl, msg)) = reciever.try_recv() {
+        let mut output = vec![]; //TODO give this an initial capacity because we know that there can't be more than a certain amount of messages in the buffer
+        while let Ok((lvl, msg)) = receiver.try_recv() {
             output.push(format!("{}:{}", lvl, msg));
         }
 
@@ -360,7 +380,7 @@ async fn poll_job(
         let r = match mirrors_failed {
             None => {
                 comms::JobExitStatus::success(get_lorry_disk_usage(lorry_name, args).await)
-                //process suceeded,nothing to report!
+                //process succeeded,nothing to report!
             }
             Some(failed) => {
                 //There were failures.
@@ -384,7 +404,7 @@ async fn poll_job(
             }
         };
 
-        while let Ok((lvl, msg)) = reciever.try_recv() {
+        while let Ok((lvl, msg)) = receiver.try_recv() {
             output.push(format!("{}:{}", lvl, msg));
         }
 
