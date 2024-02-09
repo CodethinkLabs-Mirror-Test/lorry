@@ -274,6 +274,12 @@ file. Note that any options passed on the command line will take precedence over
     Must be specified along side `username`. If neither are specified, minion
     will default to using `ssh`.
   * Config file: `private-token`
+* `--host-name`
+  * Host name for the git server that the minion pushes to. If not specified, minion will use same host name as for the controller.
+  * Config file: `host-name`
+* `--port`
+  * Port for the git server that the minion pushes to. If not specified, minion will use same port as for the controller.
+  * Config file: `port`
 * `--sleep` Default: Random time between 30 and 60 seconds
   * Time to sleep between requests for jobs from the controller.
   * Config file: `sleep`

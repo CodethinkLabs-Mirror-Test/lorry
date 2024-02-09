@@ -20,6 +20,12 @@ pub struct MinionArguments {
     /// Token for minion to use when pushing to mirror
     pub private_token: Option<String>,
 
+    /// Downstream hostname
+    pub host_name: Option<String>,
+
+    /// Downstream port
+    pub port: Option<u16>,
+
     /// Timeout for requests made to the controller.
     pub controller_timeout: Duration,
 
@@ -40,6 +46,8 @@ impl MinionArguments {
                 sleep: Duration::from_secs(rand::thread_rng().gen_range(30..=60)),
                 private_token: None,
                 username: None,
+                host_name: None,
+                port: None,
             },
             rx,
         )
@@ -116,7 +124,7 @@ async fn run_job(
         }
     }
 
-    let mirror_server_base_url = if let Some(ref token) = args.private_token {
+    let mut mirror_server_base_url = if let Some(ref token) = args.private_token {
         let mut url = j.mirror_server_base_url;
         if j.insecure.expect("Internal error: It looks like you want to use a remote downstream but `insecure` hasn't been specified") {
             info!("Using http to push to mirror");
@@ -144,6 +152,18 @@ async fn run_job(
         ))
         .expect("Internal error: Failed to build ssh URL")
     };
+
+    if let Some(host_name) = &args.host_name {
+        mirror_server_base_url
+            .set_host(Some(host_name))
+            .expect("Logic error: Failed to set host name specified in worker conf");
+    }
+
+    if let Some(port) = args.port {
+        mirror_server_base_url
+            .set_port(Some(port))
+            .expect("Logic error: Failed to set port number specified in worker conf");
+    }
 
     let mut process_handle = create_mirroring_process(
         j.lorry_name.clone(),

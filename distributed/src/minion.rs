@@ -26,6 +26,14 @@ pub struct PartialMinionCommandLineArgs {
     #[arg(long = "private-token")]
     private_token: Option<String>,
 
+    /// Downstream host name
+    #[arg(long = "host-name")]
+    host_name: Option<String>,
+
+    /// Downstream port
+    #[arg(long = "port")]
+    port: Option<u16>,
+
     /// The timout to set for requests to the controller (default: 10s)
     #[arg(long = "controller-timeout")]
     timeout: Option<u64>, //default 10
@@ -111,6 +119,8 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
             controller_address: cur.controller_address.unwrap_or(acc.controller_address),
             username: cur.username.or(acc.username),
             private_token: cur.private_token.or(acc.private_token),
+            host_name: cur.host_name.or(acc.host_name),
+            port: cur.port.or(acc.port),
             controller_timeout: cur
                 .timeout
                 .map(std::time::Duration::from_secs)

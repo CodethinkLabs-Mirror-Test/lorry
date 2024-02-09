@@ -285,6 +285,8 @@ async fn set_up_minion(
                 },
                 username: None,
                 private_token: None,
+                host_name: None,
+                port: None,
             };
 
             distributed::minion::work(client_args, &mut rx).await;
