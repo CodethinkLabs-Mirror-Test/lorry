@@ -440,7 +440,7 @@ async fn one_mirror_one_job() {
 }
 
 // Extra thread needed so that server can read confgif in background
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn purge() {
     const TEST_LORRY_NAME: &str = "mrorr";
     const TEST_LORRY_PREFIX: &str = "prefix";
