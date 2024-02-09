@@ -11,6 +11,7 @@ pub struct GitLabDownstream {
     pub downstream_visibility: gitlab::api::common::VisibilityLevel,
     pub gitlab_instance: gitlab::AsyncGitlab,
     pub git_url: Url,
+    pub insecure: bool,
 }
 
 trait GitlabErrorReport {

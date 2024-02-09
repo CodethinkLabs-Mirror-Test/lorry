@@ -2,7 +2,7 @@ use super::comms;
 use rand::Rng;
 use std::{str::FromStr, time::Duration};
 use tokio::{task::JoinHandle, time::sleep};
-use tracing::info;
+use tracing::{debug, info};
 use url::Url;
 
 /// Configuration for the minion program.
@@ -117,9 +117,14 @@ async fn run_job(
     }
 
     let mirror_server_base_url = if let Some(ref token) = args.private_token {
-        info!("Using https to push to mirror");
         let mut url = j.mirror_server_base_url;
-        url.set_username(&args.username.clone().expect("Internal Error: private token provided without username - lorry should've caught this earlier!"))
+        if j.insecure.expect("Internal error: It looks like you want to use a remote downstream but `insecure` hasn't been specified") {
+            info!("Using http to push to mirror");
+            url.set_scheme("http").unwrap_or_else(|_| panic!("Internal error: Failed to set scheme for {url}"));
+        } else {
+            info!("Using https to push to mirror");
+        };
+        url.set_username(&args.username.clone().expect("Internal error: private token provided without username - lorry should've caught this earlier!"))
             .expect("Internal error: Lorry failed to apply credentials for downstream server");
         url.set_password(Some(token))
             .expect("Internal error: Lorry failed to apply credentials for downstream server");

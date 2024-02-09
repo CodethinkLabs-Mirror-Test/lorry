@@ -122,6 +122,7 @@ pub struct Job {
     pub purge_cutoff: TimeStamp, //If the working copies were mirrored before this date, delete them
     // It may even make sense to pre-calculate the location of the downstream git repo, rather than just pass along
     // the base URL. We have all the information to do so server-side, and would simplify the client.
+    pub insecure: Option<bool>,
     pub mirror_server_base_url: Url,
 }
 
