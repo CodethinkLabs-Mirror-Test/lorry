@@ -2,20 +2,20 @@
 
 include:
   - project: "rust-ci/rust-ci"
-    ref: "v0.2.2"
+    ref: "v0.3.1"
     file: "base-pipeline.yml"
     inputs:
       rust-image: "rust:1.75.0-bookworm"
       test-args: "--workspace --verbose"
       release-build-args: "--root .production-build --path distributed --locked"
 
-# Add "Deploy" to rust-ci stages (annoyingly you can't use reference tags here)
+# Add "deploy" to rust-ci stages (annoyingly you can't use reference tags here)
 stages:
-  - "Lint"
-  - "Test"
-  - "Docs"
-  - "Production"
-  - "Deploy"
+  - "lint"
+  - "test"
+  - "docs"
+  - "production"
+  - "deploy"
 
 "test (rust-ci)":
   before_script:
@@ -38,7 +38,7 @@ stages:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 .container-build:
-  stage: Deploy
+  stage: deploy
   image: docker:24.0.7
   services:
     - docker:dind
