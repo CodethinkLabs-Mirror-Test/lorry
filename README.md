@@ -265,14 +265,14 @@ file. Note that any options passed on the command line will take precedence over
   * Timeout for response from controller.
   * Config file: `controller-timeout`
 * `--username`
-  * Username to be used by minion when pushing to mirror via `https`. Must be
+  * Username to be used by minion when pushing to mirror via `http(s)`. Must be
     specified along side `private-token`. If neither are specified, minion will
     default to using `ssh`.
   * Config file: `username`
 * `--private-token`
-  * Private token to be used by minion when pushing to mirror via `https`. Must
-    be specified along side `username`. If neither are specified, minion will
-    default to using `ssh`.
+  * Private token to be used by minion when pushing to mirror via `http(s)`.
+    Must be specified along side `username`. If neither are specified, minion
+    will default to using `ssh`.
   * Config file: `private-token`
 * `--sleep` Default: Random time between 30 and 60 seconds
   * Time to sleep between requests for jobs from the controller.
