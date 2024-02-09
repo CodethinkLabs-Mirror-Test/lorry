@@ -33,6 +33,13 @@ impl Downstream {
                 .expect("Lorry needs an absolute file path for local downstreams"),
         }
     }
+
+    pub(crate) fn insecure(&self) -> Option<bool> {
+        match self {
+            Downstream::GitLab(g) => Some(g.insecure),
+            Downstream::Local(_) => None,
+        }
+    }
 }
 
 /// Configuration for the connection to the downstream host. Can be converted to a `Downstream` to create the connection.
@@ -207,6 +214,7 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                         .await?
                 },
                 git_url: hostname,
+                insecure,
             })),
         }
     }

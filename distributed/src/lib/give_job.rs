@@ -116,6 +116,7 @@ async fn issue_job(
         id: new_job_id,
         path,
         purge_cutoff: lorry_row.purge_before,
+        insecure: app_settings.downstream.insecure(),
         mirror_server_base_url: app_settings.downstream.mirror_base_url(),
     })
 }
