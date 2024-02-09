@@ -8,6 +8,7 @@ use tracing::error;
 
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
+#[serde(rename = "kebab-case")]
 pub struct PartialMinionCommandLineArgs {
     #[command(flatten)]
     #[serde(flatten)]
@@ -15,7 +16,6 @@ pub struct PartialMinionCommandLineArgs {
 
     /// The URL the controller is listening on
     #[arg(long = "controller-address")]
-    #[serde(rename = "controller-address")]
     controller_address: Option<reqwest::Url>, //Default:0.0.0.0:3000
 
     /// Username for auth when pushing to git server
@@ -24,18 +24,15 @@ pub struct PartialMinionCommandLineArgs {
 
     /// Token for minion to use when pushing to git server
     #[arg(long = "private-token")]
-    #[serde(rename = "private-token")]
     private_token: Option<String>,
 
     /// The timout to set for requests to the controller (default: 10s)
     #[arg(long = "controller-timeout")]
-    #[serde(rename = "controller-timeout")]
     timeout: Option<u64>, //default 10
 
     /// How long to wait between requests to the controller upon receiving a message that there are no jobs.
     /// Excluding this value, or setting it to 0, gives this a random value between 30 and 60 seconds.
     #[arg(long = "sleep")]
-    #[serde(rename = "sleep")]
     sleep: Option<u64>,
 }
 
