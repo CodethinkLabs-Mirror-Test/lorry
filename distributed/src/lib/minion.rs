@@ -2,7 +2,7 @@ use super::comms;
 use rand::Rng;
 use std::{str::FromStr, time::Duration};
 use tokio::{task::JoinHandle, time::sleep};
-use tracing::{debug, info};
+use tracing::info;
 use url::Url;
 
 /// Configuration for the minion program.
