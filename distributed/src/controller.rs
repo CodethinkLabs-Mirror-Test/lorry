@@ -238,3 +238,34 @@ async fn main() {
     server_future.await.expect("Failed to run server..");
     db_writer_handler.await.expect("Failed to run logger"); //This doesn't matter, we only leave the server future if we are shut down externally anyway
 }
+
+#[cfg(test)]
+mod test {
+    use crate::PartialControllerArguments;
+
+    #[test]
+    fn config_parse() {
+        let config = r#"
+            statedb = "/db/go/here"
+            configuration-directory = "/config/go/here"
+            confgit-url = "/come/git/your/config"
+            confgit-update-period = "PT30H"
+            remove-ghost-period = "PT20S"
+            confgit-branch = "hi/im/a/branch"
+            port = 20
+        "#;
+
+        let config = toml::from_str::<PartialControllerArguments>(config).unwrap();
+
+        assert_eq!(config.state_db, Some("/db/go/here".to_owned()));
+        assert_eq!(
+            config.configuration_directory,
+            Some("/config/go/here".into())
+        );
+        assert_eq!(config.confgit_url, Some("/come/git/your/config".to_owned()));
+        assert_eq!(config.confgit_update_period, Some("PT30H".parse().unwrap()));
+        assert_eq!(config.remove_ghost_period, Some("PT20S".parse().unwrap()));
+        assert_eq!(config.confgit_branch, Some("hi/im/a/branch".to_owned()));
+        assert_eq!(config.port, Some(20));
+    }
+}

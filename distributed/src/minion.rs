@@ -163,3 +163,59 @@ pub async fn main() -> ExitCode {
     error!("Minion seems to have crashed");
     ExitCode::FAILURE
 }
+
+#[cfg(test)]
+mod test {
+    use crate::PartialMinionCommandLineArgs;
+
+    #[test]
+    fn config_parse() {
+        let config = r#"
+            # Oh look a comment!
+            username = "alan_partridge"
+            private-token = "aha!"
+            host-name = "example.com"
+            port = 21
+            controller-address = "http://lorry-controller:3000"
+            working-area = "/work-area"
+            timeout = 10
+            sleep = 10
+
+            pull-only = true
+            verbose = true
+            repack = true
+            keep-multiple-backups = true
+            push-options = ["--ooo-an-option"]
+            check-certs = true
+            test-parsing-only = true
+            log = "debug"
+            log-level = "debug"
+        "#;
+
+        let config = toml::from_str::<PartialMinionCommandLineArgs>(config).unwrap();
+        assert_eq!(config.username, Some("alan_partridge".to_owned()));
+        assert_eq!(config.private_token, Some("aha!".to_owned()));
+        assert_eq!(config.host_name, Some("example.com".to_owned()));
+        assert_eq!(config.port, Some(21));
+        assert_eq!(
+            config.controller_address,
+            Some("http://lorry-controller:3000".try_into().unwrap())
+        );
+        assert_eq!(config.settings.working_area, Some("/work-area".into()));
+        assert_eq!(config.timeout, Some(10));
+        assert_eq!(config.sleep, Some(10));
+
+        assert_eq!(config.settings.pull_only, Some(true));
+        assert_eq!(config.settings.verbose, Some(true));
+        assert_eq!(config.settings.repack, Some(true));
+        assert_eq!(config.settings.keep_multiple_backups, Some(true));
+        assert_eq!(
+            config.settings.push_options,
+            Some(vec!["--ooo-an-option".to_owned()])
+        );
+        assert_eq!(config.settings.check_certs, Some(true));
+        assert_eq!(config.settings.test_parsing_only, Some(true));
+        assert_eq!(config.settings.log, Some("debug".to_owned()));
+        assert_eq!(config.settings.log_level, Some(logging::LogLevel::Debug));
+    }
+}
