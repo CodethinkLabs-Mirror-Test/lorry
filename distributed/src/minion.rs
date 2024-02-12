@@ -8,7 +8,7 @@ use tracing::error;
 
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
-#[serde(rename = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
 pub struct PartialMinionCommandLineArgs {
     #[command(flatten)]
     #[serde(flatten)]

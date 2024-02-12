@@ -74,7 +74,7 @@ fn ensure_path_exists(path: &std::path::PathBuf) -> std::path::PathBuf {
 //TODO the partial arguments stuff can be moved to the binary, now that it's the on;y thing using this.
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
-#[serde(rename = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
 pub struct PartialArguments {
     ///Directory for holding intermediate git repos and other internal data (default: workd/)
     #[arg(long = "working-area", short = 'w')]
