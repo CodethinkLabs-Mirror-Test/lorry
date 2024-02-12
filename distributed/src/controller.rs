@@ -8,7 +8,7 @@ const DEFAULT_PERIOD: Duration = Duration::from_secs(120);
 
 #[derive(Parser, Debug, Deserialize)]
 #[command(author, version, about, long_about = None)]
-
+#[serde(rename_all = "kebab-case")]
 struct PartialControllerArguments {
     /// Path to the state database. If there is no database at this path, one will be created.
     #[arg(long = "statedb")]
@@ -19,13 +19,11 @@ struct PartialControllerArguments {
     /// endpoint is called. Initially, this is not read, and the endpoint must be called for controller
     /// to read in the configuration. This includes information about what we want to mirror.
     #[arg(long = "configuration-directory")]
-    #[serde(rename = "configuration-directory")]
     configuration_directory: Option<PathBuf>,
 
     /// Get the configuration git repo from this git URL; it will be mirrored to `configuration-directory`.
     /// This can be a local git repository or a remote; so long as it is a git repo.
     #[arg(long = "confgit-url")]
-    #[serde(rename = "confgit-url")]
     confgit_url: Option<String>, //TODO use a URL?
 
     /// The period between lorry's attempt to re-read the confgit
@@ -35,20 +33,17 @@ struct PartialControllerArguments {
     /// Note, lorry reads the confgit immediately at startup, regardless of the
     /// value set here.
     #[arg(long = "confgit-update-period")]
-    #[serde(rename = "confgit-update-period")]
     confgit_update_period: Option<iso8601::Duration>,
 
     /// The period between lorry's removal of ghost jobs
     ///
     /// Defaults to 2 minutes.
     #[arg(long = "remove-ghost-period")]
-    #[serde(rename = "remove-ghost-period")]
     remove_ghost_period: Option<iso8601::Duration>,
 
     /// Name of the branch on `confgit-url` that contains the configuration. The base config file should
     /// be called `lorry-controller.conf`, and in the root of the work-tree.
     #[arg(long = "confgit-branch")]
-    #[serde(rename = "confgit-branch")]
     confgit_branch: Option<String>,
 
     #[command(subcommand)]
@@ -57,7 +52,6 @@ struct PartialControllerArguments {
 
     /// Controller listens on this port number (default:3000)
     #[arg(long = "port")]
-    #[serde(rename = "port")]
     port: Option<u16>,
 }
 
