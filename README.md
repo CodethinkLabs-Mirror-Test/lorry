@@ -465,6 +465,17 @@ If the repository you are mirroring does not use git LFS you also have the
 option of disabling LFS just on that mirror. That should also disable the LFS
 check.
 
+### SHA-like tags
+
+GitLab does not allow tags that look like a SHA-1 or SHA-256 checksums. GitHub,
+on the other hand, does allow such tags and this can prevent lorry from
+successfully mirroring GitHub projects. Check for `GitLab: You cannot create a
+tag with a SHA-1 or SHA-256 tag name.` in the error message.
+
+Note this requirement from GitLab does not appear to be documented, but you can
+see the checks in the source code easily enough:
+<https://gitlab.com/gitlab-org/gitlab/-/blob/master/spec/lib/gitlab/checks/tag_check_spec.rb#L88-130>.
+
 # Development
 
 ## Dependencies
