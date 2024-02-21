@@ -1,4 +1,4 @@
-use std::{io::Write, path::PathBuf};
+use std::{fs::File, io::Write, path::PathBuf};
 
 use crate::comms;
 
@@ -52,10 +52,7 @@ impl LocalDownstream {
         }
 
         if let Some(description) = metadata.description {
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .open(repo_path.join("description"))
+            let mut f = File::create(repo_path.join("description"))
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
             f.write_all(description.as_bytes())

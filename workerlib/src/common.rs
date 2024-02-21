@@ -1,6 +1,6 @@
 use logging::debug;
 use std::{
-    fs::OpenOptions,
+    fs::File,
     io::Write,
     path::{Path, PathBuf},
 };
@@ -40,11 +40,8 @@ pub(crate) async fn download_file(
     check_certs: bool,
     arguments: &Arguments,
 ) -> Result<(), FileDownloadError> {
-    let mut file_to_write_to = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .open(file_destination)
-        .map_err(|e| FileDownloadError::CouldNotOpenForWriting {
+    let mut file_to_write_to =
+        File::create(file_destination).map_err(|e| FileDownloadError::CouldNotOpenForWriting {
             source: e,
             target: file_destination.to_path_buf(),
         })?;
