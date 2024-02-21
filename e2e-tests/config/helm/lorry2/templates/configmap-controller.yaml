@@ -1,0 +1,27 @@
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: {{ include "lorry2.fullname" . }}-controller
+data:
+    controller.conf: |-
+        # Lorry Controller configuration
+
+        # TODO: Change this to the URL, and main branch to the repository containing your
+        # Lorry-controller configuration.
+        confgit-url = "{{ .Values.lorry2.confgitUrl }}"
+        confgit-branch = "{{ .Values.lorry2.confgitBranch }}"
+
+        # These likely won't need to be touched, see README.md at the top level
+        # of this repository for help.
+        statedb = "sqlite:///db/lorries.sqlite"
+        configuration-directory = "/confgit/repo"
+        downstream = "gitlab"
+        visibility = "{{ .Values.lorry2.visibility }}"
+        # If you change the port, also change the entry in worker.conf and in the compose file
+        port = {{ .Values.service.port }}
+
+        # TODO: Set this to your Gitlab instance and private access token
+        hostname = "{{ .Values.lorry2.hostname }}"
+        gitlab-private-token = "{{ .Values.lorry2.gitlabPrivateToken }}"
+        log-level = "debug"
+        gitlab-insecure-http = {{ .Values.lorry2.gitlabInsecureHttp }}

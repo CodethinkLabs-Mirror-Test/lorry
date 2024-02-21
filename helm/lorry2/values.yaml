@@ -79,8 +79,10 @@ lorry2:
   confgitBranch: main
   hostname: gitlab.com
   gitlabPrivateToken: some-gitlab-PAT-token
-  downstreamUsername: 123
-  downstreamPrivateToken: some-token
+  downstreamUsername: {}
+  downstreamPrivateToken: {}
+  workerHostName: {}
+  workerPort: {}
   workerSshKnownHosts: gitlab.com
   gitlabInsecureHttp: false
   visibility: internal

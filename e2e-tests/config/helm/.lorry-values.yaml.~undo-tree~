@@ -1,0 +1,11 @@
+(undo-tree-save-format-version . 1)
+"3819861f80d2ccc7ddc3c719fcbf2ebb3c394c3d"
+[nil nil nil nil (26025 132 802868 749000) 0 nil]
+([nil nil ((503 . 506) (t 26013 18482 353036 957000)) nil (26025 132 802868 50000) 0 nil])
+([nil nil ((506 . 524)) nil (26025 132 802867 828000) 0 nil])
+([nil nil ((#("p" 0 1 (fontified t)) . -518) (undo-tree-id0 . -1) (#("u" 0 1 (fontified t)) . -519) (undo-tree-id1 . -1) (#("b" 0 1 (fontified t)) . -520) (undo-tree-id2 . -1) (#("l" 0 1 (fontified t)) . -521) (undo-tree-id3 . -1) (#("i" 0 1 (fontified t)) . -522) (undo-tree-id4 . -1) (#("c" 0 1 (fontified t)) . -523) (undo-tree-id5 . -1) 524) nil (26025 132 802867 237000) 0 nil])
+([nil nil ((518 . 526)) nil (26025 132 802856 582000) 0 nil])
+([nil nil ((553 . 554) 526) nil (26025 132 802853 866000) 0 nil])
+([nil current ((#("
+  visibility: internal" 0 1 (fontified t) 1 3 (fontified t) 3 13 (face font-lock-variable-name-face fontified t) 13 23 (fontified t)) . 503) (undo-tree-id6 . -23) (undo-tree-id7 . -23) (undo-tree-id8 . -23) (undo-tree-id9 . -23) (undo-tree-id10 . -15) (undo-tree-id11 . -15) (t 26025 132 805155 417000)) nil (26025 258 862290 916000) 0 nil])
+nil

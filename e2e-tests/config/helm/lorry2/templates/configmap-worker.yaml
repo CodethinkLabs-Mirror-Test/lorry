@@ -1,0 +1,29 @@
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: {{ include "lorry2.fullname" . }}-worker
+data:
+    worker.conf: |-
+        # Lorry worker configuration
+
+        {{- with .Values.lorry2 }}
+        {{- if .downstream_username }}
+        username = {{ .downstream_username | quote }}
+        {{- end }}
+        {{- if .downstream_private_token }}
+        private-token = {{ .downstream_private_token | quote }}
+        {{- end }}
+        {{- if .workerHostName }}
+        host-name = {{ .workerHostName | quote }}
+        {{- end }}
+        {{- if .workerPort }}
+        port = {{ .workerPort }}
+        {{- end }}
+        {{- end }}
+
+        # These likely won't need to be edited, but it needs to match the settings
+        # in controller.conf and the docker-compose container name.
+        controller-address = "http://{{ include "lorry2.fullname" . }}:{{ .Values.service.port }}"
+        working-area = "/work-area"
+        log-level = "debug"
+        verbose = true
