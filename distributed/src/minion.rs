@@ -133,6 +133,7 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
 
         match (&conf.username, &conf.private_token) {
             (Some(_), Some(_)) => (),
+            (None, None) => (),
             _ => return Err(MinionError::InvalidAuth),
         };
 
