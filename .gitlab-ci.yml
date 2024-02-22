@@ -17,6 +17,7 @@ stages:
   - "production"
   - "deploy"
   - "package"
+  - "test (e2e)"
 
 "test (rust-ci)":
   before_script:
@@ -37,24 +38,6 @@ stages:
 
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-
-"test (e2e)":
-  stage: test
-  image: docker:24.0.6
-  services:
-    - docker:24.0.6-dind
-  before_script:
-    - docker build -t lorry-e2e:latest e2e-tests
-  script:
-    - >-
-      docker run
-      --env DOCKER_HOST=tcp://localhost:2376
-      --env DOCKER_DRIVER=overlay2
-      --env DOCKER_TLS_VERIFY=1
-      --env DOCKER_CERT_PATH=/certs/client
-      --volume /certs:/certs
-      --network host
-      lorry-e2e:latest
 
 .container-build:
   stage: deploy

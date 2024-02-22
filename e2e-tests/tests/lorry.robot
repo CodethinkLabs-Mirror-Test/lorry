@@ -160,9 +160,27 @@ Deploy Lorry Helm
     ${lorry_template}    Get Templated Data from Path    config/helm/lorry-values.yaml
     Create File    ${SUITE_TMP_DIR}/lorry-values.yaml    ${lorry_template}
 
+    ${helm_add_repo}      Run Process
+    ...    helm    repo    add
+    ...    lorry2_repo    https://gitlab.com/api/v4/projects/CodethinkLabs%2Florry%2Florry2/packages/helm/stable
+    Should Be Equal As Integers
+    ...    ${helm_add_repo.rc}
+    ...    0
+    ...    Failed to install lorry2 helm: ${helm_add_repo.stderr}
+
+    ${helm_refresh_repo}    Run Process
+    ...    helm    repo    update
+    Should Be Equal As Integers
+    ...    ${helm_refresh_repo.rc}
+    ...    0
+    ...    Failed to install lorry2 helm: ${helm_add_repo.stderr}
+
+    ${chart_version}    Get Environment Variable    CHART_VERSION
+
     ${helm_process_result}    Run Process
     ...    helm    upgrade
-    ...    --install    lorry2    ./config/helm/lorry2
+    ...    --install    lorry2    lorry2_repo/lorry2
+    ...    --version    ${chart_version}
     ...    --values    ${SUITE_TMP_DIR}/lorry-values.yaml
     ...    --namespace    lorry2
     ...    --create-namespace
