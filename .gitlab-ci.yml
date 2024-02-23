@@ -17,6 +17,7 @@ stages:
   - "production"
   - "deploy"
   - "package"
+  - "test (e2e)"
 
 "test (rust-ci)":
   before_script:
@@ -128,6 +129,57 @@ release-package:helm:
     # Strip 1 character to remove `v` prefix: v0.1.0 -> 0.1.0
     - CHART_VERSION=${APP_VERSION:1}
     - !reference [.package-helm, script]
+  rules:
+    # The regex here matches any tag that starts with e.g. "v1.45.789"
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
+
+.e2e-testing:
+  stage: "test (e2e)"
+  image: docker:24.0.6
+  services:
+    - docker:24.0.6-dind
+  before_script:
+    - docker build -t lorry-e2e:latest e2e-tests
+    - apk add git
+  script:
+    - >-
+      docker run
+      --env DOCKER_HOST=tcp://localhost:2376
+      --env DOCKER_DRIVER=overlay2
+      --env DOCKER_TLS_VERIFY=1
+      --env DOCKER_CERT_PATH=/certs/client
+      --env CHART_VERSION=$CHART_VERSION
+      --volume /certs:/certs
+      --network host
+      lorry-e2e:latest
+
+mr-e2e:test:
+  extends: .e2e-testing
+  variables:
+    APP_VERSION: "dev-$CI_COMMIT_SHORT_SHA"
+  script:
+    - CHART_VERSION="$(git describe --tags --abbrev=0 || echo 0.0.0)-$APP_VERSION"
+    - !reference [.e2e-testing, script]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+main-e2e:test:
+  extends: .e2e-testing
+  script:
+    - APP_VERSION="main-$(git show -s --format=%cs HEAD)-$CI_COMMIT_SHORT_SHA"
+    - CHART_VERSION="$(git describe --tags --abbrev=0 || echo 0.0.0)-$APP_VERSION"
+    - !reference [.e2e-testing, script]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+release-e2e:test:
+  extends: .e2e-testing
+  variables:
+    APP_VERSION: "$CI_COMMIT_TAG"
+  script:
+    # Strip 1 character to remove `v` prefix: v0.1.0 -> 0.1.0
+    - CHART_VERSION=${APP_VERSION:1}
+    - !reference [.e2e-testing, script]
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/

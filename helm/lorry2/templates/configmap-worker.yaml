@@ -6,8 +6,21 @@ data:
     worker.conf: |-
         # Lorry worker configuration
 
-        username = "{{ .Values.lorry2.downstreamUsername }}"
-        private-token = "{{ .Values.lorry2.downstreamPrivateToken }}"
+        {{- with .Values.lorry2 }}
+        {{- if .downstreamUsername }}
+        username = {{ .downstreamUsername | quote }}
+        {{- end }}
+        {{- if .downstreamPrivateToken }}
+        private-token = {{ .downstreamPrivateToken | quote }}
+        {{- end }}
+        {{- if .workerHostName }}
+        host-name = {{ .workerHostName | quote }}
+        {{- end }}
+        {{- if .workerPort }}
+        port = {{ .workerPort }}
+        {{- end }}
+        {{- end }}
+
 
         # These likely won't need to be edited, but it needs to match the settings
         # in controller.conf and the docker-compose container name.
