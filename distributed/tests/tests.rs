@@ -9,7 +9,8 @@ use std::{
 
 use tempfile::{Builder, TempDir};
 
-use distributed::ControllerSettings;
+use distributed::{list_lorries::LorryResult, ControllerSettings};
+use tokio::{select, time::sleep};
 use workerlib::LorrySpec;
 
 fn prep_temp_folder(name: &str) -> TempDir {
@@ -202,30 +203,38 @@ async fn wait_for_mirror(
 
     let send_request = move |url: url::Url| async move {
         let client = reqwest::Client::new();
-        let request = client.get(url).header("content-type", "application/json");
 
-        //get the response
-        let response = request.send().await.unwrap();
-        let r = response.status().is_success();
-        assert!(r);
-        let lorries = response
-            .json::<Vec<distributed::list_lorries::LorryResult>>()
-            .await
-            .unwrap();
-        tracing::debug!("lorries returned: {:?}", lorries);
-        let my_lorry = lorries
-            .into_iter()
-            .filter(|r| r.path == distributed::comms::LorryPath::new(job_path.to_string()))
-            .collect::<Vec<_>>();
-        assert_eq!(my_lorry.len(), 1);
+        let my_lorry: Vec<LorryResult> = loop {
+            let request = client
+                .get(url.clone())
+                .header("content-type", "application/json");
+            //get the response
+            let response = request.send().await.unwrap();
+            let r = response.status().is_success();
+            assert!(r);
+            let lorries = response
+                .json::<Vec<distributed::list_lorries::LorryResult>>()
+                .await
+                .unwrap();
+            tracing::debug!("lorries returned: {:?}", lorries);
+            let my_lorry = lorries
+                .into_iter()
+                .filter(|r| r.path == distributed::comms::LorryPath::new(job_path.to_string()))
+                .collect::<Vec<_>>();
+            match my_lorry.len() {
+                0 => continue,
+                1 => break my_lorry,
+                d => panic!("Found more than one lorry - dunno how to handle this: {d:?}"),
+            }
+        };
 
         my_lorry.into_iter().next().unwrap()
     };
 
     let tester_handle = tokio::spawn({
-        let initial_timestamp = {
-            let my_lorry = send_request(url.clone()).await;
-            my_lorry.last_run
+        let initial_timestamp = select! {
+            my_lorry = send_request(url.clone()) => my_lorry.last_run,
+            _ = sleep(Duration::from_secs(10)) => panic!("Waiting for the controller to recognise the lorry has taken far too long"),
         };
 
         async move {
@@ -442,7 +451,7 @@ async fn one_mirror_one_job() {
 }
 
 // Extra thread needed so that server can read confgif in background
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn purge() {
     const TEST_LORRY_NAME: &str = "mrorr";
     const TEST_LORRY_PREFIX: &str = "prefix";
@@ -707,7 +716,6 @@ async fn purge() {
     //hurray the purge was carried out successfully, and we recovered from corrupted internals sucessfully
 }
 
-// #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 #[tokio::test]
 async fn remove_ghost_jobs() {
     const TEST_LORRY_NAME: &str = "mrorr";
