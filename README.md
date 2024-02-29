@@ -104,7 +104,7 @@ The following positional commands exist on the controller:
 Based on the setting of the `downstream` option, extra options are required. For the `gitlab` option:
 
 * `--hostname` **Required**
-  * The host name for the downstream host server. 
+  * The host name for the downstream host server.
   * Config file: `hostname`
 * `--visibility` **Required**
   * The visibility setting to use when the controller creates a repository for minions to mirror to.
@@ -522,7 +522,7 @@ branch, this can be used to make migration easier.
 
 The first step will be to migrate the confgit configuration. For this, if your individual lorries are in yaml format,
 then nothing is going to need to be changed. The biggest change is to the root `lorry-configuration.conf` where several
-options have changed. The steps to go through are:
+options have changed. You may also need to change/drop certain mirror files themselves.
 
 1. Convert any JSON based lorry configs to YAML.
 2. Convert the `lorry-configuration.conf` file:
@@ -533,6 +533,24 @@ options have changed. The steps to go through are:
 * `prefix` stays the same
 * `globs` stays the same
 * any other keys should be discarded (but will be ignored if left)
+
+3. Convert mirror files to be lorry2 compatible by running:
+
+  * The `tarball` type is now called `raw-file`, so you'll have to make the substitution
+    ```diff
+    - type: tarball
+    + type: raw-file
+    ```
+  * Mercurial upstream is no longer supported so you may need to drop mirrors with
+    `type: hg` or find a `git` host of them.
+
+To automate step 3 we internally use a script [`convert_to_lorry2.py`](./scripts/convert_to_lorry2.py).
+This may be useful for your own conversion. Its usage is:
+
+    python convert_to_lorry2.py mirror_config_repo
+
+`mirror_config_repo` should be the root directory of the mirroring-config repo. This script will
+automatically convert `type: tarball` to `type: raw-file` and drop `type: hg` repos.
 
 This can all be done in a separate branch to your main configuration, allowing for quick rollback in case of an issue.
 
