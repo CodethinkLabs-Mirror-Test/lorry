@@ -258,6 +258,7 @@ async fn mirroring_creates_downstream() {
         push_options: vec![],          //TODO test this flag at another point
         check_ssl_certificates: false, //TODO test this flag at another point
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -330,6 +331,7 @@ async fn a_b_switching_creates_repos() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -425,6 +427,7 @@ async fn a_b_switching_preserves_a_repo() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-a
@@ -575,6 +578,7 @@ async fn keep_multiple_backups_on() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timstamp, and this will cause a crash becuase lorry attempts to rername them to the sanme name
@@ -650,6 +654,7 @@ async fn keep_multiple_backups_off() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timstamp, and this will cause a crash becuase lorry attempts to rername them to the sanme name
@@ -727,6 +732,7 @@ async fn push_mirror_downstream() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -792,6 +798,7 @@ async fn no_push_mirror_downstream() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
     mirror(repo_name, lorry, &mirror_git_dir, &args)
         .await
@@ -878,6 +885,7 @@ async fn migration() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -985,6 +993,7 @@ async fn error_on_rewritten_history() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1122,6 +1131,7 @@ async fn raw_files() {
         push_options: vec![],          //TODO test this flag at another point
         check_ssl_certificates: false, //TODO test this flag at another point
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     //for i in 1..10 {
@@ -1343,6 +1353,7 @@ async fn update_count() {
         push_options: vec![],
         check_ssl_certificates: false,
         transmitter: tx,
+        maximum_redirects: 0,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();

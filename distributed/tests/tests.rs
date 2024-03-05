@@ -291,6 +291,7 @@ async fn set_up_minion(
                     push_options: vec![],
                     check_ssl_certificates: false,
                     transmitter: tx,
+                    maximum_redirects: 0,
                 },
                 username: None,
                 private_token: None,
