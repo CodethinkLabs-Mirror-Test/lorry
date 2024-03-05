@@ -8,8 +8,8 @@ use axum::{
 use prometheus_client::{metrics::gauge::Gauge, registry::Registry};
 use state_db::StateDatabase;
 use tokio::{select, spawn};
-use tracing::{debug, error, info};
-use tracing_subscriber::{prelude::*, EnvFilter, Layer};
+use tracing::{debug, error, info, Level};
+use tracing_subscriber::{filter::LevelFilter, prelude::*, Layer};
 
 use sqlx::migrate::MigrateDatabase;
 
@@ -97,7 +97,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     let pool = Arc::new(pool);
 
     info!("finished connecting to DB");
-    let (writer_handle, tracer_lifetime) = create_logger(pool.clone());
+    let (writer_handle, tracer_lifetime) = create_logger(pool.clone(), app_settings.log_level);
 
     let periodics = spawn({
         let pool = pool.clone();
@@ -189,6 +189,8 @@ pub struct ControllerSettings {
     pub confgit_update_period: Duration,
 
     pub remove_ghost_period: Duration,
+
+    pub log_level: Option<Level>,
 }
 
 //TODO place this in some common functions module
@@ -203,6 +205,7 @@ where
 //TODO perhaps more of the error logging functionality should be moved to report_errors?
 fn create_logger(
     db: Arc<state_db::StateDatabase>,
+    level: Option<Level>,
 ) -> (
     tokio::task::JoinHandle<()>,
     Box<dyn tracing::Subscriber + Send + Sync>,
@@ -223,7 +226,7 @@ fn create_logger(
                 )
                 .with_file(true)
                 .with_line_number(true)
-                .with_filter(EnvFilter::from_env("LORRY_LOG")),
+                .with_filter(LevelFilter::from_level(level.unwrap_or(Level::INFO))),
         );
 
     (

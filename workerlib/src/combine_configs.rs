@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-
 use serde::Deserialize;
+use serde_with::{serde_as, DisplayFromStr};
+use tracing::Level;
 
 //TODO recent change means this can be changed quite a bit;
 //shouldn't need unwraps, just use a default() Arguments as the accumulator!
@@ -22,8 +23,7 @@ pub fn combine_configs<T>(
     crate::Arguments,
     bool,
     bool,
-    Option<String>,
-    Option<logging::LogLevel>,
+    Option<Level>,
     logging::Sender,
     logging::Receiver,
 )
@@ -41,7 +41,6 @@ where
             push_options: cur.push_options.or(acc.push_options), //TODO should push-options be concatenated rather than substituted? old cliapp code didn't, but maybe that is more logical
             check_certs: cur.check_certs.or(acc.check_certs),
             test_parsing_only: cur.test_parsing_only.or(acc.test_parsing_only),
-            log: cur.log.or(acc.log),
             log_level: cur.log_level.or(acc.log_level),
             maximum_redirects: cur.maximum_redirects.or(acc.maximum_redirects),
         });
@@ -58,10 +57,10 @@ where
             check_ssl_certificates: final_args.check_certs.unwrap(),
             transmitter: tx.clone(),
             maximum_redirects: final_args.maximum_redirects.unwrap_or(0),
+            log_level: final_args.log_level,
         },
         final_args.test_parsing_only.unwrap(),
         final_args.verbose.unwrap(),
-        final_args.log,
         final_args.log_level,
         tx,
         rx,
@@ -73,6 +72,7 @@ fn ensure_path_exists(path: &std::path::PathBuf) -> std::path::PathBuf {
     path.canonicalize().unwrap()
 }
 //TODO the partial arguments stuff can be moved to the binary, now that it's the on;y thing using this.
+#[serde_as]
 #[derive(Parser, Debug, Deserialize, Clone)]
 #[command(author, version, about, long_about = None)]
 #[serde(rename_all = "kebab-case")]
@@ -110,20 +110,13 @@ pub struct PartialArguments {
     #[arg(long = "test-parsing-only")]
     pub test_parsing_only: Option<bool>,
 
-    /// The file to which to log to. Use "stderr" to output to standard error, or leave unspecified to suppress logging.
-    /// options: "stderr", "none","syslog" (TODO not implemented), or a file path (TODO not implemented)
-    #[arg(long = "log")]
-    pub log: Option<String>,
-
-    /// threshold of logging messages. Messages below this level are suppressed
-    /// One of "debug","info","warning","error","critical","fatal"
-    /// TODO note that we only ever use "DEBUG", so we can probably drop or simplify this
-    #[arg(long = "log-level")]
-    pub log_level: Option<logging::LogLevel>,
-
     /// Maximum number of HTTP redirections to follow when downloading raw-files
     #[arg(long = "maximum-redirects")]
     pub maximum_redirects: Option<u32>,
+
+    #[serde_as(as = "Option<DisplayFromStr>")]
+    #[arg(long = "log-level")]
+    pub log_level: Option<Level>,
 }
 
 impl Default for PartialArguments {
@@ -137,9 +130,8 @@ impl Default for PartialArguments {
             push_options: Some(vec![]),
             check_certs: Some(true),
             test_parsing_only: Some(false),
-            log: None,
-            log_level: Some(logging::LogLevel::Info),
             maximum_redirects: None,
+            log_level: Some(Level::DEBUG),
         }
     }
 }

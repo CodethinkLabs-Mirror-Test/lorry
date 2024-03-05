@@ -191,6 +191,7 @@ mod test {
             check_ssl_certificates: false,
             transmitter: tx,
             maximum_redirects,
+            log_level: None,
         }
     }
 

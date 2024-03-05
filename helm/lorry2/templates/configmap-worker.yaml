@@ -26,6 +26,6 @@ data:
         # in controller.conf and the docker-compose container name.
         controller-address = "http://{{ include "lorry2.fullname" . }}:{{ .Values.service.port }}"
         working-area = "/work-area"
-        log-level = "debug"
+        log-level = "{{ .Values.lorry2.logLevel }}"
         verbose = true
         maximum-redirects = {{ .Values.lorry2.maximumRedirects }}

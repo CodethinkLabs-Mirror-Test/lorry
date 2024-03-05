@@ -5,6 +5,8 @@ use tokio::{task::JoinHandle, time::sleep};
 use tracing::{error, info};
 use url::Url;
 
+use utils::redact::redact;
+
 /// Configuration for the minion program.
 #[derive(Debug)]
 pub struct MinionArguments {
@@ -60,18 +62,41 @@ impl MinionArguments {
 pub async fn work(args: MinionArguments, receiver: &mut logging::Receiver) {
     let args = std::sync::Arc::new(args);
 
+    info!("Waiting for new jobs...");
+
     loop {
-        tracing::info!("Getting a new job...");
         let new_job = get_new_job(args.as_ref()).await;
         match new_job {
-            Some(j) => run_job(j, args.clone(), receiver).await,
+            Some(j) => {
+                let start = std::time::Instant::now();
+                let lorry_name = j.lorry_name.clone();
+                let lorry_type = match j.lorry_spec {
+                    workerlib::LorrySpec::Git(_) => "Git".to_string(),
+                    workerlib::LorrySpec::RawFiles(_) => "RawFiles".to_string(),
+                    workerlib::LorrySpec::Tarball(_) => "Tarball".to_string(),
+                };
+                info!(
+                    name = lorry_name,
+                    lorry_type = lorry_type,
+                    "Running new job {:?}",
+                    j.lorry_spec
+                );
+                run_job(j, args.clone(), receiver).await;
+                let end = start.elapsed();
+                info!(
+                    name = lorry_name,
+                    lorry_type = lorry_type,
+                    runtime = format!("{}ms", end.as_millis()),
+                    "Job concluded"
+                );
+            }
             None => {
-                //TODO use the proper logging interface
-                tracing::info!(
+                info!(
                     "Got no job from the controller, sleeping for {}s",
                     args.sleep.as_secs()
                 );
-                sleep(args.sleep).await; //TODO could use TimerFuture, which works better with the async by de-scheduling a task. That said, there shouldn't be any other tasks!
+                // wait for new jobs
+                sleep(args.sleep).await;
             }
         }
     }
@@ -385,7 +410,11 @@ async fn poll_job(
             Some(failed) => {
                 //There were failures.
                 //TODO what if the channel is full, these would halt forever...
-                error!("Mirror failed: {}", failed.to_string());
+                error!(
+                    { name = lorry_name },
+                    "Mirror failed: {:?}",
+                    redact(&failed.to_string())
+                );
                 logging::progress(
                     "Mirror failed.", //TODO would we add a "Warn" level to logging to highlight these?
                     args.mirroring_settings.verbose_logging,

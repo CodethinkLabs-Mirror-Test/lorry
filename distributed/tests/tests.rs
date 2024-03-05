@@ -292,6 +292,7 @@ async fn set_up_minion(
                     check_ssl_certificates: false,
                     transmitter: tx,
                     maximum_redirects: 0,
+                    log_level: None,
                 },
                 username: None,
                 private_token: None,
@@ -420,6 +421,7 @@ async fn one_mirror_one_job() {
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
         remove_ghost_period: Duration::from_secs(120),
+        log_level: None,
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -538,6 +540,7 @@ async fn purge() {
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
         remove_ghost_period: Duration::from_secs(120),
+        log_level: None,
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -804,6 +807,7 @@ async fn remove_ghost_jobs() {
                 base_dir: downstream,
             },
         ),
+        log_level: None,
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
@@ -1017,6 +1021,7 @@ async fn error_logging() {
                 base_dir: downstream,
             },
         ),
+        log_level: None,
     };
 
     let controller = distributed::app(&db_url, app_settings).await;
