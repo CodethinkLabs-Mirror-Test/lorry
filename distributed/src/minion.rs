@@ -114,6 +114,10 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
                     .unwrap_or(acc.mirroring_settings.check_ssl_certificates),
                 transmitter: acc.mirroring_settings.transmitter,
                 maximum_redirects: acc.mirroring_settings.maximum_redirects,
+                log_level: acc
+                    .mirroring_settings
+                    .log_level
+                    .or(acc.mirroring_settings.log_level),
             },
             controller_address: cur.controller_address.unwrap_or(acc.controller_address),
             username: cur.username.or(acc.username),
@@ -142,15 +146,6 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
 
 #[tokio::main]
 pub async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_file(true)
-        .with_line_number(true)
-        .with_max_level(tracing::Level::DEBUG)
-        .without_time()
-        .compact()
-        .try_init()
-        .ok();
-
     let (args, mut rx) = match MinionCommandLineArgs::parse().try_into() {
         Ok(out) => out,
         Err(e) => {
@@ -158,6 +153,14 @@ pub async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    tracing_subscriber::fmt()
+        .with_file(true)
+        .with_line_number(true)
+        .with_max_level(args.mirroring_settings.log_level)
+        .without_time()
+        .compact()
+        .try_init()
+        .ok();
 
     distributed::minion::work(args, &mut rx).await;
     error!("Minion seems to have crashed");
@@ -167,6 +170,8 @@ pub async fn main() -> ExitCode {
 #[cfg(test)]
 mod test {
     use crate::PartialMinionCommandLineArgs;
+
+    use tracing::Level;
 
     #[test]
     fn config_parse() {
@@ -188,10 +193,8 @@ mod test {
             push-options = ["--ooo-an-option"]
             check-certs = true
             test-parsing-only = true
-            log = "debug"
-            log-level = "debug"
-
             maximum-redirects = 1
+            log-level = "info"
         "#;
 
         let config = toml::from_str::<PartialMinionCommandLineArgs>(config).unwrap();
@@ -217,7 +220,6 @@ mod test {
         );
         assert_eq!(config.settings.check_certs, Some(true));
         assert_eq!(config.settings.test_parsing_only, Some(true));
-        assert_eq!(config.settings.log, Some("debug".to_owned()));
-        assert_eq!(config.settings.log_level, Some(logging::LogLevel::Debug));
+        assert_eq!(config.settings.log_level, Some(Level::INFO));
     }
 }

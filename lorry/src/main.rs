@@ -6,6 +6,7 @@ use std::{
     pin::Pin,
 };
 use tokio::{io::AsyncWriteExt, task::JoinHandle};
+use tracing::Level;
 use workerlib::combine_configs::PartialArguments;
 
 //TODO have reciever spew to specified error
@@ -167,14 +168,10 @@ fn process_arguments(
         })
         .chain(std::iter::once(args.settings));
 
-    let (final_args, parsing_only, verbose, log_target, log_level, tx, mut rx) =
+    let (final_args, parsing_only, verbose, log_target, tx, mut rx) =
         workerlib::combine_configs::combine_configs(config_fragments);
 
-    let log_level = if log_target.is_none() {
-        logging::LogLevel::Fatal
-    } else {
-        log_level.unwrap_or(logging::LogLevel::Fatal)
-    };
+    let log_level = Level::INFO;
 
     let mut w: Pin<Box<dyn tokio::io::AsyncWrite + Send>> = match log_target {
         None => Box::pin(tokio::io::sink()),
@@ -188,10 +185,8 @@ fn process_arguments(
 
     let logger_handle = tokio::task::spawn(async move {
         while let Some((new_msg_level, new_msg_content)) = rx.recv().await {
-            if new_msg_level >= log_level {
-                w.write_all(new_msg_content.as_bytes()).await.unwrap();
-                //TODO catch the error instead on unwrapping it?
-            }
+            w.write_all(new_msg_content.as_bytes()).await.unwrap();
+            //TODO catch the error instead on unwrapping it?
         }
     });
 

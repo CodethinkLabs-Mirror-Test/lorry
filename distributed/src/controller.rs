@@ -1,11 +1,16 @@
-use clap::{arg, Parser};
-use distributed::downstream::PartialDownstreamSetup;
-use serde::Deserialize;
 use std::{net::SocketAddr, path::PathBuf, str::FromStr, time::Duration};
+
+use clap::{arg, Parser};
+use serde::Deserialize;
+use serde_with::{serde_as, DisplayFromStr};
+use tracing::Level;
+
+use distributed::downstream::PartialDownstreamSetup;
 
 /// The default period to wait before lorry re-reads the confgit
 const DEFAULT_PERIOD: Duration = Duration::from_secs(120);
 
+#[serde_as]
 #[derive(Parser, Debug, Deserialize)]
 #[command(author, version, about, long_about = None)]
 #[serde(rename_all = "kebab-case")]
@@ -53,6 +58,10 @@ struct PartialControllerArguments {
     /// Controller listens on this port number (default:3000)
     #[arg(long = "port")]
     port: Option<u16>,
+
+    #[serde_as(as = "Option<DisplayFromStr>")]
+    #[arg(long = "log-level")]
+    log_level: Option<Level>,
 }
 
 struct ControllerConfig {
@@ -71,6 +80,8 @@ struct ControllerConfig {
     downstream: distributed::downstream::DownstreamSetup,
 
     port: u16,
+
+    log_level: Option<Level>,
 }
 
 impl From<ControllerCommandLineArguments> for ControllerConfig {
@@ -154,6 +165,7 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                     insecure: insecure_a.or(insecure_b),
                 }),
             };
+
             PartialControllerArguments {
                 state_db: args.state_db.or(read_file.state_db),
                 configuration_directory: args
@@ -167,6 +179,7 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                     .confgit_update_period
                     .or(read_file.confgit_update_period),
                 remove_ghost_period: args.remove_ghost_period.or(read_file.remove_ghost_period),
+                log_level: read_file.log_level.or(read_file.log_level),
             }
         } else {
             args
@@ -193,6 +206,7 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                 .try_into()
                 .expect("Did not fully specify downstream"),
             port: args.port.unwrap_or(3000),
+            log_level: args.log_level,
         }
     }
 }
@@ -224,6 +238,7 @@ async fn main() {
         confgit_update_period: args.confgit_update_period,
         remove_ghost_period: args.remove_ghost_period,
         confgit_branch: args.confgit_branch,
+        log_level: args.log_level,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], args.port));
     let app = distributed::app(&db_url, settings).await;
@@ -238,6 +253,8 @@ async fn main() {
 mod test {
     use crate::PartialControllerArguments;
 
+    use tracing::Level;
+
     #[test]
     fn config_parse() {
         let config = r#"
@@ -248,6 +265,7 @@ mod test {
             remove-ghost-period = "PT20S"
             confgit-branch = "hi/im/a/branch"
             port = 20
+            log-level = "debug"
         "#;
 
         let config = toml::from_str::<PartialControllerArguments>(config).unwrap();
@@ -262,5 +280,6 @@ mod test {
         assert_eq!(config.remove_ghost_period, Some("PT20S".parse().unwrap()));
         assert_eq!(config.confgit_branch, Some("hi/im/a/branch".to_owned()));
         assert_eq!(config.port, Some(20));
+        assert_eq!(config.log_level, Some(Level::DEBUG));
     }
 }

@@ -385,7 +385,7 @@ async fn poll_job(
             Some(failed) => {
                 //There were failures.
                 //TODO what if the channel is full, these would halt forever...
-                error!("Mirror failed: {}", failed.to_string());
+                error!({ name = lorry_name }, "Mirror failed: {:?}", failed);
                 logging::progress(
                     "Mirror failed.", //TODO would we add a "Warn" level to logging to highlight these?
                     args.mirroring_settings.verbose_logging,
