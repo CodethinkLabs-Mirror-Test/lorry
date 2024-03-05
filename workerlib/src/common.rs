@@ -56,6 +56,7 @@ pub(crate) async fn download_file(
         })
         .and_then(|_| handle.http_headers(send_headers))
         .and_then(|_| handle.fail_on_error(true))
+        .and_then(|_| handle.follow_location(true)) // Follow HTTP redirects
         .and_then(|_| {
             handle.ssl_verify_peer(should_check_certificates(
                 arguments.check_ssl_certificates,
