@@ -2,11 +2,7 @@
 //! Currently this just means checking the DB connection is alive, but should be expanded if
 //! more subsystems are added at a later date.
 
-use std::sync::Arc;
-
 use axum::{extract::State, response::IntoResponse};
-
-use crate::state_db;
 
 ///Path to the health check endpoint
 pub const PATH: &str = "/1.0/health-check";
@@ -15,10 +11,12 @@ pub const PATH: &str = "/1.0/health-check";
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn health_check(
-    State((db, _app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+    State(state): State<super::ControllerState>,
 ) -> Result<(), HealthError> {
     //Test the DB connection is working
-    db.test_connection()
+    state
+        .db
+        .test_connection()
         .await
         .map_err(HealthError::DBConnectionBroken)?;
 

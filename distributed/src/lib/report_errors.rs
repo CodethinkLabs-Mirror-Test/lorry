@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use axum::extract::State;
 
 use crate::comms;
@@ -11,12 +9,9 @@ pub const PATH: &str = "/1.0/errors";
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn report_errors(
-    State((db, _app_settings)): State<(
-        Arc<super::state_db::StateDatabase>,
-        super::ControllerSettings,
-    )>,
+    State(state): State<super::ControllerState>,
 ) -> Result<axum::Json<Vec<ErrorLog>>, ErrorReportError> {
-    let r = db.fetch_errors().await?.into();
+    let r = state.db.fetch_errors().await?.into();
     Ok(r)
 }
 
