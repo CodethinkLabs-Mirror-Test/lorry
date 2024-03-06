@@ -1,11 +1,11 @@
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, sync::Mutex, time::Duration};
 
 use axum::{
     routing::{get, post},
     Router,
 };
 
-use prometheus_client::registry::Registry;
+use prometheus_client::{metrics::gauge::Gauge, registry::Registry};
 use state_db::StateDatabase;
 use tokio::{select, spawn};
 use tracing::{debug, error, info};
@@ -75,7 +75,9 @@ pub struct ControllerComponents {
 struct ControllerState {
     db: Arc<StateDatabase>,
     app_settings: ControllerSettings,
-    metrics_registry: Arc<Registry>,
+    metrics_registry: Arc<Mutex<Registry>>,
+    total_lorries: Gauge,
+    total_jobs: Gauge,
 }
 
 //TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
@@ -118,10 +120,29 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         }
     });
 
+    let total_lorries: Gauge = Gauge::default();
+    let total_jobs: Gauge = Gauge::default();
+
+    let mut metrics_registry: Registry = Registry::default();
+
+    metrics_registry.register(
+        "lorry2_total_jobs",
+        "The total amount of jobs",
+        total_jobs.clone(),
+    );
+
+    metrics_registry.register(
+        "lorry2_total_lorries",
+        "The total amount of lorries",
+        total_lorries.clone(),
+    );
+
     let state = ControllerState {
         db: pool,
         app_settings,
-        metrics_registry: Arc::new(Registry::default()),
+        metrics_registry: Arc::new(Mutex::new(metrics_registry)),
+        total_lorries,
+        total_jobs,
     };
 
     //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs

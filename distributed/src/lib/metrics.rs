@@ -11,17 +11,34 @@ pub(crate) async fn metrics(
     State(state): State<super::ControllerState>,
 ) -> Result<String, MetricsError> {
     let mut body = String::new();
-    let encoded = encode(&mut body, &state.metrics_registry);
-    match encoded {
-        Ok(()) => Ok(body),
-        Err(err) => Err(err.into()),
-    }
+
+    set_total_jobs(&state).await?;
+    set_total_lorries(&state).await?;
+
+    encode(&mut body, &state.metrics_registry.lock().unwrap())?;
+    Ok(body)
+}
+
+async fn set_total_jobs(state: &super::ControllerState) -> Result<(), MetricsError> {
+    let ln = state.db.get_individual_job_records().await?.len();
+    state.total_jobs.set(ln.try_into()?);
+    Ok(())
+}
+
+async fn set_total_lorries(state: &super::ControllerState) -> Result<(), MetricsError> {
+    let ln = state.db.get_all_lorries_info().await?.len();
+    state.total_lorries.set(ln.try_into()?);
+    Ok(())
 }
 
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum MetricsError {
     #[error("Unable to encode metrics: {0}")]
-    EncodeError(#[from] std::fmt::Error),
+    EncodeFailed(#[from] std::fmt::Error),
+    #[error("Error occured while getting a value from database: {0}")]
+    DBError(#[from] sqlx::Error),
+    #[error("Error converting value to integer: {0}")]
+    ConversionFailed(#[from] std::num::TryFromIntError),
 }
 
 impl IntoResponse for MetricsError {
