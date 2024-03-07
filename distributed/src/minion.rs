@@ -70,19 +70,17 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
     ) -> Result<(MinionArguments, logging::Receiver), Self::Error> {
         let config_fragments = value
             .lorry_config_file
-            .and_then(|p| {
+            .map(|p| {
                 let contents = match std::fs::read_to_string(&p) {
                     Ok(content) => content,
                     Err(e) => {
                         panic!("Could not read config file {}:\n {}", p.display(), e);
                     }
                 };
-
-                let r: Result<PartialMinionCommandLineArgs, _> = toml::from_str(&contents);
-                if r.is_err() {
-                    panic!("The config file {} was invalid: {:?}", p.display(), r.err());
+                match toml::from_str::<PartialMinionCommandLineArgs>(&contents) {
+                    Ok(config) => config,
+                    Err(err) => panic!("The config file {} was invalid: {err}", p.display()),
                 }
-                r.ok()
             })
             .into_iter()
             .chain(std::iter::once(value.settings));
