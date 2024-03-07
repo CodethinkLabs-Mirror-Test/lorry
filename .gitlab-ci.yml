@@ -39,17 +39,15 @@ stages:
 
 .container-build:
   stage: packaging
-  image: public.ecr.aws/docker/library/docker:24.0.9
-  services:
-    - docker:dind
+  image: quay.io/podman/stable:v4
   before_script:
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
+    - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
 
 release-build:container:
   extends: .container-build
   script:
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}" .
-    - docker push "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}"
+    - podman build --pull -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}" .
+    - podman push "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}"
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
@@ -57,16 +55,16 @@ release-build:container:
 main:container:
   extends: .container-build
   script:
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"  -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH" .
-    - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
+    - podman build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"  -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH" .
+    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
     # In theory this is the latest version of default branch so push it as such
-    - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
+    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
     # Now publish a tag indexed by date. This is a stop gap till we publish
     # releases. At that point this should be revised.
-    - apk add git
+    - dnf install git -y
     - COMMIT_DATE="$(git show -s --format=%cs HEAD)"
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA" .
-    - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
+    - podman build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA" .
+    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   needs: []
@@ -74,8 +72,8 @@ main:container:
 mr:container:
   extends: .container-build
   script:
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" .
-    - docker push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
+    - podman build --pull -t "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" .
+    - podman push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   needs: []
