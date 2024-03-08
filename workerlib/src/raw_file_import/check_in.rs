@@ -12,32 +12,30 @@ use crate::DEFAULT_REF_NAME as BRANCH_REF;
 
 #[derive(Debug, Error)]
 pub enum CheckInError {
-    #[error("Could not get the hash of the last commit in the repository")]
-    CouldNotGetLastCommit { source: CommandExecutionError },
-    #[error("Could not create the fast-import subprocess")]
+    #[error("Could not create the fast-import subprocess.\nCommand: {command:?}\nError: {source}")]
     CouldNotCreateSubprocess {
         command: Command,
         source: std::io::Error,
     },
-    #[error("Could not communicate with the fast-import subprocess")]
-    CouldNotSendToSubprocess { source: std::io::Error },
-    #[error("Could not get a git LFS pointer to the file we are trying to check in")]
-    CouldNotGetPointerToFile { source: CommandExecutionError },
+    #[error("Could not communicate with the fast-import subprocess: {0}")]
+    CouldNotSendToSubprocess(std::io::Error),
+    #[error("Could not get a git LFS pointer to the file we are trying to check in: {0}")]
+    CouldNotGetPointerToFile(CommandExecutionError),
     #[error("Could not get the sha256 sum of the file we are trying to check in")]
     CouldNotGetShasum,
-    #[error("Could not copy the file to the lfs objects directory")]
+    #[error("Could not copy the file {downloaded} to {destination} in the lfs objects directory: {source}")]
     CouldNotCopyDownloadedFile {
         source: std::io::Error,
         downloaded: PathBuf,
         destination: PathBuf,
     },
-    #[error("We were given a bad relative path that tries to move out of the base dir")]
-    UnsafePath { path: RelativePathBuf },
+    #[error("We were given a bad relative path {0} that tries to move out of the base dir")]
+    UnsafePath(RelativePathBuf),
 
-    #[error("Tried to extract the name of the file we are committing to LFS, but failed.")]
-    CouldNotGetFilename { path: PathBuf },
-    #[error("the git import process failed when we wait for it to finish")]
-    ImportProcessFailedToClose { source: std::io::Error },
+    #[error("Tried to extract the name of the file {0} we are committing to LFS, but failed.")]
+    CouldNotGetFilename(PathBuf),
+    #[error("the git import process failed when we wait for it to finish: {0}")]
+    ImportProcessFailedToClose(std::io::Error),
     #[error("the git import process ran into an error")]
     ImportProcessFailed,
 }
@@ -101,7 +99,7 @@ pub(crate) async fn check_file_into_lfs(
         subprocess_stdin
             .write_all(commit.as_bytes())
             .await
-            .map_err(|e| CheckInError::CouldNotSendToSubprocess { source: e })?;
+            .map_err(CheckInError::CouldNotSendToSubprocess)?;
     }
 
     //get the git-lfs pointer  and sha256 sum of the file
@@ -112,7 +110,7 @@ pub(crate) async fn check_file_into_lfs(
             .execute(gitdir, debug)
     }
     .await
-    .map_err(|e| CheckInError::CouldNotGetPointerToFile { source: e })?
+    .map_err(CheckInError::CouldNotGetPointerToFile)?
     .0; //TODO sometimes we get errors that are not errors, like "not updating refs/heads/master"
     let datasize = pointer_digest.len();
 
@@ -137,9 +135,7 @@ pub(crate) async fn check_file_into_lfs(
     let raw_file_basename = raw_file
         .file_name()
         .and_then(|x| x.to_str())
-        .ok_or_else(|| CheckInError::CouldNotGetFilename {
-            path: raw_file.clone(),
-        })?;
+        .ok_or_else(|| CheckInError::CouldNotGetFilename(raw_file.clone()))?;
 
     let full_path = destination.join_normalized(raw_file_basename);
 
@@ -151,9 +147,7 @@ pub(crate) async fn check_file_into_lfs(
         .any(|c| c == relative_path::Component::ParentDir)
     //check that the first component isn't ../. if it is then the relative path is trying to break out of the working directory (I think)
     {
-        return Err(CheckInError::UnsafePath {
-            path: path.to_relative_path_buf(),
-        });
+        return Err(CheckInError::UnsafePath(path.to_relative_path_buf()));
     }
 
     let from_line = latest_commit.map_or("".to_string(), |l| format!("from {}\n", l));
@@ -164,16 +158,16 @@ pub(crate) async fn check_file_into_lfs(
     subprocess_stdin
         .write_all(commit_text.as_bytes())
         .await
-        .map_err(|e| CheckInError::CouldNotSendToSubprocess { source: e })?;
+        .map_err(CheckInError::CouldNotSendToSubprocess)?;
     subprocess_stdin
         .flush()
         .await
-        .map_err(|e| CheckInError::CouldNotSendToSubprocess { source: e })?;
+        .map_err(CheckInError::CouldNotSendToSubprocess)?;
     drop(subprocess_stdin);
     let exit_status = import_process
         .wait()
         .await
-        .map_err(|e| CheckInError::ImportProcessFailedToClose { source: e })?;
+        .map_err(CheckInError::ImportProcessFailedToClose)?;
     if !exit_status.success() {
         Err(CheckInError::ImportProcessFailed)
     } else {
