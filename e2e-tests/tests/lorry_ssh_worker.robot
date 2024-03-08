@@ -157,7 +157,7 @@ Setup Mirror Config
 Deploy Lorry Helm
     Log    Deploying Lorry using Helm
 
-    ${lorry_template}    Get Templated Data from Path    config/helm/lorry-values.yaml
+    ${lorry_template}    Get Templated Data from Path    config/helm/lorry-values-ssh-worker.yaml
     Create File    ${SUITE_TMP_DIR}/lorry-values.yaml    ${lorry_template}
 
     ${helm_add_repo}      Run Process
