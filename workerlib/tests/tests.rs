@@ -705,7 +705,17 @@ async fn push_mirror_downstream() {
     )
     .unwrap();
 
+    // Add a git lfs file
+    run_cmd(upstream_dir.path(), "git", &["lfs", "install", "--local"]);
+    run_cmd(upstream_dir.path(), "git", &["lfs", "track", "*.big"]);
+    write_to_file(
+        &upstream_dir.path().join("lfs_file.big"),
+        first_commit_msg.as_bytes(),
+    )
+    .unwrap();
+
     commit_changes(upstream_dir.path());
+    run_cmd(upstream_dir.path(), "git", &["lfs", "ls-files", "--all"]);
 
     let mirror_dir: TempDir = prep_temp_folder("downstream_mirroring");
 
@@ -713,7 +723,7 @@ async fn push_mirror_downstream() {
     let lorry = &extract_lorry_specs(format!(
         "test:
     type: git
-    url: {}",
+    url: file://{}",
         upstream_dir.path().to_str().unwrap()
     ))
     .unwrap()[repo_name];
@@ -754,7 +764,10 @@ async fn push_mirror_downstream() {
         "git",
         &[
             "clone",
-            downstream.path().join("test").to_str().unwrap(),
+            &format!(
+                "file://{}",
+                downstream.path().join("test.git").to_str().unwrap()
+            ),
             "my_test"
         ],
     ));
