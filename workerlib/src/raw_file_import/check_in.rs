@@ -23,7 +23,7 @@ pub enum CheckInError {
     CouldNotSendToSubprocess { source: std::io::Error },
     #[error("Could not get a git LFS pointer to the file we are trying to check in")]
     CouldNotGetPointerToFile { source: CommandExecutionError },
-    #[error("Could not get the sha256 sum of the file we are tring to check in")]
+    #[error("Could not get the sha256 sum of the file we are trying to check in")]
     CouldNotGetShasum,
     #[error("Could not copy the file to the lfs objects directory")]
     CouldNotCopyDownloadedFile {
@@ -31,7 +31,7 @@ pub enum CheckInError {
         downloaded: PathBuf,
         destination: PathBuf,
     },
-    #[error("We were given a bad relpath that tries to move out of the base dir")]
+    #[error("We were given a bad relative path that tries to move out of the base dir")]
     UnsafePath { path: RelativePathBuf },
 
     #[error("Tried to extract the name of the file we are committing to LFS, but failed.")]

@@ -5,7 +5,7 @@ use std::{
     process::{Command, Stdio},
     time::{self},
 };
-//TODO in tests where we are assert errers, rewrite to assert the specific error case we are expecting
+//TODO in tests where we are assert errors, rewrite to assert the specific error case we are expecting
 
 use tempfile::{Builder, TempDir};
 use url::Url;
@@ -94,7 +94,7 @@ fn commit_changes<P: AsRef<Path>>(repo_dir: P) {
     run_cmd(
         repo_dir.as_ref(),
         "git",
-        &["commit", "-a", "-m", "Commited file."],
+        &["commit", "-a", "-m", "Committed file."],
     );
 }
 #[macro_export]
@@ -106,7 +106,7 @@ macro_rules! assert_repos_equal {
 
         let is_git_directory = |name: &str| -> bool { name.starts_with(".git/") };
 
-        //don't read the update count file, it will never be equal and is irrelvant to directory equality for our uses
+        //don't read the update count file, it will never be equal and is irrelevant to directory equality for our uses
 
         let is_update_count_file = |name: &str| -> bool { name == "lorry-update-count" };
         upstream_file_list = upstream_file_list
@@ -134,8 +134,8 @@ macro_rules! assert_repos_equal {
             .map(|(u, d)| ($upstream_repo.join(u), $downstream_repo.join(d)))
             .for_each(|(upstream_file, downstream_file)| {
                 assert_eq!(
-                    fs::read(&upstream_file).expect(&format!("couldnt read {}",&upstream_file.to_string_lossy()))
-                        ,fs::read(&downstream_file).expect(&format!("couldnt read {}",&downstream_file.to_string_lossy()))
+                    fs::read(&upstream_file).expect(&format!("couldn't read {}",&upstream_file.to_string_lossy()))
+                        ,fs::read(&downstream_file).expect(&format!("couldn't read {}",&downstream_file.to_string_lossy()))
                 )
             });
     };
@@ -149,7 +149,7 @@ macro_rules! assert_repos_not_equal {
 
         let is_git_directory = |name: &str| -> bool { name.starts_with(".git/") };
 
-        //don't read the update count file, it will never be equal and is irrelvant to directory equality for our uses
+        //don't read the update count file, it will never be equal and is irrelevant to directory equality for our uses
 
         let is_update_count_file = |name: &str| -> bool { name == "lorry-update-count" };
 
@@ -179,8 +179,8 @@ macro_rules! assert_repos_not_equal {
             file_pairs
                 .map(|(u, d)| ($upstream_repo.join(u), $downstream_repo.join(d)))
                 .filter(|(upstream_file, downstream_file)| {
-                    fs::read(upstream_file).expect("couldnt read upstream")
-                        != fs::read(downstream_file).expect("couldnt read downstream")})
+                    fs::read(upstream_file).expect("couldn't read upstream")
+                        != fs::read(downstream_file).expect("couldn't read downstream")})
                 .collect::<Vec<_>>()
                 .len()
                 != 0
@@ -534,7 +534,7 @@ async fn a_b_switching_preserves_a_repo() {
     assert_repos_equal!(&bkup_a_repo, &developer_repo);
     assert_repos_equal!(&bkup_a_repo, &bkup_b_repo);
 
-    //and just make sure our two backup-up git-a repos are equal: becuase we ascertain the first is identical to pre-mirror failure a and b.
+    //and just make sure our two backup-up git-a repos are equal: because we ascertain the first is identical to pre-mirror failure a and b.
     assert_repos_equal!(&developer_repo, &bkup_b_repo);
 }
 
@@ -585,7 +585,7 @@ async fn keep_multiple_backups_on() {
         log_level: None,
     };
 
-    //The sleep calls are required, because otherwise the backup folders will have the same timstamp, and this will cause a crash becuase lorry attempts to rername them to the sanme name
+    //The sleep calls are required, because otherwise the backup folders will have the same timestamp, and this will cause a crash because lorry attempts to rername them to the sanme name
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -662,7 +662,7 @@ async fn keep_multiple_backups_off() {
         log_level: None,
     };
 
-    //The sleep calls are required, because otherwise the backup folders will have the same timstamp, and this will cause a crash becuase lorry attempts to rername them to the sanme name
+    //The sleep calls are required, because otherwise the backup folders will have the same timestamp, and this will cause a crash because lorry attempts to rername them to the sanme name
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
     tokio::time::sleep(time::Duration::from_secs(1)).await;
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -694,7 +694,7 @@ async fn keep_multiple_backups_off() {
 
 #[tokio::test]
 async fn push_mirror_downstream() {
-    //this should result in the reop being psuhed to the downstream
+    //this should result in the repo being pushed to the downstream
     let upstream_dir = create_upstream(false);
 
     let first_commit_msg = "First commit";
@@ -856,7 +856,7 @@ async fn migration() {
     let working_area = mirror_dir.path().join("working_dir");
     fs::create_dir(&working_area).unwrap();
 
-    //pretend we are some other mirrroring system, pull the upstream down
+    //pretend we are some other mirroring system, pull the upstream down
     run_cmd(
         &working_area,
         "git",
@@ -918,7 +918,7 @@ async fn migration() {
         .unwrap();
     assert_eq!(update_count, "1\n");
 
-    //verifyy the repos are equal
+    //verify the repos are equal
     let clientside_repo = prep_temp_folder("migration_client");
 
     let clientside_dir = clientside_repo.path().join("my_test");
@@ -1222,7 +1222,7 @@ async fn raw_files() {
     - destination: .
       url: file://{}
     ",
-        "testingtesting123/aaa", //TODO it seems it really does *NOT* like the ntion of the LFS server being local. idk, append a "localhost" to the front? But then I need a server...
+        "testingtesting123/aaa", //TODO it seems it really does *NOT* like the location of the LFS server being local. idk, append a "localhost" to the front? But then I need a server...
         //How am I supposed to implement this test
         upstream_dir.path().join("file").to_str().unwrap(),
         "aaa/thingmajic/andalongerpath",
@@ -1233,7 +1233,7 @@ async fn raw_files() {
     ))
     .unwrap()[repo_name];
 
-    //mirror twice becuase otherwisethe updates will only be in git-b...
+    //mirror twice because otherwise the updates will only be in git-b...
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1281,14 +1281,14 @@ async fn raw_files() {
     - destination: {}
       url: file://{}
     ",
-        "testingtesting123/aaa", //TODO it seems it really does *NOT* like the ntion of the LFS server being local. idk, append a "localhost" to the front? But then I need a server...
+        "testingtesting123/aaa", //TODO it seems it really does *NOT* like the location of the LFS server being local. idk, append a "localhost" to the front? But then I need a server...
         //How am I supposed to implement this test
         upstream_dir.path().join("file").to_str().unwrap(),
         "f3",
         upstream_dir.path().join("file3").to_str().unwrap(),
     ))
     .unwrap()[repo_name];
-    //mirror twice becuase otherwisethe updates will only be in git-b...
+    //mirror twice because otherwise the updates will only be in git-b...
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1421,11 +1421,11 @@ async fn update_count() {
 //TODO test cases to create:
 /*
 
-TODO Should we fail during a mirror to git-a, git-b should stay intact. When we contonually mirror again and again, git-b will continue to stay intact, and it is git-a that is always deleted
+TODO Should we fail during a mirror to git-a, git-b should stay intact. When we continually mirror again and again, git-b will continue to stay intact, and it is git-a that is always deleted
 
     //test a/b switching in a context where things fail; i.e the backups should be OK
-    //the case in which the a/b switching is suspposed gto protect us is when the process is killed partway through the mirroring process, or the system crashes or something
-    //TODO how could I induce such a failure? Is the upstream dissapearign enough?
+    //the case in which the a/b switching is supposed gto protect us is when the process is killed partway through the mirroring process, or the system crashes or something
+    //TODO how could I induce such a failure? Is the upstream disappearing enough?
         //looking at the old tests - yes!
 
 

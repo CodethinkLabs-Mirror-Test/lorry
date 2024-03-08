@@ -20,7 +20,7 @@ mod remove_unwanted;
 const COMMITTER_NAME: &str = "Lorry Raw File Importer";
 const COMMITTER_EMAIL: &str = "lorry-raw-file-importer@lorry";
 
-//TODO should I pass URLs instead of RawFileURLMappings? They arent public so the caller gets less info.
+//TODO should I pass URLs instead of RawFileURLMappings? They aren't public so the caller gets less info.
 #[derive(Error, Debug)]
 pub enum RawFileMirrorError {
     /// Checking in raw files requires git LFS. When attempting to make sure that LFS is installed for the internal repo, an error occurred.
@@ -32,8 +32,8 @@ pub enum RawFileMirrorError {
     #[error("Supplied URL does not seem to be a file")]
     UrlHasNoFilenameComponent { url: url::Url },
 
-    /// Failed to configure git user credentials in preperation for making commits where the worktree is cleared of unnecessary files.
-    #[error("Could not configure worktree")]
+    /// Failed to configure git user credentials in preparation for making commits where the work-tree is cleared of unnecessary files.
+    #[error("Could not configure work-tree")]
     CouldNotWriteConfig { source: CommandExecutionError },
 
     /// Tried to check if a given raw file was already downloaded, but there was an error trying to ascertain this. This implies the file exists on disk but we were unable to read its metadata
@@ -65,7 +65,7 @@ pub enum RawFileMirrorError {
         lorry: RawFileURLMapping,
     },
 
-    /// An erro occurred trying to commit the given file into the git LFS. The the `source` field should contain more information.
+    /// An error occurred trying to commit the given file into the git LFS. The the `source` field should contain more information.
     #[error("failed to check the file into git LFS")]
     CheckInFailed {
         source: Box<check_in::CheckInError>,
@@ -75,14 +75,14 @@ pub enum RawFileMirrorError {
 }
 
 /// Try to download each url contained in the lorry specs, and check if they have not already been checked into the LFS repo.
-/// If so, check them into git-lfs and commit the new files into the repository in preperation for pushing to the downstream.
+/// If so, check them into git-lfs and commit the new files into the repository in preparation for pushing to the downstream.
 /// Also deletes files that were checked in but are no longer part of the specs file.
 ///
-/// * `specs` - the lit of URL-path pairs contained in the .lorry file that we are expeteced to mirror.
+/// * `specs` - the lit of URL-path pairs contained in the .lorry file that we are expected to mirror.
 ///
-/// * `working_dir` - the  workspace directory cotnaing the working repos
+/// * `working_dir` - the workspace directory containing the working repos
 ///
-/// * `local_git_repo` - the intenral repository that is being modified to become the next up-to-date version
+/// * `local_git_repo` - the internal repository that is being modified to become the next up-to-date version
 ///
 /// * `arguments` - the arguments passed to lorry, used to pass around options about logging and the file downloads.
 pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
@@ -101,7 +101,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         .execute(local_git_repo, debug)
         .await
         .map_err(RawFileMirrorError::CouldNotInstallLFS)?;
-    //go though each destination/url pair, and move the file at the URL to the desitination if required, recording which ones were copied
+    //go though each destination/url pair, and move the file at the URL to the destination if required, recording which ones were copied
     //TODO this is a nightmare that's basically just copied directly from the python version. Condense it.
     //list of all files in downstream from the beginning
     let old_files = CommandBuilder::new("git")
@@ -116,7 +116,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         })
         .unwrap_or(vec![]);
 
-    //TODO the Rcs have become Arcs now, which are a bit expsnive. Figure out a way around this!
+    //TODO the Rcs have become Arcs now, which are a bit expensive. Figure out a way around this!
     let mut new_files = Vec::<(&RelativePath, Arc<PathBuf>)>::new();
     let mut desired_files = vec![RelativePathBuf::from(".gitattributes")];
     let urls = &specs.urls;
@@ -229,7 +229,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
             })?;
     }
 
-    //create new worktree
+    //create new work-tree
     CommandBuilder::new("git")
         .args(&["config", "user.name", COMMITTER_NAME])
         .execute(local_git_repo, debug)
