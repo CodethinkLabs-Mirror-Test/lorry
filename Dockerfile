@@ -6,7 +6,7 @@ RUN mkdir /build /inst
 
 COPY ./ /build/
 
-RUN cd /build && cargo install --path lorry --root /inst && cargo install --path distributed --root /inst
+RUN cd /build && cargo install --path distributed --root /inst
 
 FROM public.ecr.aws/docker/library/debian:bookworm-20240110
 
