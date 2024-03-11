@@ -15,9 +15,7 @@ stages:
   - "test"
   - "docs"
   - "production"
-  - "deploy"
-  - "package"
-  - "test (e2e)"
+  - "packaging"
 
 "test (rust-ci)":
   before_script:
@@ -40,7 +38,7 @@ stages:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 .container-build:
-  stage: deploy
+  stage: packaging
   image: docker:24.0.7
   services:
     - docker:dind
@@ -56,7 +54,7 @@ release-build:container:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
 
-main-build:container:
+main:container:
   extends: .container-build
   script:
     - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"  -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH" .
@@ -71,17 +69,19 @@ main-build:container:
     - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  needs: []
 
-mr-build:container:
+mr:container:
   extends: .container-build
   script:
     - docker build --pull -t "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" .
     - docker push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  needs: []
 
 .package-helm:
-  stage: package
+  stage: packaging
   image:
     name: alpine/helm:3.13.3
     entrypoint:
@@ -91,18 +91,18 @@ mr-build:container:
     - echo $APP_VERSION
     - echo $CHART_VERSION
     - helm package --version $CHART_VERSION
-                   --app-version $APP_VERSION
-                   ./lorry2/
+      --app-version $APP_VERSION
+      ./lorry2/
     # helm chart publishing is done through the api request as described in the docs
     # https://docs.gitlab.com/ee/user/packages/helm_repository/
     - curl --fail
-           --silent
-           --request POST
-           --user gitlab-ci-token:$CI_JOB_TOKEN
-           --form "chart=@lorry2-$CHART_VERSION.tgz"
-           "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/helm/api/stable/charts"
+      --silent
+      --request POST
+      --user gitlab-ci-token:$CI_JOB_TOKEN
+      --form "chart=@lorry2-$CHART_VERSION.tgz"
+      "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/helm/api/stable/charts"
 
-mr-package:helm:
+mr:helm:
   extends: .package-helm
   variables:
     APP_VERSION: "dev-$CI_COMMIT_SHORT_SHA"
@@ -111,8 +111,10 @@ mr-package:helm:
     - !reference [.package-helm, script]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  needs:
+    - mr:container
 
-main-package:helm:
+main:helm:
   extends: .package-helm
   script:
     - APP_VERSION="main-$(git show -s --format=%cs HEAD)-$CI_COMMIT_SHORT_SHA"
@@ -120,8 +122,10 @@ main-package:helm:
     - !reference [.package-helm, script]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  needs:
+    - main:container
 
-release-package:helm:
+release:helm:
   extends: .package-helm
   variables:
     APP_VERSION: "$CI_COMMIT_TAG"
@@ -132,9 +136,11 @@ release-package:helm:
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
+  needs:
+    - release-build:container
 
-.e2e-testing:
-  stage: "test (e2e)"
+.package-testing:
+  stage: packaging
   image: docker:24.0.6
   services:
     - docker:24.0.6-dind
@@ -153,33 +159,39 @@ release-package:helm:
       --network host
       lorry-e2e:latest
 
-mr-e2e:test:
-  extends: .e2e-testing
+mr:test:
+  extends: .package-testing
   variables:
     APP_VERSION: "dev-$CI_COMMIT_SHORT_SHA"
   script:
     - CHART_VERSION="$(git describe --tags --abbrev=0 || echo 0.0.0)-$APP_VERSION"
-    - !reference [.e2e-testing, script]
+    - !reference [.package-testing, script]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  needs:
+    - mr:helm
 
-main-e2e:test:
-  extends: .e2e-testing
+main:test:
+  extends: .package-testing
   script:
     - APP_VERSION="main-$(git show -s --format=%cs HEAD)-$CI_COMMIT_SHORT_SHA"
     - CHART_VERSION="$(git describe --tags --abbrev=0 || echo 0.0.0)-$APP_VERSION"
-    - !reference [.e2e-testing, script]
+    - !reference [.package-testing, script]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  needs:
+    - main:helm
 
-release-e2e:test:
-  extends: .e2e-testing
+release:test:
+  extends: .package-testing
   variables:
     APP_VERSION: "$CI_COMMIT_TAG"
   script:
     # Strip 1 character to remove `v` prefix: v0.1.0 -> 0.1.0
     - CHART_VERSION=${APP_VERSION:1}
-    - !reference [.e2e-testing, script]
+    - !reference [.package-testing, script]
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
+  needs:
+    - release:helm
