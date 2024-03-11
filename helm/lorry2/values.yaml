@@ -86,6 +86,7 @@ lorry2:
   workerSshKnownHosts: gitlab.com
   gitlabInsecureHttp: false
   visibility: internal
+  enableMetrics: true
   volumes:
     worker:
       class: standard

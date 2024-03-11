@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use crate::comms::Communication;
 
 use super::comms;
@@ -9,12 +7,12 @@ use axum::{extract::State, Json};
 /// The minion calls this endpoint to update the controller about logging that has happened so far. The controller responds
 /// by updating the minion if the job has been cancelled in the mean time since the last check-in.
 #[axum_macros::debug_handler]
-#[tracing::instrument(skip(db))]
+#[tracing::instrument(skip_all)]
 pub(crate) async fn update_lorry_status(
-    State((db, _app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+    State(state): State<super::ControllerState>,
     Json(status_msg): Json<comms::StatusUpdate>,
 ) -> Json<<comms::StatusUpdate as comms::Communication>::Response> {
-    match update_status_body(&status_msg, &db).await {
+    match update_status_body(&status_msg, &state.db).await {
         Err(e) => {
             e.trace_error().await;
 

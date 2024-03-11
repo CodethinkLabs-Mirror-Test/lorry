@@ -1,12 +1,8 @@
-use std::sync::Arc;
-
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
 /// Path to the endpoint to mark a mirror as needed deletion from minion internal workspaces.
 pub const PATH: &str = "/1.0/purge";
-
-use super::state_db;
 
 /// In some scenarios, it is possible for the internal repositores kept by minions to be damaged in some way.
 /// This will result in errors when carrying out the mirroring operation. The only recovery method would
@@ -18,9 +14,9 @@ use super::state_db;
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn purge_repo(
-    State((db, _app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+    State(state): State<super::ControllerState>,
 ) -> Result<Json<String>, PurgeError> {
-    db.set_repo_to_purge().await?;
+    state.db.set_repo_to_purge().await?;
 
     Ok("Repo has been marked for deletion from local systems"
         .to_string()

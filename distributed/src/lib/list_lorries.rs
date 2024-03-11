@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::comms;
 
 use super::state_db;
@@ -12,9 +10,9 @@ pub const PATH: &str = "/1.0/list-lorries";
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn list_all_lorries(
-    State((db, app_settings)): State<(Arc<state_db::StateDatabase>, super::ControllerSettings)>,
+    State(state): State<super::ControllerState>,
 ) -> Result<Json<Vec<LorryResult>>, ListAllLorriesAsJsonError> {
-    get_all_lorries(&db, app_settings)
+    get_all_lorries(&state.db, state.app_settings)
         .await
         .map_err(ListAllLorriesAsJsonError::DBError)
         .map(Json::from)

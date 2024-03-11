@@ -5,6 +5,8 @@ use axum::{
     Router,
 };
 
+use prometheus_client::registry::Registry;
+use state_db::StateDatabase;
 use tokio::{select, spawn};
 use tracing::{debug, error, info};
 use tracing_subscriber::{prelude::*, EnvFilter, Layer};
@@ -53,6 +55,9 @@ pub mod report_errors;
 
 pub mod health_check;
 
+/// Endpoint to expose Prometheus metrics
+pub mod metrics;
+
 use comms::{Communication, TimeStamp};
 
 /// Concatenation of the major sub-components of the controller.
@@ -64,6 +69,13 @@ pub struct ControllerComponents {
     /// A task that runs in parallel with `router` that accepts error messages from `logger_lifetime`
     /// and logs them to the database.
     pub writer: tokio::task::JoinHandle<()>,
+}
+
+#[derive(Clone)]
+struct ControllerState {
+    db: Arc<StateDatabase>,
+    app_settings: ControllerSettings,
+    metrics_registry: Arc<Registry>,
 }
 
 //TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
@@ -106,6 +118,12 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         }
     });
 
+    let state = ControllerState {
+        db: pool,
+        app_settings,
+        metrics_registry: Arc::new(Registry::default()),
+    };
+
     //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs
     let router = Router::new()
         .route(
@@ -118,7 +136,8 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         .route(purge_repo::PATH, post(purge_repo::purge_repo))
         .route(report_errors::PATH, get(report_errors::report_errors))
         .route(health_check::PATH, get(health_check::health_check))
-        .with_state((pool, app_settings));
+        .route(metrics::PATH, get(metrics::metrics))
+        .with_state(state);
 
     ControllerComponents {
         router,
