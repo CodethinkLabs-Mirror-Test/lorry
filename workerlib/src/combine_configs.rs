@@ -43,6 +43,7 @@ where
             test_parsing_only: cur.test_parsing_only.or(acc.test_parsing_only),
             log: cur.log.or(acc.log),
             log_level: cur.log_level.or(acc.log_level),
+            maximum_redirects: cur.maximum_redirects.or(acc.maximum_redirects),
         });
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
     //these unwraps are OK because all the defaults are non-None
@@ -56,6 +57,7 @@ where
             push_options: final_args.push_options.unwrap(),
             check_ssl_certificates: final_args.check_certs.unwrap(),
             transmitter: tx.clone(),
+            maximum_redirects: final_args.maximum_redirects.unwrap_or(0),
         },
         final_args.test_parsing_only.unwrap(),
         final_args.verbose.unwrap(),
@@ -118,6 +120,10 @@ pub struct PartialArguments {
     /// TODO note that we only ever use "DEBUG", so we can probably drop or simplify this
     #[arg(long = "log-level")]
     pub log_level: Option<logging::LogLevel>,
+
+    /// Maximum number of HTTP redirections to follow when downloading raw-files
+    #[arg(long = "maximum-redirects")]
+    pub maximum_redirects: Option<u32>,
 }
 
 impl Default for PartialArguments {
@@ -133,6 +139,7 @@ impl Default for PartialArguments {
             test_parsing_only: Some(false),
             log: None,
             log_level: Some(logging::LogLevel::Info),
+            maximum_redirects: None,
         }
     }
 }

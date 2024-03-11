@@ -46,7 +46,7 @@ pub(crate) async fn download_file(
             target: file_destination.to_path_buf(),
         })?;
 
-    let mut handle = curl::easy::Easy::new(); //TODO look into making this async
+    let mut handle = curl::easy::Easy::new();
     let mut send_headers = curl::easy::List::new();
     let mut last_modified_recv_header = None;
     handle
@@ -56,7 +56,8 @@ pub(crate) async fn download_file(
         })
         .and_then(|_| handle.http_headers(send_headers))
         .and_then(|_| handle.fail_on_error(true))
-        .and_then(|_| handle.follow_location(true)) // Follow HTTP redirects
+        .and_then(|_| handle.max_redirections(arguments.maximum_redirects))
+        .and_then(|_| handle.follow_location(arguments.maximum_redirects > 0))
         .and_then(|_| {
             handle.ssl_verify_peer(should_check_certificates(
                 arguments.check_ssl_certificates,
@@ -71,7 +72,8 @@ pub(crate) async fn download_file(
         })
         .and_then(|_| {
             handle.write_function(
-                move |data| file_to_write_to.write(data).or(Ok(0)), //This causes the function to signal an error becuase 0 bytes have been written.
+                // This causes the function to signal an error becuase 0 bytes have been written.
+                move |data| file_to_write_to.write(data).or(Ok(0)),
             )
         })
         .map_err(|e| FileDownloadError::CouldNotSetUpDownload {
@@ -82,7 +84,6 @@ pub(crate) async fn download_file(
     {
         let mut transfer = handle.transfer();
 
-        //TODO would like to move this to the and_then() chain above but it causes a nightmare of lifetime errors
         transfer
             .header_function(|header| {
                 let header_line = match std::str::from_utf8(header) {
