@@ -86,12 +86,13 @@ impl From<ControllerCommandLineArguments> for ControllerConfig {
                 }
             };
 
-            let r: Result<PartialControllerArguments, _> = toml::from_str(&contents);
-            if r.is_err() {
-                eprintln!("The config file {} was invalid: {:?}", p.display(), r.err());
-                return None;
+            match toml::from_str::<PartialControllerArguments>(&contents) {
+                Ok(config) => Some(config),
+                Err(err) => {
+                    eprintln!("The config file {} was invalid: {err}", p.display());
+                    None
+                }
             }
-            r.ok()
         });
         let args = if let Some(read_file) = read_file {
             // Merge the downstream setup objects
