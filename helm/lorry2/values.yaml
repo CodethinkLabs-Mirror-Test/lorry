@@ -87,6 +87,8 @@ lorry2:
   gitlabInsecureHttp: false
   visibility: internal
   enableMetrics: true
+  # redirects are not permitted by default
+  maximumRedirects: 0
   volumes:
     worker:
       class: standard
