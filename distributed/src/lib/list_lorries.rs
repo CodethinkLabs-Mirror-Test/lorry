@@ -17,6 +17,7 @@ pub(crate) async fn list_all_lorries(
         .map_err(ListAllLorriesAsJsonError::DBError)
         .map(Json::from)
 }
+
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum ListAllLorriesAsJsonError {
     #[error("Error occurred during database operation")]

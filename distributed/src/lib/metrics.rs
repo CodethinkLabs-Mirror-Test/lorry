@@ -4,7 +4,6 @@ use prometheus_client::encoding::text::encode;
 
 pub const PATH: &str = "/1.0/metrics";
 
-/// Check that all the components of the controller are working properly
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn metrics(
