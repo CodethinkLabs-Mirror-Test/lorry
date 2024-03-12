@@ -60,6 +60,9 @@ pub struct Arguments {
 
     /// The transmitter to which we send our logging to
     pub transmitter: logging::Sender,
+
+    ///  The maximum number of redirections that should be followed by the client
+    pub maximum_redirects: u32,
 }
 
 impl Arguments {
@@ -76,6 +79,7 @@ impl Arguments {
                 push_options: vec![],
                 check_ssl_certificates: true,
                 transmitter: tx,
+                maximum_redirects: 0,
             },
             rx,
         )
