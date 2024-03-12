@@ -14,6 +14,8 @@ pub(crate) struct ProcessCollector {}
 
 impl Collector for ProcessCollector {
     fn encode(&self, mut encoder: DescriptorEncoder) -> Result<(), std::fmt::Error> {
+        let start_time_gauge: Gauge = Gauge::default();
+        let cpu_secs_total_gauge: Gauge = Gauge::default();
         let threads_gauge: Gauge = Gauge::default();
         let vmb_gauge: Gauge = Gauge::default();
         let rmb_gauge: Gauge = Gauge::default();
@@ -21,8 +23,23 @@ impl Collector for ProcessCollector {
         let max_fds_gauge: Gauge = Gauge::default();
         let vmm_gauge: Gauge = Gauge::default();
 
+        // https://github.com/lambdalisue/rs-metrics-process/blob/main/src/collector/linux.rs
         if let Ok(proc) = Process::myself() {
             if let Ok(stat) = proc.stat() {
+                if let Ok(bts) = procfs::boot_time_secs() {
+                    start_time_gauge.set(
+                        (bts + ((stat.starttime) / procfs::ticks_per_second()))
+                            .try_into()
+                            .map_err(|_| std::fmt::Error)?,
+                    );
+                }
+
+                cpu_secs_total_gauge.set(
+                    ((stat.utime + stat.stime) / procfs::ticks_per_second())
+                        .try_into()
+                        .map_err(|_| std::fmt::Error)?,
+                );
+
                 threads_gauge.set(stat.num_threads);
                 vmb_gauge.set(stat.vsize.try_into().map_err(|_| std::fmt::Error)?);
                 rmb_gauge.set(
@@ -101,6 +118,23 @@ impl Collector for ProcessCollector {
             vmm_gauge.metric_type(),
         )?;
         vmm_gauge.encode(vmm_encoder)?;
+
+        let cpu_secs_total_encoder = encoder.encode_descriptor(
+            "process_cpu_seconds_total",
+            "Total user and system CPU time spent in seconds.",
+            None,
+            cpu_secs_total_gauge.metric_type(),
+        )?;
+        cpu_secs_total_gauge.encode(cpu_secs_total_encoder)?;
+
+        let start_time_encoder = encoder.encode_descriptor(
+            "process_start_time_seconds",
+            "Start time of the process since unix epoch in seconds.",
+            None,
+            start_time_gauge.metric_type(),
+        )?;
+        start_time_gauge.encode(start_time_encoder)?;
+
         Ok(())
     }
 }
