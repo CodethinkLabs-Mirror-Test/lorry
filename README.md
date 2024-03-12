@@ -405,7 +405,7 @@ When the mirror type is `git`, the extra configuration options are:
 * `check-certificates` Default: `true` - Boolean if the SSL/TLS certificate for the specific repository should be
   checked. If the worker level `check-certificates` option is set to false, this will not turn the checking of
   certificates back on, it can only disable the checking of certificates for the current mirror.
-* `refspecs` Optional - Currently unused.
+* `refspecs` Optional - String in format of https://git-scm.com/book/en/v2/Git-Internals-The-Refspec to mirror only matched refspecs
 
 When the mirror type is `raw-file`, the extra configuration options are:
 
@@ -415,7 +415,7 @@ When the mirror type is `raw-file`, the extra configuration options are:
 * `check-certificates` Default: `true` - Boolean if the SSL/TLS certificate for the files should be checked. If the
   worker level `check-certificates` option is set to false, this will not turn the checking of certificates back on, it
   can only disable the checking of certificates for the current mirror.
-* `refspecs` Optional - Currently unused.
+* `refspecs` Optional - String in format of https://git-scm.com/book/en/v2/Git-Internals-The-Refspec to mirror only matched refspecs
 
 With the above, an example lorry mirror configuration could look like the following:
 
@@ -536,13 +536,25 @@ options have changed. You may also need to change/drop certain mirror files them
 
 3. Convert mirror files to be lorry2 compatible by running:
 
-  * The `tarball` type is now called `raw-file`, so you'll have to make the substitution
-    ```diff
-    - type: tarball
-    + type: raw-file
-    ```
+  * The `git` type is supported as the same usage
+  * The `raw-file` type is supported as the same usage
+  * The `tarball` type is no longer supported, so repos with `type: tarball` need to be dropped.
   * Mercurial upstream is no longer supported so you may need to drop mirrors with
     `type: hg` or find a `git` host of them.
+  * Bazaar upstream is no longer supported so you may need to drop mirrors with
+    `type: bzr` or find a `git` host of them.
+  * Subversion upstream is no longer supported so you may need to drop mirrors with
+    `type: svn` or find a `git` host of them.
+  * CVS upstream is no longer supported so you may need to drop mirrors with
+    `type: cvs` or find a `git` host of them.
+  * ZIP upstream is no longer supported so you may need to drop mirrors with `type: zip`
+  * GZIP upstream is no longer supported so you may need to drop mirrors with `type: gzip`
+
+For `type: tarball`, `type: zip` and `type: gzip`, it might be possible
+to use `type: raw-file` instead for these purpose. But bear in mind that
+`type: tarball`, `type: zip` and `type: gzip` used to first expand the
+compressed file and then commit the extracted content while `raw-file` just
+simply pushes the compressed file.
 
 To automate step 3 we internally use a script [`convert_to_lorry2.py`](./scripts/convert_to_lorry2.py).
 This may be useful for your own conversion. Its usage is:
@@ -550,7 +562,7 @@ This may be useful for your own conversion. Its usage is:
     python convert_to_lorry2.py mirror_config_repo
 
 `mirror_config_repo` should be the root directory of the mirroring-config repo. This script will
-automatically convert `type: tarball` to `type: raw-file` and drop `type: hg` repos.
+automatically drop all repos with the unsupported types as listed above.
 
 This can all be done in a separate branch to your main configuration, allowing for quick rollback in case of an issue.
 

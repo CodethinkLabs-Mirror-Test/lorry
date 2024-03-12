@@ -16,7 +16,6 @@ def convert_file(file_path):
         new_repo_flag = False
         repo_content = ""
         merge_url_flag = False
-        tarball_flag = False
 
         for line in r.readlines():
             stripped_line = line.strip()
@@ -38,35 +37,20 @@ def convert_file(file_path):
                 if stripped_line == "url:":
                     repo_content += line.rstrip()
                     merge_url_flag = True
-                # convert "tarball" to "raw-file" as lorry2 doesn't support
-                # ie: convert
-                #
-                # type: tarball
-                # url: https://lorry1.tar.gz
-                #
-                # to:
-                #
-                # type: raw-file
-                # urls:
-                #   - destination: tarballs
-                #     url: https://lorr1.tar.gz
-                elif stripped_line.startswith("type: tarball"):
-                    repo_content += line.replace("tarball", "raw-file")
-                    repo_content += line.replace("type: tarball", "urls:")
-                    repo_content += line.replace("type: tarball",
-                                                 "  - destination: tarballs")
-                    tarball_flag = True
-                # drop "type: hg" repo as lorry2 doesn't support
-                elif stripped_line.startswith("type: hg"):
+                # drop repos with "type: tarball", "type: hg", "type: bzr",
+                #                 "type: svn", "type: cvs",
+                #                 "type: zip", "type: gzip"
+                # as they are no longer supported in lorry2
+                elif stripped_line in [
+                    "type: tarball", "type: hg", "type: bzr", "type: svn",
+                    "type: cvs", "type: zip", "type: gzip"
+                ]:
                     repo_content = ""
                     new_repo_flag = False
                 else:
                     if merge_url_flag:
                         repo_content += f" {stripped_line}\n"
                         merge_url_flag = False
-                    elif tarball_flag:
-                        repo_content += f"    {line}"
-                        tarball_flag = False
                     else:
                         repo_content += line
 
