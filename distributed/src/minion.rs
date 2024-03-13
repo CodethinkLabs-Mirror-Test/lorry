@@ -113,7 +113,10 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
                     .check_certs
                     .unwrap_or(acc.mirroring_settings.check_ssl_certificates),
                 transmitter: acc.mirroring_settings.transmitter,
-                maximum_redirects: acc.mirroring_settings.maximum_redirects,
+                maximum_redirects: cur
+                    .settings
+                    .maximum_redirects
+                    .unwrap_or(acc.mirroring_settings.maximum_redirects),
             },
             controller_address: cur.controller_address.unwrap_or(acc.controller_address),
             username: cur.username.or(acc.username),
