@@ -28,3 +28,4 @@ data:
         working-area = "/work-area"
         log-level = "debug"
         verbose = true
+        maximum-redirects = {{ .Values.lorry2.maximumRedirects }}
