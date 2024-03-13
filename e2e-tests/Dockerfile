@@ -1,4 +1,4 @@
-FROM python:3.12.0
+FROM public.ecr.aws/docker/library/python:3.12.0
 
 # get kind
 RUN curl -Lo /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.20.0/kind-linux-amd64 \
