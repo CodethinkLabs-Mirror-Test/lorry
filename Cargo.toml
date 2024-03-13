@@ -7,5 +7,6 @@ members = [
 
     "distributed",
     
-    "logging"
+    "logging",
+    "metrics"
 ]

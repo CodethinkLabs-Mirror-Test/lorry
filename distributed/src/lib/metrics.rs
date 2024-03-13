@@ -14,19 +14,19 @@ pub(crate) async fn metrics(
     set_total_jobs(&state).await?;
     set_total_lorries(&state).await?;
 
-    encode(&mut body, &state.metrics_registry.lock().unwrap())?;
+    encode(&mut body, &state.metrics.registry.lock().unwrap())?;
     Ok(body)
 }
 
 async fn set_total_jobs(state: &super::ControllerState) -> Result<(), MetricsError> {
     let ln = state.db.get_individual_job_records().await?.len();
-    state.total_jobs.set(ln.try_into()?);
+    state.metrics.total_jobs.set(ln.try_into()?);
     Ok(())
 }
 
 async fn set_total_lorries(state: &super::ControllerState) -> Result<(), MetricsError> {
     let ln = state.db.get_all_lorries_info().await?.len();
-    state.total_lorries.set(ln.try_into()?);
+    state.metrics.total_lorries.set(ln.try_into()?);
     Ok(())
 }
 
