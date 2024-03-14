@@ -1,9 +1,11 @@
-use std::{path::PathBuf, process::ExitCode};
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode};
 
+use axum::{response::IntoResponse, routing::get, Router};
 use clap::Parser;
 use distributed::minion::MinionArguments;
 use serde::Deserialize;
 use thiserror::Error;
+use tokio::join;
 use tracing::error;
 
 #[derive(Parser, Debug, Deserialize, Clone)]
@@ -143,6 +145,22 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
     }
 }
 
+#[derive(thiserror::Error, Debug)]
+enum WhateverError {}
+
+impl IntoResponse for WhateverError {
+    fn into_response(self) -> axum::response::Response {
+        // tracing::error!(endpoint =%PATH, "Metrics failed: {self}");
+        // (http::StatusCode::INTERNAL_SERVER_ERROR, self).into_response()
+        "".into_response()
+    }
+}
+
+#[axum_macros::debug_handler]
+async fn scrape_metrics() -> Result<String, WhateverError> {
+    Ok("".to_string())
+}
+
 #[tokio::main]
 pub async fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -154,6 +172,12 @@ pub async fn main() -> ExitCode {
         .try_init()
         .ok();
 
+    let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
+
+    let router: Router = Router::new().route("/1.0/metrics", get(scrape_metrics));
+
+    let server_future = axum::Server::bind(&addr).serve(router.into_make_service());
+
     let (args, mut rx) = match MinionCommandLineArgs::parse().try_into() {
         Ok(out) => out,
         Err(e) => {
@@ -162,7 +186,8 @@ pub async fn main() -> ExitCode {
         }
     };
 
-    distributed::minion::work(args, &mut rx).await;
+    let a = join!(distributed::minion::work(args, &mut rx), server_future);
+    a.1.expect("Failed to run server..");
     error!("Minion seems to have crashed");
     ExitCode::FAILURE
 }
