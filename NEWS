@@ -1,6 +1,6 @@
 Lorry 2
 
-v20240314:
+v1.9.0:
   * This is the first release of Lorry after the rewrite to Rust
   * Some Lorry features which had little to no uptake by users have been dropped:
     * Cascading configuration files
