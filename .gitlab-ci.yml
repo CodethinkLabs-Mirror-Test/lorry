@@ -48,8 +48,8 @@ stages:
 release-build:container:
   extends: .container-build
   script:
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG" .
-    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}" .
+    - docker push "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}"
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
@@ -138,11 +138,10 @@ main:helm:
 
 release:helm:
   extends: .package-helm
-  variables:
-    APP_VERSION: "$CI_COMMIT_TAG"
   script:
     # Strip 1 character to remove `v` prefix: v0.1.0 -> 0.1.0
-    - CHART_VERSION=${APP_VERSION:1}
+    - APP_VERSION=${CI_COMMIT_TAG:1}
+    - CHART_VERSION=$APP_VERSION
     - !reference [.package-helm, script]
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
