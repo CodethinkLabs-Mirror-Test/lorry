@@ -112,7 +112,10 @@ mr:helm:
   variables:
     APP_VERSION: "dev-$CI_COMMIT_SHORT_SHA"
   script:
-    - CHART_VERSION="$(git describe --tags --abbrev=0 || echo 0.0.0)-$APP_VERSION"
+    # Generate chart version from latest git release tag. Note, the globbing
+    # here isn't *perfect* - a tag of the form `v1a.2b.3c` will count as match.
+    # This is just a limit of glob.
+    - CHART_VERSION="$({ git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" || echo v0.0.0; } | cut -c2-)-$APP_VERSION"
     - !reference [.package-helm, script]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -123,7 +126,10 @@ main:helm:
   extends: .package-helm
   script:
     - APP_VERSION="main-$(git show -s --format=%cs HEAD)-$CI_COMMIT_SHORT_SHA"
-    - CHART_VERSION="$(git describe --tags --abbrev=0 || echo 0.0.0)-$APP_VERSION"
+    # Generate chart version from latest git release tag. Note, the globbing
+    # here isn't *perfect* - a tag of the form `v1a.2b.3c` will count as match.
+    # This is just a limit of glob.
+    - CHART_VERSION="$({ git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" || echo v0.0.0; } | cut -c2-)-$APP_VERSION"
     - !reference [.package-helm, script]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
