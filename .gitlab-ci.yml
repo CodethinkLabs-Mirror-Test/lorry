@@ -5,7 +5,7 @@ include:
     ref: "v0.3.1"
     file: "base-pipeline.yml"
     inputs:
-      rust-image: "public.ecr.aws/docker/library/rust:1.75.0-bookworm"
+      rust-image: "registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.75.0-bookworm"
       test-args: "--workspace --verbose"
       release-build-args: "--root .production-build --path distributed --locked"
 
@@ -39,7 +39,7 @@ stages:
 
 .container-build:
   stage: packaging
-  image: public.ecr.aws/docker/library/docker:24.0.9
+  image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
   services:
     - docker:dind
   before_script:
@@ -83,7 +83,7 @@ mr:container:
 .package-helm:
   stage: packaging
   image:
-    name: alpine/helm:3.13.3
+    name: registry.gitlab.com/codethinklabs/lorry/lorry2/alpine/helm:3.13.3
     entrypoint:
       - /usr/bin/env
   script:
@@ -151,9 +151,9 @@ release:helm:
 
 .package-testing:
   stage: packaging
-  image: docker:24.0.6
+  image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
   services:
-    - docker:24.0.6-dind
+    - docker:24.0.9-dind
   before_script:
     - docker build -t lorry-e2e:latest e2e-tests
     - apk add git
