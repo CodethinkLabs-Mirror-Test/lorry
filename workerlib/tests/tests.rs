@@ -259,6 +259,7 @@ async fn mirroring_creates_downstream() {
         check_ssl_certificates: false, //TODO test this flag at another point
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -332,6 +333,7 @@ async fn a_b_switching_creates_repos() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -428,6 +430,7 @@ async fn a_b_switching_preserves_a_repo() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-a
@@ -579,6 +582,7 @@ async fn keep_multiple_backups_on() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timstamp, and this will cause a crash becuase lorry attempts to rername them to the sanme name
@@ -655,6 +659,7 @@ async fn keep_multiple_backups_off() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timstamp, and this will cause a crash becuase lorry attempts to rername them to the sanme name
@@ -733,6 +738,7 @@ async fn push_mirror_downstream() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -799,6 +805,7 @@ async fn no_push_mirror_downstream() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
     mirror(repo_name, lorry, &mirror_git_dir, &args)
         .await
@@ -886,6 +893,7 @@ async fn migration() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -994,6 +1002,7 @@ async fn error_on_rewritten_history() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1132,6 +1141,7 @@ async fn raw_files() {
         check_ssl_certificates: false, //TODO test this flag at another point
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     //for i in 1..10 {
@@ -1354,6 +1364,7 @@ async fn update_count() {
         check_ssl_certificates: false,
         transmitter: tx,
         maximum_redirects: 0,
+        log_level: None,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();

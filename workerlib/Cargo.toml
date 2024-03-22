@@ -23,6 +23,8 @@ utils = { path = "../utils" }
 clap = { version = "4.1.8", features = ["derive"] }
 mockito = "1.4.0"
 tempfile = "3.4.0"
+tracing = "0.1.40"
+serde_with = "3.6.1"
 
 
 [dev-dependencies]

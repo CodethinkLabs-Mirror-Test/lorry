@@ -1,5 +1,6 @@
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
 use std::path::{Path, PathBuf};
+use tracing::Level;
 
 ///Handles the internal local repos and carries out A/B switching so that there is always a stable copy
 mod a_b_switching;
@@ -63,6 +64,8 @@ pub struct Arguments {
 
     ///  The maximum number of redirections that should be followed by the client
     pub maximum_redirects: u32,
+    /// Log Level
+    pub log_level: Option<Level>,
 }
 
 impl Arguments {
@@ -80,6 +83,7 @@ impl Arguments {
                 check_ssl_certificates: true,
                 transmitter: tx,
                 maximum_redirects: 0,
+                log_level: Some(Level::INFO),
             },
             rx,
         )

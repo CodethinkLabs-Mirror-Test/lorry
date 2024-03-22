@@ -58,7 +58,7 @@ The following options are common to all applications:
   * This option is not available in the config file.
 * `--log-level` Default: `info`
   * The logging output level for the application. Available options
-    are `debug`, `info`, `warning`, `error`, `critical` or `fatal`
+    are `debug`, `info`, `warning`, or `error`.
   * Config file: `log-level`
 
 ## Controller Configuration
