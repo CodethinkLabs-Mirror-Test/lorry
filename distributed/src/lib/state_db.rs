@@ -1,6 +1,6 @@
 use std::ops::Deref;
 
-use sqlx::{sqlite::SqliteQueryResult, Database, Pool, SqlitePool};
+use sqlx::{sqlite::SqliteQueryResult, SqlitePool};
 
 use crate::comms;
 
@@ -9,14 +9,6 @@ use crate::web::routes::{list_jobs, report_errors};
 
 //TODO make DB not neccesairly be SQLite; we'd like to be able to use other DBs too!
 //TODO is it correct to keep the DB connection open at all times? Should we instead open and close and with each request? Not quite sure what the python code is doing
-
-#[derive(Debug, Clone)]
-pub(crate) struct StateDatabaseBackend<T>
-where
-    T: Database,
-{
-    _inner: Pool<T>,
-}
 
 #[derive(Debug, Clone)]
 pub(crate) struct StateDatabase(SqlitePool);
