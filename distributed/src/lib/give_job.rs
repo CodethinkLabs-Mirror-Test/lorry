@@ -6,13 +6,14 @@ use axum::{extract::State, Json};
 use workerlib::lorry_specs::SingleLorry;
 
 use super::comms;
+use crate::ControllerState;
 
 /// Minion calls this endpoint when it has no job. If there is a valid job, the controller will send the
 /// details about the job over so that the minion will start running the mirror.
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn give_job_to_worker(
-    State(state): State<super::ControllerState>,
+    State(state): State<ControllerState>,
     Json(job_request): Json<comms::JobRequest>,
 ) -> Json<<comms::JobRequest as Communication>::Response> {
     get_job(&state.db, &state.app_settings, &job_request)

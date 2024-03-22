@@ -1,6 +1,8 @@
 use axum::{extract::State, Json};
 use reqwest::StatusCode;
 
+use crate::ControllerState;
+
 /// Path to the endpoint to mark a mirror as needed deletion from minion internal workspaces.
 pub const PATH: &str = "/1.0/purge";
 
@@ -14,7 +16,7 @@ pub const PATH: &str = "/1.0/purge";
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn purge_repo(
-    State(state): State<super::ControllerState>,
+    State(state): State<ControllerState>,
 ) -> Result<Json<String>, PurgeError> {
     state.db.set_repo_to_purge().await?;
 

@@ -1,5 +1,6 @@
-use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
+
+use crate::{comms, state_db, ControllerSettings, ControllerState};
 
 /// Path to the endpoint to display all mirroing job's history
 pub const PATH: &str = "/1.0/list-jobs";
@@ -8,7 +9,7 @@ pub const PATH: &str = "/1.0/list-jobs";
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn list_all_jobs(
-    State(state): State<super::ControllerState>,
+    State(state): State<ControllerState>,
 ) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
     //TODO: perhaps pre-sort to put running jobs up top and then sort by date issued?
     get_all_jobs(&state.db, state.app_settings)
@@ -40,23 +41,23 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
 // Place holder function that could be used to list jobs with html
 #[allow(unused)]
 pub(crate) async fn list_all_jobs_pretty(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(state_db::StateDatabase, ControllerSettings)>,
 ) {
     todo!()
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct JobResult {
-    pub id: super::comms::JobId,
+    pub id: comms::JobId,
     pub path: String,
-    pub exit_status: super::comms::JobExitStatus,
+    pub exit_status: comms::JobExitStatus,
     pub host: String,
 }
 
 #[tracing::instrument(skip_all)]
 async fn get_all_jobs(
     db: &state_db::StateDatabase,
-    _app_settings: super::ControllerSettings,
+    _app_settings: ControllerSettings,
 ) -> Result<Vec<JobResult>, sqlx::Error> {
     //let now = db.get_current_time().await;
     Ok(db

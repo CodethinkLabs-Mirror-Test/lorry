@@ -2,6 +2,8 @@ use axum::extract::State;
 
 use crate::comms;
 
+use crate::ControllerState;
+
 /// Path to the error reporting endpoint.
 pub const PATH: &str = "/1.0/errors";
 
@@ -9,7 +11,7 @@ pub const PATH: &str = "/1.0/errors";
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn report_errors(
-    State(state): State<super::ControllerState>,
+    State(state): State<ControllerState>,
 ) -> Result<axum::Json<Vec<ErrorLog>>, ErrorReportError> {
     let r = state.db.fetch_errors().await?.into();
     Ok(r)

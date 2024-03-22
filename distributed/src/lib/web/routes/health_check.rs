@@ -4,15 +4,15 @@
 
 use axum::{extract::State, response::IntoResponse};
 
+use crate::ControllerState;
+
 ///Path to the health check endpoint
 pub const PATH: &str = "/1.0/health-check";
 
 /// Check that all the components of the controller are working properly
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
-pub(crate) async fn health_check(
-    State(state): State<super::ControllerState>,
-) -> Result<(), HealthError> {
+pub(crate) async fn health_check(State(state): State<ControllerState>) -> Result<(), HealthError> {
     //Test the DB connection is working
     state
         .db

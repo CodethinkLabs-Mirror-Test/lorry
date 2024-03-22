@@ -9,7 +9,7 @@ use std::{
 
 use tempfile::{Builder, TempDir};
 
-use distributed::{list_lorries::LorryResult, ControllerSettings};
+use distributed::{web::routes::list_lorries::LorryResult, web::ControllerSettings};
 use tokio::{select, time::sleep};
 use workerlib::LorrySpec;
 
@@ -194,9 +194,9 @@ async fn wait_for_mirror(
     mut client_handle: &mut tokio::task::JoinHandle<()>,
     mut server_handle: &mut tokio::task::JoinHandle<()>,
     job_path: &'static str,
-) -> distributed::list_lorries::LorryResult {
+) -> distributed::web::routes::list_lorries::LorryResult {
     let mut url = controller_addr
-        .join(distributed::list_lorries::PATH)
+        .join(distributed::web::routes::list_lorries::PATH)
         .expect("Could not create the full request URL");
     url.set_port(Some(controller_addr.port().unwrap())).unwrap(); //TODO is this line necessary
     let url = url;
@@ -213,7 +213,7 @@ async fn wait_for_mirror(
             let r = response.status().is_success();
             assert!(r);
             let lorries = response
-                .json::<Vec<distributed::list_lorries::LorryResult>>()
+                .json::<Vec<distributed::web::routes::list_lorries::LorryResult>>()
                 .await
                 .unwrap();
             tracing::debug!("lorries returned: {:?}", lorries);
@@ -248,7 +248,7 @@ async fn wait_for_mirror(
         }
     });
 
-    match tokio::time::timeout(std::time::Duration::from_secs(60 * 1), async move {
+    match tokio::time::timeout(std::time::Duration::from_secs(60), async move {
         tokio::select!(
             Ok(l) = tester_handle => {l}
             _ = &mut client_handle => panic!("Client shouldn't exit"),
@@ -424,7 +424,7 @@ async fn one_mirror_one_job() {
         log_level: None,
     };
 
-    let controller = distributed::app(&db_url, app_settings).await;
+    let controller = distributed::web::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
     let _guard = tracing::subscriber::set_default(controller.logger);
 
@@ -543,7 +543,7 @@ async fn purge() {
         log_level: None,
     };
 
-    let controller = distributed::app(&db_url, app_settings).await;
+    let controller = distributed::web::app(&db_url, app_settings).await;
     let _guard = tracing::subscriber::set_default(controller.logger);
 
     let app = controller.router.into_make_service();
@@ -672,7 +672,7 @@ async fn purge() {
 
     //notify the deletion access point that we would like to  get rid of this repo so we can repopulate it
     let mut url = controller_addr
-        .join(distributed::purge_repo::PATH)
+        .join(distributed::web::routes::purge_repo::PATH)
         .expect("Could not create the full request URL");
     url.set_port(Some(controller_addr.port().unwrap())).unwrap(); //TODO is this line necessary
     let url = url;
@@ -810,7 +810,7 @@ async fn remove_ghost_jobs() {
         log_level: None,
     };
 
-    let controller = distributed::app(&db_url, app_settings).await;
+    let controller = distributed::web::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
     let _guard = tracing::subscriber::set_default(controller.logger);
 
@@ -878,7 +878,9 @@ async fn remove_ghost_jobs() {
     }
 
     // call list-jobs to check that the jobs is no longer (because lorry's "remove ghost jobs" task caught it)
-    let list_jobs_url = controller_addr.join(distributed::list_jobs::PATH).unwrap();
+    let list_jobs_url = controller_addr
+        .join(distributed::web::routes::list_jobs::PATH)
+        .unwrap();
     let request = client
         .get(list_jobs_url)
         .header("content-type", "application/json");
@@ -887,7 +889,7 @@ async fn remove_ghost_jobs() {
 
     //We treat the error type as a string, because we don't want to parse it anyway, and it would require implementing Deserialize on it.
     let body = response
-        .json::<Vec<distributed::list_jobs::JobResult>>()
+        .json::<Vec<distributed::web::routes::list_jobs::JobResult>>()
         .await
         .expect("should not fail to parse!");
 
@@ -1024,7 +1026,7 @@ async fn error_logging() {
         log_level: None,
     };
 
-    let controller = distributed::app(&db_url, app_settings).await;
+    let controller = distributed::web::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
     let _guard = tracing::subscriber::set_default(controller.logger);
 
@@ -1117,7 +1119,7 @@ async fn error_logging() {
     }
 
     let mut get_errors_url = controller_addr
-        .join(distributed::report_errors::PATH)
+        .join(distributed::web::routes::report_errors::PATH)
         .expect("Could not create the full request URL");
 
     get_errors_url
@@ -1133,7 +1135,7 @@ async fn error_logging() {
     assert!(response.status().is_success());
 
     let errors = response
-        .json::<Vec<distributed::report_errors::ErrorLog>>()
+        .json::<Vec<distributed::web::routes::report_errors::ErrorLog>>()
         .await
         .expect("Should not fail to deserialize");
     dbg!(&assigned_job);

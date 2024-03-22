@@ -1,7 +1,6 @@
-use super::comms;
-
-use super::state_db;
 use axum::{extract::State, http::StatusCode, Json};
+
+use crate::{comms, state_db, ControllerSettings, ControllerState};
 
 /// Path to the endpoint to list mirror status
 pub const PATH: &str = "/1.0/list-lorries";
@@ -10,7 +9,7 @@ pub const PATH: &str = "/1.0/list-lorries";
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn list_all_lorries(
-    State(state): State<super::ControllerState>,
+    State(state): State<ControllerState>,
 ) -> Result<Json<Vec<LorryResult>>, ListAllLorriesAsJsonError> {
     get_all_lorries(&state.db, state.app_settings)
         .await
@@ -44,7 +43,7 @@ impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
 // Place holder function that could be used to list lorries with html
 #[allow(unused)]
 pub(crate) async fn list_all_lorries_pretty(
-    State((db, app_settings)): State<(state_db::StateDatabase, super::ControllerSettings)>,
+    State((db, app_settings)): State<(state_db::StateDatabase, ControllerSettings)>,
 ) {
     todo!()
 }
@@ -67,7 +66,7 @@ pub struct LorryResult {
 #[tracing::instrument(skip_all)]
 async fn get_all_lorries(
     db: &state_db::StateDatabase,
-    _app_settings: super::ControllerSettings,
+    _app_settings: ControllerSettings,
 ) -> Result<Vec<LorryResult>, sqlx::Error> {
     //let now = db.get_current_time().await;
     Ok(db
