@@ -4,6 +4,9 @@ use sqlx::{sqlite::SqliteQueryResult, Database, Pool, SqlitePool};
 
 use crate::comms;
 
+// FIXME: these abstractions leak
+use crate::web::routes::{list_jobs, report_errors};
+
 //TODO make DB not neccesairly be SQLite; we'd like to be able to use other DBs too!
 //TODO is it correct to keep the DB connection open at all times? Should we instead open and close and with each request? Not quite sure what the python code is doing
 
@@ -499,9 +502,9 @@ impl StateDatabase {
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_individual_job_records(
         &self,
-    ) -> Result<Vec<super::list_jobs::JobResult>, sqlx::Error> {
+    ) -> Result<Vec<list_jobs::JobResult>, sqlx::Error> {
         sqlx::query!("SELECT job_id, path, exit,host ,disk_usage FROM jobs")
-            .map(|r| super::list_jobs::JobResult {
+            .map(|r| list_jobs::JobResult {
                 id: comms::JobId::new(r.job_id),
                 path: r.path,
                 exit_status: r.exit.map_or(comms::JobExitStatus::Running, |c| {
@@ -559,11 +562,9 @@ impl StateDatabase {
 
     //TODO perhaps a param like cutoff date? Or will that be handled by the cleanup endpoint
     #[tracing::instrument(skip_all)]
-    pub(crate) async fn fetch_errors(
-        &self,
-    ) -> Result<Vec<crate::report_errors::ErrorLog>, sqlx::Error> {
+    pub(crate) async fn fetch_errors(&self) -> Result<Vec<report_errors::ErrorLog>, sqlx::Error> {
         sqlx::query!("SELECT * FROM errors")
-            .map(|r| crate::report_errors::ErrorLog {
+            .map(|r| report_errors::ErrorLog {
                 error_message: r.error,
                 endpoint: r.in_endpoint.unwrap_or("".to_string()),
                 timestamp: super::comms::TimeStamp::new(r.time_occurred),

@@ -6,6 +6,8 @@ use serde_with::{serde_as, DisplayFromStr};
 use tracing::Level;
 
 use distributed::downstream::PartialDownstreamSetup;
+// FIXME: This abstraction leaks
+use distributed::web;
 
 /// The default period to wait before lorry re-reads the confgit
 const DEFAULT_PERIOD: Duration = Duration::from_secs(120);
@@ -227,7 +229,7 @@ async fn main() {
     let db_url = args.state_db; //TODO allow DB to be configurable: i.e could be SQLite, could be Postgres
                                 //TODO fetch this from the environment vars or .env file rather than just the CLI.
 
-    let settings: distributed::ControllerSettings = distributed::ControllerSettings {
+    let settings = web::ControllerSettings {
         downstream: async_convert::TryInto::<distributed::downstream::Downstream>::try_into(
             args.downstream,
         )
@@ -241,7 +243,7 @@ async fn main() {
         log_level: args.log_level,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], args.port));
-    let app = distributed::app(&db_url, settings).await;
+    let app = web::app(&db_url, settings).await;
     tracing::subscriber::set_global_default(app.logger).unwrap();
     let server_future = axum::Server::bind(&addr).serve(app.router.into_make_service());
     let db_writer_handler = app.writer;

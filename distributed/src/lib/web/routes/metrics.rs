@@ -2,14 +2,14 @@ use axum::{extract::State, response::IntoResponse};
 
 use prometheus_client::encoding::text::encode;
 
+use crate::ControllerState;
+
 pub const PATH: &str = "/1.0/metrics";
 
 /// Check that all the components of the controller are working properly
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
-pub(crate) async fn metrics(
-    State(state): State<super::ControllerState>,
-) -> Result<String, MetricsError> {
+pub(crate) async fn metrics(State(state): State<ControllerState>) -> Result<String, MetricsError> {
     let mut body = String::new();
 
     set_total_jobs(&state).await?;
@@ -19,13 +19,13 @@ pub(crate) async fn metrics(
     Ok(body)
 }
 
-async fn set_total_jobs(state: &super::ControllerState) -> Result<(), MetricsError> {
+async fn set_total_jobs(state: &ControllerState) -> Result<(), MetricsError> {
     let ln = state.db.get_individual_job_records().await?.len();
     state.total_jobs.set(ln.try_into()?);
     Ok(())
 }
 
-async fn set_total_lorries(state: &super::ControllerState) -> Result<(), MetricsError> {
+async fn set_total_lorries(state: &ControllerState) -> Result<(), MetricsError> {
     let ln = state.db.get_all_lorries_info().await?.len();
     state.total_lorries.set(ln.try_into()?);
     Ok(())
