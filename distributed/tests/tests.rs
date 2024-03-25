@@ -7,9 +7,10 @@ use std::{
     time::Duration,
 };
 
-use tempfile::{Builder, TempDir};
-
+use axum::serve;
 use distributed::{web::routes::list_lorries::LorryResult, web::ControllerSettings};
+use tempfile::{Builder, TempDir};
+use tokio::net::TcpListener;
 use tokio::{select, time::sleep};
 use workerlib::LorrySpec;
 
@@ -427,8 +428,10 @@ async fn one_mirror_one_job() {
     let controller = distributed::web::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
     let _guard = tracing::subscriber::set_default(controller.logger);
-
-    let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
+    let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
+        .await
+        .unwrap();
+    let server = serve(listener, app);
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
@@ -547,9 +550,10 @@ async fn purge() {
     let _guard = tracing::subscriber::set_default(controller.logger);
 
     let app = controller.router.into_make_service();
-
-    let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
-
+    let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
+        .await
+        .unwrap();
+    let server = serve(listener, app);
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
@@ -814,7 +818,10 @@ async fn remove_ghost_jobs() {
     let app = controller.router.into_make_service();
     let _guard = tracing::subscriber::set_default(controller.logger);
 
-    let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
+    let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
+        .await
+        .unwrap();
+    let server = serve(listener, app);
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });
@@ -1030,7 +1037,10 @@ async fn error_logging() {
     let app = controller.router.into_make_service();
     let _guard = tracing::subscriber::set_default(controller.logger);
 
-    let server = axum::Server::bind(&controller_addr.socket_addrs(|| None).unwrap()[0]).serve(app);
+    let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
+        .await
+        .unwrap();
+    let server = serve(listener, app);
     let mut server_handle = tokio::spawn(async move {
         server.await.expect("Failed to run server..");
     });

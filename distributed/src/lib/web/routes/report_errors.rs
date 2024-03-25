@@ -1,4 +1,4 @@
-use axum::extract::State;
+use axum::{extract::State, http::StatusCode};
 
 use crate::comms;
 
@@ -8,7 +8,6 @@ use crate::ControllerState;
 pub const PATH: &str = "/1.0/errors";
 
 /// Respond with a list of logged errors, both mirroring erros on the minion end, and internal ones.
-#[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn report_errors(
     State(state): State<ControllerState>,
@@ -27,7 +26,7 @@ impl axum::response::IntoResponse for ErrorReportError {
     fn into_response(self) -> axum::response::Response {
         let (status, err_msg) = match self {
             ErrorReportError::DBOperationError(e) => (
-                http::StatusCode::INTERNAL_SERVER_ERROR,
+                StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Database operation getting errors failed: {:?}", e),
             ),
         };

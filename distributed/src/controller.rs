@@ -1,8 +1,10 @@
 use std::{net::SocketAddr, path::PathBuf, str::FromStr, time::Duration};
 
+use axum::serve;
 use clap::{arg, Parser};
 use serde::Deserialize;
 use serde_with::{serde_as, DisplayFromStr};
+use tokio::net::TcpListener;
 use tracing::Level;
 
 use distributed::downstream::PartialDownstreamSetup;
@@ -245,10 +247,11 @@ async fn main() {
     let addr = SocketAddr::from(([0, 0, 0, 0], args.port));
     let app = web::app(&db_url, settings).await;
     tracing::subscriber::set_global_default(app.logger).unwrap();
-    let server_future = axum::Server::bind(&addr).serve(app.router.into_make_service());
+    let listener = TcpListener::bind(addr).await.unwrap();
+    let server_future = serve(listener, app.router);
     let db_writer_handler = app.writer;
     server_future.await.expect("Failed to run server..");
-    db_writer_handler.await.expect("Failed to run logger"); //This doesn't matter, we only leave the server future if we are shut down externally anyway
+    db_writer_handler.await.expect("Failed to run logger");
 }
 
 #[cfg(test)]
