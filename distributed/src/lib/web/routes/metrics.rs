@@ -1,4 +1,4 @@
-use axum::{extract::State, response::IntoResponse};
+use axum::{extract::State, http::StatusCode, response::IntoResponse};
 
 use prometheus_client::encoding::text::encode;
 
@@ -7,7 +7,6 @@ use crate::ControllerState;
 pub const PATH: &str = "/1.0/metrics";
 
 /// Check that all the components of the controller are working properly
-#[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn metrics(State(state): State<ControllerState>) -> Result<String, MetricsError> {
     let mut body = String::new();
@@ -44,6 +43,6 @@ pub(crate) enum MetricsError {
 impl IntoResponse for MetricsError {
     fn into_response(self) -> axum::response::Response {
         tracing::error!(endpoint =%PATH, "Metrics failed: {self}");
-        (http::StatusCode::INTERNAL_SERVER_ERROR, self).into_response()
+        (StatusCode::INTERNAL_SERVER_ERROR, self).into_response()
     }
 }

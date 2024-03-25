@@ -10,7 +10,6 @@ use crate::ControllerState;
 
 /// Minion calls this endpoint when it has no job. If there is a valid job, the controller will send the
 /// details about the job over so that the minion will start running the mirror.
-#[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn give_job_to_worker(
     State(state): State<ControllerState>,

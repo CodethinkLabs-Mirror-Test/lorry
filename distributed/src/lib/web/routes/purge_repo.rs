@@ -1,5 +1,4 @@
-use axum::{extract::State, Json};
-use reqwest::StatusCode;
+use axum::{extract::State, http::StatusCode, Json};
 
 use crate::ControllerState;
 
@@ -13,7 +12,6 @@ pub const PATH: &str = "/1.0/purge";
 ///
 /// This endpoint tells the controller that future minions checking in on this lorry should delete internal repos
 /// from before the time the endpoint was called.
-#[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn purge_repo(
     State(state): State<ControllerState>,

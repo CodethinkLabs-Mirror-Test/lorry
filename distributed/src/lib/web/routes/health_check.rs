@@ -2,7 +2,7 @@
 //! Currently this just means checking the DB connection is alive, but should be expanded if
 //! more subsystems are added at a later date.
 
-use axum::{extract::State, response::IntoResponse};
+use axum::{extract::State, http::StatusCode, response::IntoResponse};
 
 use crate::ControllerState;
 
@@ -10,7 +10,6 @@ use crate::ControllerState;
 pub const PATH: &str = "/1.0/health-check";
 
 /// Check that all the components of the controller are working properly
-#[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn health_check(State(state): State<ControllerState>) -> Result<(), HealthError> {
     //Test the DB connection is working
@@ -31,7 +30,7 @@ impl IntoResponse for HealthError {
     fn into_response(self) -> axum::response::Response {
         let (status, err_msg) = match self {
             HealthError::DBConnectionBroken(e) => (
-                http::StatusCode::INTERNAL_SERVER_ERROR,
+                StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Problem with database connection: {:?}", e),
             ),
         };

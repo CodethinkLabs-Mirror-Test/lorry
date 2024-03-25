@@ -6,7 +6,6 @@ use crate::{comms, state_db, ControllerSettings, ControllerState};
 pub const PATH: &str = "/1.0/list-jobs";
 
 /// Respond with a list of all the jobs that have ever been run in this controller's history,
-#[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn list_all_jobs(
     State(state): State<ControllerState>,
