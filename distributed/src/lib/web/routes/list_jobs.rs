@@ -59,9 +59,5 @@ async fn get_all_jobs(
     _app_settings: ControllerSettings,
 ) -> Result<Vec<JobResult>, sqlx::Error> {
     //let now = db.get_current_time().await;
-    Ok(db
-        .get_individual_job_records()
-        .await?
-        .into_iter()
-        .collect::<Vec<_>>())
+    db.get_individual_job_records().await
 }

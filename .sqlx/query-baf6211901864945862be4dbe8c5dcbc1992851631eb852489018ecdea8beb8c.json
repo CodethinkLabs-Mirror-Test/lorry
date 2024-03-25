@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT job_id, path, exit,host ,disk_usage FROM jobs",
+  "query": "SELECT job_id, path, exit, host, disk_usage FROM jobs",
   "describe": {
     "columns": [
       {
@@ -40,5 +40,5 @@
       true
     ]
   },
-  "hash": "02e59ce39899eb8d9522c164c48dbbf5da905f15567335ac8a51a3afcdda50f5"
+  "hash": "baf6211901864945862be4dbe8c5dcbc1992851631eb852489018ecdea8beb8c"
 }

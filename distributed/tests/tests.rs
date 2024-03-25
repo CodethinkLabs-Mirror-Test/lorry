@@ -453,6 +453,31 @@ async fn one_mirror_one_job() {
     //then, check that the mirror is in fact correct
     repos_equal(&downstream.join(TEST_LORRY_PATH), &upstream)
         .expect("Upstream not equal to downstream!");
+
+    let metrics_url = controller_addr
+        .join(distributed::web::routes::metrics::PATH)
+        .expect("Could not get the full metrics endpoint url");
+
+    let client = reqwest::Client::new();
+    let request = client
+        .get(metrics_url)
+        .header("content-type", "application/json");
+    let response = request.send().await.unwrap();
+    let r = response.status().is_success();
+    assert!(r);
+    let resp_body = response.text().await.unwrap();
+    tracing::info!("{}", resp_body);
+
+    let mut lorries_line_found = false;
+    for line in resp_body.split("\n") {
+        let parts: Vec<_> = line.split(" ").collect();
+        if parts[0] == "lorry2_total_lorries" {
+            assert!(parts[1] == "1");
+            lorries_line_found = true;
+        }
+    }
+    assert!(lorries_line_found);
+
     tracing::info!("Done!");
 }
 
@@ -563,7 +588,7 @@ async fn purge() {
 
     //Tests if the job has completed; do this multiple times to allow the internal repos to populate
     for iter in 0..4 {
-        tracing::info!("Makeing a good mirror");
+        tracing::info!("Making a good mirror");
 
         assert!(wait_for_mirror(
             &controller_addr,
@@ -1159,6 +1184,29 @@ async fn error_logging() {
             && e.endpoint
                 == <distributed::comms::StatusUpdate as distributed::comms::Communication>::PATH
     }));
+
+    let metrics_url = controller_addr
+        .join(distributed::web::routes::metrics::PATH)
+        .expect("Could not get the full metrics endpoint url");
+    let client = reqwest::Client::new();
+    let request = client
+        .get(metrics_url)
+        .header("content-type", "application/json");
+    let response = request.send().await.unwrap();
+    let r = response.status().is_success();
+    assert!(r);
+    let resp_body = response.text().await.unwrap();
+    tracing::info!("{}", resp_body);
+
+    let mut lorries_line_found = false;
+    for line in resp_body.split("\n") {
+        let parts: Vec<_> = line.split(" ").collect();
+        if parts[0] == "lorry2_total_lorries_errors" {
+            assert!(parts[1] == "1");
+            lorries_line_found = true;
+        }
+    }
+    assert!(lorries_line_found);
 }
 
 //TODO tests to make:

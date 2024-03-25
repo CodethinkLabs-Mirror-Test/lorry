@@ -83,6 +83,30 @@ impl StateDatabase {
     }
 
     #[tracing::instrument(skip_all)]
+    pub async fn get_amount_of_lorries(&self) -> Result<i32, sqlx::Error> {
+        sqlx::query!("SELECT COUNT(*) AS count FROM lorries")
+            .fetch_one(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+            .map(|r| r.count)
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn get_amount_of_failing_lorries(&self) -> Result<i32, sqlx::Error> {
+        sqlx::query!("SELECT COUNT(*) AS count FROM lorries WHERE last_run_exit != 0")
+            .fetch_one(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+            .map(|r| r.count)
+    }
+
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn append_to_job_output(
         &self,
         job_id: comms::JobId,
@@ -441,7 +465,7 @@ impl StateDatabase {
         path: &comms::LorryPath,
         started: comms::TimeStamp,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!("INSERT INTO jobs (job_id, host, pid, path, started,updated, kill,output) VALUES (?, ?, ?, ?, ?, ?, ?,?)", job_id, host, pid, path, started, started, 0,"")
+        sqlx::query!("INSERT INTO jobs (job_id, host, pid, path, started, updated, kill, output) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", job_id, host, pid, path, started, started, 0, "")
             .execute(&self.0)
             .await
             .map_err(|e| {
@@ -495,7 +519,7 @@ impl StateDatabase {
     pub(crate) async fn get_individual_job_records(
         &self,
     ) -> Result<Vec<list_jobs::JobResult>, sqlx::Error> {
-        sqlx::query!("SELECT job_id, path, exit,host ,disk_usage FROM jobs")
+        sqlx::query!("SELECT job_id, path, exit, host, disk_usage FROM jobs")
             .map(|r| list_jobs::JobResult {
                 id: comms::JobId::new(r.job_id),
                 path: r.path,
@@ -509,6 +533,30 @@ impl StateDatabase {
             })
             .fetch_all(&self.0)
             .await
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub(crate) async fn get_amount_of_job_records(&self) -> Result<i32, sqlx::Error> {
+        sqlx::query!("SELECT COUNT(*) AS count FROM jobs")
+            .fetch_one(&self.0)
+            .await
+            .map(|r| r.count)
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub(crate) async fn get_amount_of_failing_jobs(&self) -> Result<i32, sqlx::Error> {
+        sqlx::query!("SELECT COUNT(exit) AS count FROM jobs")
+            .fetch_one(&self.0)
+            .await
+            .map(|r| r.count)
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
     }
 
     pub(crate) async fn set_last_run_time(
@@ -547,7 +595,7 @@ impl StateDatabase {
         .execute(&self.0)
         .await
         .map_err(|e| {
-            tracing::debug!("DB operation failed:{}", e);
+            tracing::error!("DB operation failed:{}", e);
             e
         })
     }
@@ -565,7 +613,7 @@ impl StateDatabase {
             .fetch_all(&self.0)
             .await
             .map_err(|e| {
-                tracing::warn!("DB operation failed:{}", e);
+                tracing::error!("DB operation failed:{}", e);
                 e
             })
     }

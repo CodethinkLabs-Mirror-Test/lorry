@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO jobs (job_id, host, pid, path, started, updated, kill, output) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "c6afcb23b9517f2657e7b13d78b5354dace7b65f1a2511fd0ab081255b735846"
+}

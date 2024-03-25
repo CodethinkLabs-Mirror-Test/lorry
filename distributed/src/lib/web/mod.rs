@@ -89,6 +89,8 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
 
     let total_lorries: Gauge = Gauge::default();
     let total_jobs: Gauge = Gauge::default();
+    let total_lorries_errors: Gauge = Gauge::default();
+    let total_jobs_errors: Gauge = Gauge::default();
 
     let mut metrics_registry: Registry = Registry::default();
 
@@ -104,12 +106,26 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         total_lorries.clone(),
     );
 
+    metrics_registry.register(
+        "lorry2_total_jobs_errors",
+        "The total amount of failed jobs",
+        total_jobs_errors.clone(),
+    );
+
+    metrics_registry.register(
+        "lorry2_total_lorries_errors",
+        "The total amount of lorries in a failed state",
+        total_lorries_errors.clone(),
+    );
+
     let state = ControllerState {
         db: pool,
         app_settings,
         metrics_registry: Arc::new(Mutex::new(metrics_registry)),
         total_lorries,
         total_jobs,
+        total_lorries_errors,
+        total_jobs_errors,
     };
 
     //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs
