@@ -1,3 +1,15 @@
+# 1.1.0 (https://gitlab.com/CodethinkLabs/lorry/lorry2/compare/v1.0.1...v1.1.0) (2024-03-25)
+
+### Bug Fixes
+
+* Update log-level to properly configure lorry-controller ([171103d](https://gitlab.com/CodethinkLabs/lorry/lorry2/commit/171103db35ff4f13b9bcde7562fb04c0615ad25b))
+* raw_file_import: improve error messaging ([88c3e1e](https://gitlab.com/CodethinkLabs/lorry/lorry2/commit/88c3e1eb6f345cedda3b6923db8ef335deb045c7))
+* update the configs in the docker compose example ([d05132f](https://gitlab.com/CodethinkLabs/lorry/lorry2/commit/d05132fb72fe8c9949b0202a682d283247a8b977))
+
+### Features
+
+* add support for mirroring git repos with lfs objects ([38af94e](https://gitlab.com/CodethinkLabs/lorry/lorry2/commit/38af94e3f139b359f22689ffffd9215e7729e348)), closes #72 (https://gitlab.com/CodethinkLabs/lorry/lorry2/issues/72)
+
 ## 1.0.1 (https://gitlab.com/CodethinkLabs/lorry/lorry2/compare/v1.0.0...v1.0.1) (2024-03-19)
 
 ### Bug Fixes
