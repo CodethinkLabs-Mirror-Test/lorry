@@ -286,6 +286,19 @@ async fn push_to_mirror_server(
         &arguments.transmitter,
     )
     .await;
+
+    if let Err(err) = CommandBuilder::new("git")
+        .args(&["lfs", "install", "--local"])
+        .execute(active_repo, debug)
+        .await
+    {
+        logging::debug(
+            format!("Worker unable to push lfs objects: {err}"),
+            &arguments.transmitter,
+        )
+        .await;
+    }
+
     CommandBuilder::new("git")
         .arg("push")
         .args(
@@ -322,7 +335,7 @@ async fn try_mirror(
         LorrySpec::Git(SingleLorry {
             url,
             check_ssl_certificates,
-            refspecs: _,
+            refspecs,
         }) => git_mirror::fetch_git_repo(
             temp_repo,
             url,
@@ -331,6 +344,7 @@ async fn try_mirror(
                 arguments.check_ssl_certificates,
                 *check_ssl_certificates,
             ),
+            refspecs.to_owned(),
         )
         .await
         .map_err(MirroringError::GitMirrorFailed)

@@ -55,7 +55,7 @@ impl CommandBuilder {
         self
     }
 
-    ///Executes the built process in the given directory. Takes no STDIN and runs to completion. If the command succeeds, returns the programs STDIN and STDOUT.
+    ///Executes the built process in the given directory. Takes no STDIN and runs to completion. If the command succeeds, returns the programs STDOUT and STDERR.
     /// Also logs that the command was run and the results to debug.
     pub async fn execute<P: AsRef<Path>, C, F>(
         mut self,

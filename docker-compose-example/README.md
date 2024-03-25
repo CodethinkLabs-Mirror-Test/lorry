@@ -15,8 +15,9 @@ project using the docker container and this compose set as an example.
 
 1. You need a user on a Gitlab instance which will be the owner for your
    mirrored repositories and the configuration for Lorry
-2. You will need an SSH key attached to that user, as well as a full
-   personal access token to hand.
+2. You will need a full personal access token to hand. If you wish the worker to
+   push over SSH (rather than HTTP), you will also need an SSH key attached to
+   that user.
 3. You will need a group created on the Gitlab instance to which that user
    has full rights
 4. You will need a repository on that (or another) Gitlab instance which
@@ -25,8 +26,8 @@ project using the docker container and this compose set as an example.
 # Preparation
 
 1. First set up the prerequisites above.
-2. Place a copy of the **private** SSH key into the file `lorry-key` in this
-   directory.
+2. If using SSH, place a copy of the **private** SSH key into the file
+   `lorry-key` in this directory.
 3. Edit the configuration files `config/controller.conf` and `config/worker.conf`
    to match your configuration needs. Pay attention to any lines marked `TODO`.
 4. Start the compose setup with the following (with `gitlab.com` replaced with
@@ -35,6 +36,8 @@ project using the docker container and this compose set as an example.
    ```shell
    env LORRY_SSH_KEY="$(cat lorry-key)" LORRY_SSH_KNOWN_HOSTS=gitlab.com docker-compose up
    ```
+
+   You can drop the SSH env vars if the worker is pushing over HTTP.
 
 To check that your lorry controller is running and alive, try:
 

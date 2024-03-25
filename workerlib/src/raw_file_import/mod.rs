@@ -20,69 +20,71 @@ mod remove_unwanted;
 const COMMITTER_NAME: &str = "Lorry Raw File Importer";
 const COMMITTER_EMAIL: &str = "lorry-raw-file-importer@lorry";
 
-//TODO should I pass URLs instead of RawFileURLMappings? They arent public so the caller gets less info.
+//TODO should I pass URLs instead of RawFileURLMappings? They aren't public so the caller gets less info.
 #[derive(Error, Debug)]
 pub enum RawFileMirrorError {
     /// Checking in raw files requires git LFS. When attempting to make sure that LFS is installed for the internal repo, an error occurred.
     /// The output of the verification command is contained.
-    #[error("Could not install git LFS to the local repo. is it installed on your system?")]
+    #[error("Could not install git LFS to the local repo: {0}")]
     CouldNotInstallLFS(CommandExecutionError),
 
     /// Could not extract a filename from the URL. This suggests that the URl does not point to a file, and thus a download could not be made.
-    #[error("Supplied URL does not seem to be a file")]
-    UrlHasNoFilenameComponent { url: url::Url },
+    #[error("Supplied URL {0} does not seem to be a file")]
+    UrlHasNoFilenameComponent(url::Url),
 
-    /// Failed to configure git user credentials in preperation for making commits where the worktree is cleared of unnecessary files.
-    #[error("Could not configure worktree")]
-    CouldNotWriteConfig { source: CommandExecutionError },
+    /// Failed to configure git user credentials in preparation for making commits where the work-tree is cleared of unnecessary files.
+    #[error("Could not configure work-tree: {0}")]
+    CouldNotWriteConfig(CommandExecutionError),
 
     /// Tried to check if a given raw file was already downloaded, but there was an error trying to ascertain this. This implies the file exists on disk but we were unable to read its metadata
-    #[error("Could not read metadata for file to verify if it was empty")]
+    #[error(
+        "Could not read metadata at {url} into file {target} to verify if it was empty: {source}"
+    )]
     CouldNotReadMetaData {
-        source: Box<std::io::Error>,
+        source: std::io::Error,
         target: PathBuf,
         url: url::Url,
     },
 
     /// We tried to download the file at this URL, but failed. When trying to clean up the remnants of the failed download, another failure was encountered.
-    #[error("Could not clean up the file that we failed to download")]
+    #[error("Could not clean up the file {path} that we failed to download when working on {lorry:?}: {source}")]
     CouldNotCleanUpFailedDownload {
-        source: Box<std::io::Error>,
+        source: std::io::Error,
         path: PathBuf,
         lorry: RawFileURLMapping,
     },
 
     /// An error occurred while trying to clean up files that were present in the repo but no longer necessary (i.e removed from the lorry spec).
-    #[error("Was unable to carry out the operations to commit the changes made to the LFS repo")]
+    #[error("Was unable to carry out the operations to commit the changes made to the LFS repo: {source}")]
     CouldNotRemoveUnneededFiles {
         source: remove_unwanted::RemoveUnwantedFilesFailure,
     },
 
     /// An error occurred trying to download the file at the URL.
-    #[error("Failed to download the given lorry")]
+    #[error("Failed to download the lorry {lorry:?}: {source}")]
     DownloadFailed {
-        source: Box<crate::common::FileDownloadError>,
+        source: crate::common::FileDownloadError,
         lorry: RawFileURLMapping,
     },
 
-    /// An erro occurred trying to commit the given file into the git LFS. The the `source` field should contain more information.
-    #[error("failed to check the file into git LFS")]
+    /// An error occurred trying to commit the given file into the git LFS. The the `source` field should contain more information.
+    #[error("failed to check the file {file} into git LFS at {repo}: {source}")]
     CheckInFailed {
-        source: Box<check_in::CheckInError>,
+        source: check_in::CheckInError,
         repo: InternalGitDirectory,
         file: PathBuf,
     },
 }
 
 /// Try to download each url contained in the lorry specs, and check if they have not already been checked into the LFS repo.
-/// If so, check them into git-lfs and commit the new files into the repository in preperation for pushing to the downstream.
+/// If so, check them into git-lfs and commit the new files into the repository in preparation for pushing to the downstream.
 /// Also deletes files that were checked in but are no longer part of the specs file.
 ///
-/// * `specs` - the lit of URL-path pairs contained in the .lorry file that we are expeteced to mirror.
+/// * `specs` - the lit of URL-path pairs contained in the .lorry file that we are expected to mirror.
 ///
-/// * `working_dir` - the  workspace directory cotnaing the working repos
+/// * `working_dir` - the workspace directory containing the working repos
 ///
-/// * `local_git_repo` - the intenral repository that is being modified to become the next up-to-date version
+/// * `local_git_repo` - the internal repository that is being modified to become the next up-to-date version
 ///
 /// * `arguments` - the arguments passed to lorry, used to pass around options about logging and the file downloads.
 pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
@@ -101,7 +103,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         .execute(local_git_repo, debug)
         .await
         .map_err(RawFileMirrorError::CouldNotInstallLFS)?;
-    //go though each destination/url pair, and move the file at the URL to the desitination if required, recording which ones were copied
+    //go though each destination/url pair, and move the file at the URL to the destination if required, recording which ones were copied
     //TODO this is a nightmare that's basically just copied directly from the python version. Condense it.
     //list of all files in downstream from the beginning
     let old_files = CommandBuilder::new("git")
@@ -116,7 +118,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         })
         .unwrap_or(vec![]);
 
-    //TODO the Rcs have become Arcs now, which are a bit expsnive. Figure out a way around this!
+    //TODO the Rcs have become Arcs now, which are a bit expensive. Figure out a way around this!
     let mut new_files = Vec::<(&RelativePath, Arc<PathBuf>)>::new();
     let mut desired_files = vec![RelativePathBuf::from(".gitattributes")];
     let urls = &specs.urls;
@@ -125,7 +127,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         let base_filename = url
             .path_segments()
             .and_then(|spl| spl.last())
-            .ok_or_else(|| RawFileMirrorError::UrlHasNoFilenameComponent { url: url.clone() })?;
+            .ok_or_else(|| RawFileMirrorError::UrlHasNoFilenameComponent(url.clone()))?;
 
         let file_destination = Arc::new(working_dir.as_ref().join(base_filename));
 
@@ -140,7 +142,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
 
         if missing_or_empty(&file_destination).map_err(|e| {
             RawFileMirrorError::CouldNotReadMetaData {
-                source: Box::new(e),
+                source: e,
                 target: file_destination.as_path().to_path_buf(),
                 url: url.clone(),
             }
@@ -172,14 +174,14 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
                 if file_destination.exists() {
                     fs::remove_file(file_destination.as_ref()).map_err(|e| {
                         RawFileMirrorError::CouldNotCleanUpFailedDownload {
-                            source: Box::new(e),
+                            source: e,
                             path: file_destination.as_ref().to_path_buf(),
                             lorry: pair.clone(),
                         }
                     })?;
                 }
                 return Err(RawFileMirrorError::DownloadFailed {
-                    source: Box::new(e),
+                    source: e,
                     lorry: pair.clone(),
                 });
             };
@@ -223,13 +225,13 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
         check_in::check_file_into_lfs(&raw_file, sub_path, local_git_repo, &arguments.transmitter)
             .await
             .map_err(|e| RawFileMirrorError::CheckInFailed {
-                source: Box::new(e),
+                source: e,
                 repo: local_git_repo.to_owned(),
                 file: raw_file.to_path_buf(),
             })?;
     }
 
-    //create new worktree
+    //create new work-tree
     CommandBuilder::new("git")
         .args(&["config", "user.name", COMMITTER_NAME])
         .execute(local_git_repo, debug)
@@ -239,7 +241,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
                 .execute(local_git_repo, debug)
         })
         .await
-        .map_err(|e| RawFileMirrorError::CouldNotWriteConfig { source: e })?;
+        .map_err(RawFileMirrorError::CouldNotWriteConfig)?;
 
     remove_unwanted::remove_unwanted_files(
         local_git_repo,

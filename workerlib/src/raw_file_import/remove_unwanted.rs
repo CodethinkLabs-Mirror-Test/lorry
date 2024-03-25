@@ -9,44 +9,44 @@ use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
 #[derive(Debug, Error)]
 pub enum RemoveUnwantedFilesFailure {
-    #[error("Attempted to delete old worktree files from disk, but failed")]
+    #[error("Attempted to delete old work tree {worktree} files from disk, but failed: {source}")]
     DeleteOldWorktree {
         source: std::io::Error,
         worktree: PathBuf,
     },
 
-    #[error("Attempted to delete leftover woroktrees from previous runs, but failed")]
+    #[error("Attempted to delete leftover work trees {worktree} from previous runs, but failed: source: {source}")]
     CleanUpOldWorktree {
         source: CommandExecutionError,
         worktree: PathBuf,
     },
 
-    #[error("Attempted to prune worktree created by run of raw file importer, but failed")]
+    #[error("Attempted to prune work tree {worktree} created by run of raw file importer, but failed: {source}")]
     CleanUpNewWorktree {
         source: CommandExecutionError,
         worktree: PathBuf,
     },
 
-    #[error("Attempted delete worktree created by run of raw file importer, but failed")]
+    #[error("Attempted delete work tree {worktree} created by run of raw file importer, but failed: {source}")]
     DeleteNewWorktree {
         source: std::io::Error,
         worktree: PathBuf,
     },
 
-    #[error("Could not create a fresh worktree from the downstream repo")]
+    #[error("Could not create a fresh work tree {worktree} from the downstream repo: {source}")]
     CreateNewWorktree {
         source: CommandExecutionError,
         worktree: PathBuf,
     },
 
-    #[error("Could not remove the file from the git repository")]
+    #[error("Could not remove the file {file} from the git repository {repo}: {source}")]
     RemoveFromRepo {
         source: CommandExecutionError,
         file: String,
         repo: PathBuf,
     },
 
-    #[error("Could not remove an unwanted file from disk")]
+    #[error("Could not remove an unwanted file {file} from disk: {source}")]
     DeleteUnwantedFile {
         source: std::io::Error,
         file: PathBuf,
@@ -166,7 +166,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
         .await
     {
         Ok(_) => {}
-        //TODO couldn't we just track the number of deletions we make in the loop above and then we can treat this as a real error unstead of this uncertainty?
+        //TODO couldn't we just track the number of deletions we make in the loop above and then we can treat this as a real error instead of this uncertainty?
         Err(e) => {
             progress(
                 "Couldn't commit deletions. Perhaps there weren't any?",
