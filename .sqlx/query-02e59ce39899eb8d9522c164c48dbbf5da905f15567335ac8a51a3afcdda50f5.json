@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT job_id, path, exit,host ,disk_usage FROM jobs",
+  "describe": {
+    "columns": [
+      {
+        "name": "job_id",
+        "ordinal": 0,
+        "type_info": "Int64"
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "exit",
+        "ordinal": 2,
+        "type_info": "Int64"
+      },
+      {
+        "name": "host",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "disk_usage",
+        "ordinal": 4,
+        "type_info": "Int64"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "02e59ce39899eb8d9522c164c48dbbf5da905f15567335ac8a51a3afcdda50f5"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET output= (output || ?) WHERE job_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5744b1db5d6aee59e8168055519bb0848ecd99556de7f0d63f6b87dd8c428956"
+}

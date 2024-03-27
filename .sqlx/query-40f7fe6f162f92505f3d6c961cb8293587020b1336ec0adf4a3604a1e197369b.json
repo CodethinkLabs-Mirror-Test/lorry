@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM lorries WHERE path IS ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "40f7fe6f162f92505f3d6c961cb8293587020b1336ec0adf4a3604a1e197369b"
+}

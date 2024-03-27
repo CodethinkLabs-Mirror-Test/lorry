@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT * FROM time",
+  "describe": {
+    "columns": [
+      {
+        "name": "now",
+        "ordinal": 0,
+        "type_info": "Int64"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "54b0920ffe8993608a6725fe74a238e756d3a06f238cb37418ba9a81f4cd798e"
+}
