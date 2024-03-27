@@ -1,3 +1,9 @@
+pub mod index;
+pub mod read_config;
+pub mod read_job;
+pub mod read_jobs;
+pub mod read_spec;
+
 pub mod health_check;
 
 /// Give a list of all jobs that have been or are running, as well as status information on them.

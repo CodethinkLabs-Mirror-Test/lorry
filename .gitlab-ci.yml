@@ -1,5 +1,6 @@
 # CI for Lorry2
-
+variables:
+  SQLX_OFFLINE: "true"
 include:
   - project: "rust-ci/rust-ci"
     ref: "v0.3.1"

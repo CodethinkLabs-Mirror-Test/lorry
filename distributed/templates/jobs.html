@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block head %}
+{% endblock %}
+
+{% block content %}
+
+<h5> Mirror: {{ name }} </h5>
+
+<table>
+  <tr>
+    <th> id </th>
+    <th> started </th>
+    <th> runtime </th>
+    <th> exit_code </th>
+  </tr>
+
+{% for job in jobs %}
+<tr>
+  <td> <a href="/job/{{job.id}}">{{ job.id }}</a></td>
+  <td> {{ job.started|timestamp }} </td>
+  {% if let Some(ended) = job.ended %}
+  <td> {{ job.started|duration_between(ended) }} </td>
+  {% else %}
+  <td> <label>-</label> </td>
+  {% endif %}
+  {% if let Some(exit_code) = job.exit_code %}
+  <td>{{ exit_code|pretty_exit_code|safe }}</td>
+  {% else %}
+  <td><label>?</label></td>
+  {% endif %}
+</tr>
+{% endfor %}
+</table>
+{% endblock %}

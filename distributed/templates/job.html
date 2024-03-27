@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block head %}
+{% endblock %}
+
+{% block content %}
+{% if success %}
+<span class="badge" style="background-color: DarkGreen">Success</span>
+{% endif %}
+{% if failed %}
+<span class="badge" style="background-color: DarkRed">Failed</span>
+{% endif %}
+{% if let Some(ended) = ended %}
+<span class="badge" style="background-color: Grey">Runtime: {{ started|duration_between(ended) }}</span> </td>
+{% endif %}
+<br/>
+<br/>
+<pre>
+started = {{ started|timestamp }}
+path = {{ path }}
+exit_code = {{ exit_code }}
+</pre>
+<pre>
+{%- for line in output %}
+{{line}}
+{%- endfor -%}
+</pre>
+{% endblock %}
