@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE lorries SET purge_from_before = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "51ac7c85e53d583b1f3c79b8579e878fc4f2a4780a6e5c3e927a20c8d699a491"
+}
