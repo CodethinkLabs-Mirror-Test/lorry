@@ -51,6 +51,8 @@ pub struct ControllerState {
     metrics_registry: Arc<Mutex<Registry>>,
     total_lorries: Gauge,
     total_jobs: Gauge,
+    total_lorries_errors: Gauge,
+    total_jobs_errors: Gauge,
 }
 
 /// Concatenation of the major sub-components of the controller.
