@@ -1,3 +1,9 @@
+# 1.2.0 (https://gitlab.com/CodethinkLabs/lorry/lorry2/compare/v1.1.0...v1.2.0) (2024-04-03)
+
+### Features
+
+* Add error metrics to the controller. ([276fd8ed](https://gitlab.com/CodethinkLabs/lorry/lorry2/commit/276fd8edc725139ded499c78ea247d67cab987ff))
+
 # 1.1.0 (https://gitlab.com/CodethinkLabs/lorry/lorry2/compare/v1.0.1...v1.1.0) (2024-03-25)
 
 ### Bug Fixes
