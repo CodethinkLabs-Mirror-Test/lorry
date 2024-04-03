@@ -10,4 +10,4 @@ if [ ! -f ${DB_PATH} ]; then
 	cargo sqlx migrate run --source distributed/migrations --database-url "${DB_URL}"
 fi
 
-cargo sqlx prepare --workspace
+cargo sqlx prepare --workspace --database-url "${DB_URL}"

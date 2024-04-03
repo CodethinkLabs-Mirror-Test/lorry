@@ -12,7 +12,7 @@ ingress:
 
 lorry2:
   confgitUrl: http://gitlab-webservice-default.gitlab.svc:8181/lorry-testing/confgit.git
-  hostname: gitlab-webservice-default.gitlab.svc:8181
+  hostname: http://gitlab-webservice-default.gitlab.svc:8181
   gitlabPrivateToken: ${lorry_gitlab_group_pat}
   workerHostName: gitlab-gitlab-shell.gitlab.svc
   workerPort: 22
