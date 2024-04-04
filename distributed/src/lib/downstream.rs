@@ -2,7 +2,6 @@
 
 use crate::comms;
 use crate::hosts;
-use tracing::warn;
 use url::Url;
 
 /// Connection to a downstream host.
@@ -67,115 +66,14 @@ pub enum DownstreamSetup {
     },
 }
 
-//TODO perhaps clap::Parser will make this more consistent wrt how it is configured? i.e Make file and CLI the same
-#[derive(clap::Subcommand, Debug, serde::Deserialize)]
-#[serde(tag = "downstream")]
-pub enum PartialDownstreamSetup {
-    /// We don't want end-users to be able to select this option, it exists purely for testing purposes.
-    #[command(skip)]
-    #[serde(skip)]
-    Local {
-        base_dir: Option<std::path::PathBuf>,
-    },
-    /// Use a downstream git server running GitLab to host mirrors.
-    #[command(name = "gitlab")]
-    #[serde(rename = "gitlab")]
-    Gitlab {
-        /// The hostname of the server.
-        /// Please do not include a scheme identifier.
-        #[arg(long = "hostname")]
-        #[serde(rename = "hostname")]
-        hostname: Option<String>,
-
-        /// Visibility setting for the created repositories
-        #[arg(long = "visibility", value_enum)]
-        #[serde(rename = "visibility")]
-        downstream_visibility: Option<Visibility>,
-
-        /// Private access token to use for access to the GitLab API. Make sure that this has full access to the server you are mirroring to!
-        #[arg(long = "gitlab-private-token")]
-        #[serde(rename = "gitlab-private-token")]
-        private_token: Option<String>,
-
-        /// Permit insecure access to gitlab (ie http rather than https)
-        #[arg(long = "gitlab-insecure-http")]
-        #[serde(rename = "gitlab-insecure-http")]
-        insecure: Option<bool>,
-    },
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum DownstreamSetupError {
-    #[error("Local downstream was supplied no directory")]
-    NoBaseDir,
-
-    #[error("Remote downstream hostname not provided")]
-    MissingHostname,
-
-    #[error(
-        "Invalid downstream hostname {0}.
-If you have included a scheme/protocol: please remove it.
-If you have specified a path: lorry cannot currently handle this.
-Please open an issue at <https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues>.
-"
-    )]
-    InvalidHostname(String),
-
-    #[error("Remote downstream has not been given a valid visibility option for its mirrors")]
-    InvalidVisibility,
-
-    #[error("Remote downstream was not supplied an access token")]
-    NoToken,
-}
-
-impl TryFrom<PartialDownstreamSetup> for DownstreamSetup {
-    type Error = DownstreamSetupError;
-
-    fn try_from(value: PartialDownstreamSetup) -> Result<Self, Self::Error> {
-        match value {
-            PartialDownstreamSetup::Local { base_dir } => Ok(Self::Local {
-                base_dir: base_dir.ok_or(DownstreamSetupError::NoBaseDir)?,
-            }),
-            PartialDownstreamSetup::Gitlab {
-                hostname,
-                downstream_visibility,
-                private_token,
-                insecure,
-            } => {
-                let hostname = hostname.ok_or(DownstreamSetupError::MissingHostname)?;
-                let mut downstream_url = Url::parse(&format!("https://{hostname}"))
-                    .map_err(|_| DownstreamSetupError::InvalidHostname(hostname.clone()))?;
-                if downstream_url.path() != "/" {
-                    return Err(DownstreamSetupError::InvalidHostname(hostname));
-                }
-                if downstream_url.username() != "" || downstream_url.password().is_some() {
-                    warn!(
-                        "Lorry will ignore the authentication credentials provided in 'hostname': {}",
-                        downstream_url.authority()
-                    );
-                    downstream_url.set_password(None).unwrap();
-                    downstream_url.set_username("").unwrap();
-                }
-
-                Ok(Self::Gitlab {
-                    hostname: downstream_url,
-                    downstream_visibility: downstream_visibility
-                        .ok_or(DownstreamSetupError::InvalidVisibility)?,
-                    private_token: private_token.ok_or(DownstreamSetupError::NoToken)?,
-                    insecure: insecure.unwrap_or(false),
-                })
-            }
-        }
-    }
-}
-
 /// Visibility setting to use when creating a repo. While this is host-dependent,
 /// the current implementation should be lowest common denominator.
-#[derive(clap::ValueEnum, Copy, Clone, Debug, serde::Deserialize)]
+#[derive(clap::ValueEnum, Copy, Clone, Debug, serde::Deserialize, Default)]
 pub enum Visibility {
     #[serde(rename = "public")]
     Public,
 
+    #[default]
     #[serde(rename = "internal")]
     Internal,
 

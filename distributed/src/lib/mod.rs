@@ -36,6 +36,7 @@ pub mod read_config; //TODO it's only pub so we can test, find a way to make thi
 /// Mark jobs that have been running for too long as not running, to allow them to be scheduled again.
 pub mod remove_ghost_jobs;
 
+pub mod config;
 pub mod web;
 
 use crate::web::routes::report_errors::ErrorLog;
