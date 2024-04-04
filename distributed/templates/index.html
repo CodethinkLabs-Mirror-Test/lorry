@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block head %}
+{% endblock %}
+
+{% block content %}
+<table>
+  <tr>
+    <th>name</th>
+    <th>interval</th>
+    <th>timeout</th>
+    <th>last exit</th>
+    <th>status</th>
+  </tr>
+{% for lorry in lorries %}
+<tr>
+  <td> <a href="/jobs/{{lorry.path}}">{{ lorry.path }}</a>▪️ <a href="/spec/{{lorry.path}}">spec</a> </td>
+  <td> {{ lorry.interval|friendly_duration }} </td>
+  <td> {{ lorry.timeout|friendly_duration }} </td>
+  {% if let Some(exit_code) = lorry.last_exit_code %}
+  <td> {{ exit_code|pretty_exit_code|safe }} </td>
+  {% else %}
+  <td> ? </td>
+  {% endif %}
+  {% if lorry.running %}
+  <td><span class="badge" style="background-color: DarkGreen">Running</span></span></td>
+  {% else %}
+  <td><span class="badge" style="background-color: Grey">Idle</span></span></td>
+  {% endif %}
+<tr>
+{% endfor %}
+</table>
+{% endblock %}

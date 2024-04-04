@@ -7,8 +7,28 @@ use crate::comms;
 // FIXME: these abstractions leak
 use crate::web::routes::{list_jobs, report_errors};
 
-//TODO make DB not neccesairly be SQLite; we'd like to be able to use other DBs too!
-//TODO is it correct to keep the DB connection open at all times? Should we instead open and close and with each request? Not quite sure what the python code is doing
+/// models suitable for serialization in the UI
+pub mod models {
+    #[derive(Debug, Clone)]
+    pub struct Job {
+        pub id: i64,
+        pub path: String,
+        pub started: i64,
+        pub ended: Option<i64>,
+        pub exit_code: Option<i64>,
+        pub output: Option<String>,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct Lorry {
+        pub path: String,
+        pub interval: i64,
+        pub timeout: i64,
+        pub running: bool,
+        pub last_run: i64,
+        pub last_exit_code: Option<i64>,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct StateDatabase(SqlitePool);
@@ -73,6 +93,24 @@ impl StateDatabase {
                     purge_from_before: comms::TimeStamp::new(l.purge_from_before), //TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
                 }
                 .into()
+            })
+            .fetch_all(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+    }
+    #[tracing::instrument(skip_all)]
+    pub async fn get_all_lorries_info_simple(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
+        sqlx::query!("SELECT * FROM lorries ORDER BY (last_run + interval)")
+            .map(|l| models::Lorry {
+                path: l.path,
+                interval: l.interval,
+                timeout: l.lorry_timeout,
+                last_run: l.last_run,
+                running: false,
+                last_exit_code: l.last_run_exit,
             })
             .fetch_all(&self.0)
             .await
@@ -519,7 +557,7 @@ impl StateDatabase {
     pub(crate) async fn get_individual_job_records(
         &self,
     ) -> Result<Vec<list_jobs::JobResult>, sqlx::Error> {
-        sqlx::query!("SELECT job_id, path, exit, host, disk_usage FROM jobs")
+        sqlx::query!("SELECT job_id, path, exit,host ,disk_usage FROM jobs ORDER BY started DESC")
             .map(|r| list_jobs::JobResult {
                 id: comms::JobId::new(r.job_id),
                 path: r.path,
@@ -557,6 +595,48 @@ impl StateDatabase {
                 tracing::error!("DB operation failed:{}", e);
                 e
             })
+    }
+    #[tracing::instrument(skip_all)]
+    pub(crate) async fn get_mirror_jobs(
+        &self,
+        mirror_path: &str,
+    ) -> Result<Vec<models::Job>, sqlx::Error> {
+        // FIXME: Add support for pagination
+        sqlx::query!("SELECT job_id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY started DESC LIMIT 500 ", mirror_path)
+            .map(|r| models::Job {
+                id: r.job_id,
+                path: r.path,
+                started: r.started,
+                ended: r.ended,
+                exit_code: r.exit,
+                output: None,
+            })
+            .fetch_all(&self.0)
+            .await
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub(crate) async fn get_job_by_id(
+        &self,
+        job_id: i64,
+    ) -> Result<Option<models::Job>, sqlx::Error> {
+        // FIXME: Add support for pagination
+        sqlx::query!(
+            "SELECT job_id, path, started, ended, exit, output FROM jobs WHERE job_id = ?",
+            job_id
+        )
+        .fetch_one(&self.0)
+        .await
+        .map(|r| {
+            Some(models::Job {
+                id: r.job_id,
+                path: r.path,
+                started: r.started,
+                ended: r.ended,
+                exit_code: r.exit,
+                output: Some(r.output),
+            })
+        })
     }
 
     pub(crate) async fn set_last_run_time(

@@ -13,6 +13,8 @@ use tracing::{debug, error, info, Level};
 use sqlx::migrate::MigrateDatabase;
 use sqlx::Sqlite;
 
+pub mod error;
+pub mod filters;
 pub mod routes;
 
 use crate::comms::Communication;
@@ -128,8 +130,12 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         total_jobs_errors,
     };
 
-    //TODO should the POST endpoints perhaps be pub rather than pub(crate)? That way, their argument list would be made public in the docs
     let router = Router::new()
+        .route("/", get(routes::index::route))
+        .route("/config", get(routes::read_config::route))
+        .route("/spec/*name", get(routes::read_spec::route))
+        .route("/jobs/*name", get(routes::read_jobs::route))
+        .route("/job/:job_id", get(routes::read_job::route))
         .route(
             comms::StatusUpdate::PATH,
             post(update_lorry_status::update_lorry_status),

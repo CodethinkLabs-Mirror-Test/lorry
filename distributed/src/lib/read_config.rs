@@ -1,12 +1,16 @@
 use super::{now_in_secs, state_db::StateDatabase, ControllerSettings};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::{
+    fs::read_to_string,
     path::{Path, PathBuf},
     sync::Arc,
 };
 use tokio::time::{sleep_until, Instant};
 use tracing::{error, info};
 use utils::command_wrapper::CommandBuilder;
+
+use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 
 /// Periodically re-read the configuration
 #[tracing::instrument(skip_all)]
@@ -172,7 +176,7 @@ fn get_valid_lorry_specs(
 }
 
 const CONFIG_FILENAME: &str = "lorry-controller.conf";
-fn read_config_file(
+pub fn read_config_file(
     app_settings: &ControllerSettings,
 ) -> Result<Vec<Config>, Box<dyn std::error::Error + Send + Sync>> {
     let filename = app_settings.configuration_directory.join(CONFIG_FILENAME);
@@ -194,10 +198,45 @@ fn read_config_file(
     }
 }
 
+/// resolved configuration
+pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
+
+/// resolve the global configuration into all it's underlying lorry specs
+pub fn resolve(
+    app_settings: &ControllerSettings,
+) -> Result<Resolved, Box<dyn std::error::Error + Send + Sync>> {
+    let config = read_config_file(app_settings)?;
+    let mut results: Vec<(Config, BTreeMap<String, LorrySpec>)> = Vec::with_capacity(config.len());
+    for cfg in config {
+        match cfg {
+            Config::Lorries(lorry_cfg) => {
+                let mut inner: BTreeMap<String, LorrySpec> = BTreeMap::new();
+                for pattern in lorry_cfg.globs.iter() {
+                    let config_dir = app_settings
+                        .configuration_directory
+                        .to_str()
+                        .unwrap()
+                        .to_string();
+                    let target_glob = format!("{}/{}", config_dir, pattern);
+                    let specs = glob::glob(&target_glob)?;
+                    for path in specs {
+                        let path = path?;
+                        let spec = read_to_string(path.as_path())?;
+                        let lorry_spec = extract_lorry_specs(spec)?;
+                        inner.extend(lorry_spec);
+                    }
+                }
+                results.push((Config::Lorries(lorry_cfg), inner));
+            }
+        }
+    }
+    Ok(results)
+}
+
 //TODO  verify that we actually use other types, becuase looking at gnome it seems we don't
 /// Configuration block contained in `lorry-controller.conf`, specifying a set of mirrors
 /// and information about how to run them
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "type")]
 pub enum Config {
     #[serde(rename = "lorries")]
@@ -205,7 +244,7 @@ pub enum Config {
 }
 
 /// Configuration block corresponding to a set of lorry mirrors.
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LorryConfig {
     //TODO give default value of 1 day
     pub interval: super::comms::Interval,
@@ -304,4 +343,104 @@ async fn git_clone_confgit(
         )
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+
+    use std::fs::{create_dir_all, remove_dir_all, write};
+    use std::time::Duration;
+
+    use rand::{distributions::Alphanumeric, thread_rng, Rng};
+
+    use super::*;
+    use crate::downstream::Downstream;
+    use crate::hosts::local::LocalDownstream;
+
+    #[test]
+    fn test_config_resolve() {
+        let test_dir_name: String = thread_rng()
+            .sample_iter(&Alphanumeric)
+            .take(12)
+            .map(char::from)
+            .collect();
+        let test_dir_path = format!("./test-data/{}", test_dir_name);
+        let test_dir = Path::new(&test_dir_path);
+        create_dir_all(test_dir).unwrap();
+        write(
+            Path::new(&test_dir_path).join(Path::new("lorry-controller.conf")),
+            r#"[
+{
+    "type": "lorries",
+    "interval": "PT1H",
+    "timeout": "PT1H",
+    "prefix": "lorry-mirrors/hello",
+    "globs": [
+      "hello.lorry"
+    ]
+  },
+  {
+    "type": "lorries",
+    "interval": "PT1M",
+    "timeout": "PT1H",
+    "prefix": "lorry-mirrors/world",
+    "globs": [
+      "world.lorry"
+    ]
+  }
+]
+"#
+            .as_bytes(),
+        )
+        .unwrap();
+        write(
+            Path::new(&test_dir_path).join(Path::new("hello.lorry")),
+            r#"
+raw-files:
+  type: raw-file
+  urls:
+  - destination: hello/1.0 
+    url: https://example.org/hello-1.0.tar.xz
+"#
+            .as_bytes(),
+        )
+        .unwrap();
+        write(
+            Path::new(&test_dir_path).join(Path::new("world.lorry")),
+            r#"
+raw-files:
+  type: raw-file
+  urls:
+  - destination: world/1.0 
+    url: https://example.org/world-1.0.tar.xz
+"#
+            .as_bytes(),
+        )
+        .unwrap();
+
+        let settings = ControllerSettings {
+            downstream: Downstream::Local(LocalDownstream {
+                base_dir: test_dir.to_path_buf(),
+            }),
+            configuration_directory: test_dir.to_path_buf(),
+            confgit_url: String::new(),
+            confgit_branch: String::new(),
+            confgit_update_period: Duration::new(0, 0),
+            remove_ghost_period: Duration::new(0, 0),
+            log_level: None,
+        };
+
+        let resolved_config = resolve(&settings).unwrap();
+        assert!(resolved_config.len() == 2);
+        let first = resolved_config.first().unwrap();
+        let raw_files = first.1.get("raw-files").unwrap();
+        match raw_files {
+            LorrySpec::RawFiles(files) => {
+                let file_spec = files.urls.first().unwrap();
+                assert!(file_spec.url.to_string() == "https://example.org/hello-1.0.tar.xz")
+            }
+            _ => panic!("wrong lorry spec type"),
+        }
+        remove_dir_all(test_dir_path).unwrap()
+    }
 }

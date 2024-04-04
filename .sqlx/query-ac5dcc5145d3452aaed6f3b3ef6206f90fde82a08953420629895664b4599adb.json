@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT job_id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY started DESC LIMIT 500 ",
+  "describe": {
+    "columns": [
+      {
+        "name": "job_id",
+        "ordinal": 0,
+        "type_info": "Int64"
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "started",
+        "ordinal": 2,
+        "type_info": "Int64"
+      },
+      {
+        "name": "ended",
+        "ordinal": 3,
+        "type_info": "Int64"
+      },
+      {
+        "name": "exit",
+        "ordinal": 4,
+        "type_info": "Int64"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "ac5dcc5145d3452aaed6f3b3ef6206f90fde82a08953420629895664b4599adb"
+}
