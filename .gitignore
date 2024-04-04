@@ -16,3 +16,4 @@ Cargo.lock
 db
 
 test-data
+.gitlab-container
