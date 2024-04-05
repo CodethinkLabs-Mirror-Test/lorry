@@ -88,11 +88,11 @@ pub mod controller {
     }
 
     fn default_confgit_update_period() -> Duration {
-        duration("P2M").unwrap()
+        duration("PT2M").unwrap()
     }
 
     fn default_remove_ghost_period() -> Duration {
-        duration("P2M").unwrap()
+        duration("PT2M").unwrap()
     }
 
     pub fn load_str(config: &str) -> Result<Configuration, Error> {
