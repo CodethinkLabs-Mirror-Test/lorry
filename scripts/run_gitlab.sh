@@ -10,11 +10,11 @@ GITLAB_INSECURE_PASSWORD=insecure1111
 
 DOCKER="podman"
 IMAGE_NAME="docker.io/gitlab/gitlab-ce:$GITLAB_VERSION"
-GITLAB_HOME="$PWD/gitlab-container"
+GITLAB_HOME="$PWD/.gitlab-container"
 
 mkdir -p "$GITLAB_HOME/config"
 mkdir -p "$GITLAB_HOME/logs"
-mkdir -p "$GITLAB_HOME/gitlab/data"
+mkdir -p "$GITLAB_HOME/data"
 
 make_config() {
   printf "external_url \'http://127.0.0.1:$GITLAB_HTTP_PORT\';"
