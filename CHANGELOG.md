@@ -1,3 +1,16 @@
+# 2.0.0 (https://gitlab.com/CodethinkLabs/lorry/lorry2/compare/v1.1.0...v2.0.0) (2024-04-05)
+
+* Simplify controller configuration loading considerably ([56b6b77](https://gitlab.com/CodethinkLabs/lorry/lorry2/commit/56b6b778e650e8096f0ab1e9a8784e1bc7d05633))
+
+### Features
+
+* Implement human readable frontend for Lorry ([0e48985](https://gitlab.com/CodethinkLabs/lorry/lorry2/commit/0e48985136459469028a8ed843b5d617767d2fd3))
+
+### BREAKING CHANGES
+
+* The Gitlab hostname option must contain a valid URL e.g. https://gitlab.com
+
+
 # 1.2.0 (https://gitlab.com/CodethinkLabs/lorry/lorry2/compare/v1.1.0...v1.2.0) (2024-04-03)
 
 ### Features
