@@ -9,6 +9,49 @@ use crate::web::routes::{list_jobs, report_errors};
 
 /// models suitable for serialization in the UI
 pub mod models {
+
+    use std::fmt::Display;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    pub struct UnixTime(pub i64);
+
+    #[derive(Debug, Clone)]
+    /// status of the lorry as seen by the scheduler
+    pub enum Status {
+        /// The Lorry is actively working
+        Running,
+        /// The Lorry is ready to start
+        Ready,
+        /// The Lorry is idle and waiting
+        Idle,
+    }
+
+    impl Status {
+        /// create a new status object, NOTE: this is a copy of ready_to_run
+        /// in give_job.rs and may reflect a slightly different reality since
+        /// that function call will be ran at a later time
+        pub fn new(running: bool, last_run: UnixTime, interval: UnixTime) -> Self {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+            if running {
+                Status::Running
+            } else if last_run.0 + interval.0 <= now.as_secs() as i64 {
+                Status::Idle
+            } else {
+                Status::Ready
+            }
+        }
+    }
+
+    impl Display for Status {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Status::Running => f.write_str("Running"),
+                Status::Ready => f.write_str("Ready"),
+                Status::Idle => f.write_str("Idle"),
+            }
+        }
+    }
+
     #[derive(Debug, Clone)]
     pub struct Job {
         pub id: i64,
@@ -24,7 +67,7 @@ pub mod models {
         pub path: String,
         pub interval: i64,
         pub timeout: i64,
-        pub running: bool,
+        pub status: Status,
         pub last_run: i64,
         pub last_exit_code: Option<i64>,
     }
@@ -101,6 +144,7 @@ impl StateDatabase {
                 e
             })
     }
+
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info_simple(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
         sqlx::query!("SELECT * FROM lorries ORDER BY (last_run + interval)")
@@ -109,7 +153,11 @@ impl StateDatabase {
                 interval: l.interval,
                 timeout: l.lorry_timeout,
                 last_run: l.last_run,
-                running: false,
+                status: models::Status::new(
+                    l.running_job.is_some_and(|running| running > 0),
+                    models::UnixTime(l.last_run),
+                    models::UnixTime(l.interval),
+                ),
                 last_exit_code: l.last_run_exit,
             })
             .fetch_all(&self.0)
