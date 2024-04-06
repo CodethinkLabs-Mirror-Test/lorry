@@ -1,0 +1,13 @@
+[package]
+name = "lorry"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+clap = "4.5.4"
+tokio = { version = "1.37.0", features = ["full"] }
+mirrorlib = {path = "../mirrorlib"}
+
+[[bin]]
+name = "lorry"
+path = "src/main.rs"

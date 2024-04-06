@@ -2,6 +2,8 @@
 resolver = "2"
 
 members = [
+    "lorry",
+    "mirrorlib",
     "workerlib",
     "distributed",
     "logging"
