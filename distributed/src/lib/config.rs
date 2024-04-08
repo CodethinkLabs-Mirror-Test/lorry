@@ -17,7 +17,7 @@ use crate::downstream::Visibility;
 pub enum Error {
     #[error("IO Error")]
     Io(#[from] IoError),
-    #[error("Serialization Error")]
+    #[error("Serialization Error: {0}")]
     Serialization(#[from] SerializationError),
 }
 
