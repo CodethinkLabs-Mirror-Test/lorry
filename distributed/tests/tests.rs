@@ -379,6 +379,7 @@ async fn one_mirror_one_job() {
                 url: upstream.to_str().unwrap().to_string(),
                 check_ssl_certificates: false,
                 refspecs: None,
+                lfs: None,
             });
 
             let mut b = std::collections::BTreeMap::new();
@@ -400,6 +401,7 @@ async fn one_mirror_one_job() {
                     .unwrap()
                     .to_string()],
                 timeout: distributed::comms::Interval::new(60),
+                lfs: None,
             },
         )],
     );
@@ -525,6 +527,7 @@ async fn purge() {
                 url: upstream.to_str().unwrap().to_string(),
                 check_ssl_certificates: false,
                 refspecs: None,
+                lfs: None,
             });
 
             let mut b = std::collections::BTreeMap::new();
@@ -546,6 +549,7 @@ async fn purge() {
                     .unwrap()
                     .to_string()],
                 timeout: distributed::comms::Interval::new(60),
+                lfs: None,
             },
         )],
     );
@@ -792,6 +796,7 @@ async fn remove_ghost_jobs() {
                 url: upstream.to_str().unwrap().to_string(),
                 check_ssl_certificates: false,
                 refspecs: None,
+                lfs: None,
             });
 
             let mut b = std::collections::BTreeMap::new();
@@ -815,6 +820,7 @@ async fn remove_ghost_jobs() {
                     .unwrap()
                     .to_string()],
                 timeout: distributed::comms::Interval::new(60),
+                lfs: None,
             },
         )],
     );
@@ -1011,6 +1017,7 @@ async fn error_logging() {
                 url: upstream.to_str().unwrap().to_string(),
                 check_ssl_certificates: false,
                 refspecs: None,
+                lfs: None,
             });
 
             let mut b = std::collections::BTreeMap::new();
@@ -1034,6 +1041,7 @@ async fn error_logging() {
                     .unwrap()
                     .to_string()],
                 timeout: distributed::comms::Interval::new(60),
+                lfs: None,
             },
         )],
     );

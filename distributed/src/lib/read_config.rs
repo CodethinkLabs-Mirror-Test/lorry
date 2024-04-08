@@ -134,6 +134,14 @@ async fn add_matching_lorries_to_statedb(
             }
         })
         .flat_map(|b| b.into_iter())
+        .map(|(name, mut spec)| {
+            if let LorrySpec::Git(ref mut single_lorry) = spec {
+                if single_lorry.lfs.is_none() {
+                    single_lorry.lfs = l.lfs;
+                }
+            }
+            (name, spec)
+        })
         .collect::<Vec<_>>();
     tracing::debug!("read lorry specs: {:?}", lorry_specs);
     //TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
@@ -254,6 +262,7 @@ pub struct LorryConfig {
     //TODO is this value even used anywhere?
     //If not, we should drop it from the DB too
     pub timeout: super::comms::Interval,
+    pub lfs: Option<bool>,
 }
 
 #[derive(thiserror::Error, Debug)]

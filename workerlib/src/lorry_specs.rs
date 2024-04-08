@@ -25,6 +25,7 @@ pub struct SingleLorry {
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
     pub refspecs: Option<Vec<String>>,
+    pub lfs: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -70,7 +71,7 @@ fn lorries_extract() {
     url: https://gitlab.com/CodethinkLabs/lorry/lorry.git
   ";
 
-    let extraced = extract_lorry_specs(lorry_dot_lorry).unwrap();
+    let extracted = extract_lorry_specs(lorry_dot_lorry).unwrap();
 
     let mut correct: BTreeMap<String, LorrySpec> = BTreeMap::new();
     correct.insert(
@@ -79,9 +80,10 @@ fn lorries_extract() {
             url: "https://gitlab.com/CodethinkLabs/lorry/lorry.git".to_string(),
             check_ssl_certificates: true,
             refspecs: None,
+            lfs: None,
         }),
     );
-    assert_eq!(extraced, correct);
+    assert_eq!(extracted, correct);
 }
 
 #[test]
