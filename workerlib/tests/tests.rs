@@ -693,7 +693,7 @@ async fn keep_multiple_backups_off() {
 }
 
 #[tokio::test]
-async fn push_mirror_downstream() {
+async fn push_mirror_downstream_with_lfs() {
     //this should result in the repo being pushed to the downstream
     let upstream_dir = create_upstream(false);
 
@@ -723,6 +723,7 @@ async fn push_mirror_downstream() {
     let lorry = &extract_lorry_specs(format!(
         "test:
     type: git
+    lfs: true
     url: file://{}",
         upstream_dir.path().to_str().unwrap()
     ))

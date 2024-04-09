@@ -287,17 +287,21 @@ async fn push_to_mirror_server(
     )
     .await;
 
-    if let Err(err) = CommandBuilder::new("git")
-        .args(&["lfs", "install", "--local"])
-        .execute(active_repo, debug)
-        .await
-    {
-        logging::debug(
-            format!("Worker unable to push lfs objects: {err}"),
-            &arguments.transmitter,
-        )
-        .await;
-    }
+    if let LorrySpec::Git(git_spec) = lorry_details {
+        if git_spec.lfs.is_some_and(|lfs| lfs) {
+            if let Err(err) = CommandBuilder::new("git")
+                .args(&["lfs", "install", "--local"])
+                .execute(active_repo, debug)
+                .await
+            {
+                logging::debug(
+                    format!("Worker unable to push lfs objects: {err}"),
+                    &arguments.transmitter,
+                )
+                .await;
+            }
+        };
+    };
 
     CommandBuilder::new("git")
         .arg("push")
