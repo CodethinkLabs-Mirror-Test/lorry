@@ -34,11 +34,10 @@ pub struct ControllerSettings {
 
     /// When the server updates its configuration, it does so by mirroring the config repository into this folder.
     pub configuration_directory: PathBuf,
-
-    /// Git URL/path pointing to a git repository containing the server configuration. When instructed to update configuration, the server will
-    /// git pull from the git repository located here.
-    pub confgit_url: String, //TODO make it a URL type? While I don't think anyone is using a local filesystem config in production, it *is* useful for testing to allow for local repos.
-
+    /// If provided the configuration will be cloned from the URL into the
+    /// configuration_directory otherwise lorry configuration will be read
+    /// directly from the configuration_directory.
+    pub confgit_url: Option<String>,
     /// Inspect the branch with this name when pulling in `confgit_url` for configuration files.
     pub confgit_branch: String,
 

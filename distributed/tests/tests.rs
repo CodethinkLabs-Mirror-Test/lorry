@@ -420,7 +420,7 @@ async fn one_mirror_one_job() {
         .await
         .unwrap(),
         configuration_directory: controller_config_dir,
-        confgit_url: confgit_dir.to_str().unwrap().to_string(),
+        confgit_url: Some(confgit_dir.to_str().unwrap().to_string()),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
         remove_ghost_period: Duration::from_secs(120),
@@ -568,7 +568,7 @@ async fn purge() {
         .await
         .unwrap(),
         configuration_directory: controller_config_dir,
-        confgit_url: confgit_dir.to_str().unwrap().to_string(),
+        confgit_url: Some(confgit_dir.to_str().unwrap().to_string()),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
         remove_ghost_period: Duration::from_secs(120),
@@ -833,7 +833,7 @@ async fn remove_ghost_jobs() {
     let controller_config_dir = controller_dir.join("config");
     let app_settings = ControllerSettings {
         configuration_directory: controller_config_dir,
-        confgit_url: confgit_dir.to_str().unwrap().to_string(),
+        confgit_url: Some(confgit_dir.to_str().unwrap().to_string()),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
         remove_ghost_period: Duration::from_secs(5),
@@ -1054,7 +1054,7 @@ async fn error_logging() {
     let controller_config_dir = controller_dir.join("config");
     let app_settings = ControllerSettings {
         configuration_directory: controller_config_dir,
-        confgit_url: confgit_dir.to_str().unwrap().to_string(),
+        confgit_url: Some(confgit_dir.to_str().unwrap().to_string()),
         confgit_branch: workerlib::DEFAULT_BRANCH_NAME.to_string(),
         confgit_update_period: Duration::from_secs(120),
         remove_ghost_period: Duration::from_secs(120),

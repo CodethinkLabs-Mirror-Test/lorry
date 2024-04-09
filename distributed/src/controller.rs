@@ -26,17 +26,24 @@ struct ControllerCommandLineArguments {
 /// it to a Url object with `https` as the default scheme.
 // It would be nice in the future to check no credentials or path was provided
 // either.
-fn parse_hostname(hostname: &str) -> Result<Url, String> {
+fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
     // Confirm that no scheme has been specified in hostname
     if let Ok(tmp_url) = Url::parse(hostname) {
         if tmp_url.host().is_some() {
             return Err(format!("It looks like you've specified a scheme in `hostname` in the controller config - please do not!: {hostname}"));
         }
     }
+
     // Use https as default here. Swapping out for http or ssh is handled in
     // `distributed::minion::run_job` (at time of writing)
-    Url::parse(&format!("https:{}", hostname))
-        .map_err(|e| format!("failed to parse hostname {hostname}: {e}"))
+    if insecure {
+        eprintln!("WARNING: communicating over plain text, do not use this in production");
+        Url::parse(&format!("http:{}", hostname))
+            .map_err(|e| format!("failed to parse hostname {hostname}: {e}"))
+    } else {
+        Url::parse(&format!("https:{}", hostname))
+            .map_err(|e| format!("failed to parse hostname {hostname}: {e}"))
+    }
 }
 
 #[tokio::main]
@@ -52,7 +59,7 @@ async fn main() {
         }
     };
 
-    let hostname = match parse_hostname(&config.hostname) {
+    let hostname = match parse_hostname(&config.hostname, config.insecure) {
         Ok(hostname) => hostname,
         Err(err) => panic!("failed to load controller config:\n{err}",),
     };
@@ -62,8 +69,8 @@ async fn main() {
         DownstreamSetup::Gitlab {
             hostname,
             downstream_visibility: config.visibility,
-            private_token: config.gitlab_private_token,
-            insecure: config.gitlab_insecure_http,
+            private_token: config.gitlab_private_token.expect("token not set"),
+            insecure: config.insecure,
         },
     )
     .await
@@ -93,11 +100,11 @@ async fn main() {
 mod tests {
     #[test]
     fn test_parse_hostname() {
-        assert!(super::parse_hostname("https://archlinux.org/").is_err());
-        assert!(super::parse_hostname("archlinux.org/").is_ok());
-        assert!(super::parse_hostname("archlinux.org:909").is_ok());
+        assert!(super::parse_hostname("https://archlinux.org/", false).is_err());
+        assert!(super::parse_hostname("archlinux.org/", false).is_ok());
+        assert!(super::parse_hostname("archlinux.org:909", false).is_ok());
 
-        assert!(super::parse_hostname("name:secret@archlinux.org:909").is_ok());
-        assert!(super::parse_hostname("archlinux.org:909/hello").is_ok());
+        assert!(super::parse_hostname("name:secret@archlinux.org:909", false).is_ok());
+        assert!(super::parse_hostname("archlinux.org:909/hello", false).is_ok());
     }
 }

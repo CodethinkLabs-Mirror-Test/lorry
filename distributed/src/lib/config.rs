@@ -1,3 +1,4 @@
+use std::env::var;
 use std::fs::read_to_string;
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,8 @@ pub enum Error {
     Io(#[from] IoError),
     #[error("Serialization Error: {0}")]
     Serialization(#[from] SerializationError),
+    #[error("Required Value is Missing: {0}")]
+    RequiredValue(String),
 }
 
 pub mod controller {
@@ -32,9 +35,10 @@ pub mod controller {
         /// endpoint is called. Initially, this is not read, and the endpoint must be called for controller
         /// to read in the configuration. This includes information about what we want to mirror.
         pub configuration_directory: PathBuf,
-        /// Get the configuration git repo from this git URL; it will be mirrored to `configuration-directory`.
-        /// This can be a local git repository or a remote; so long as it is a git repo.
-        pub confgit_url: String,
+        /// A URL representing a remote Lorry configuration in a Git repository.
+        /// If the URL is not specified the configuration will be read directly
+        /// from configuration_directory.
+        pub confgit_url: Option<String>,
         #[serde(default = "self::default_confgit_branch")]
         pub confgit_branch: String,
         /// The period between lorry's attempt to re-read the confgit
@@ -66,10 +70,15 @@ pub mod controller {
         #[serde(default)]
         pub visibility: Visibility,
         #[serde(rename = "gitlab-private-token")]
-        pub gitlab_private_token: String,
+        /// Private token for use with Gitlab. NOTE that if this value is not
+        /// set Lorry will check for an environment variable named LORRY_GITLAB_PRIVATE_TOKEN
+        /// and if that is not specified crash the server.
+        pub gitlab_private_token: Option<String>,
         #[serde(default)]
         #[serde(rename = "gitlab-insecure-http")]
-        pub gitlab_insecure_http: bool,
+        /// if enabled non-tls communication will be prefered (useful for
+        /// development or testing purposes only).
+        pub insecure: bool,
     }
 
     // default configuration values
@@ -95,7 +104,16 @@ pub mod controller {
     }
 
     pub fn load_str(config: &str) -> Result<Configuration, Error> {
-        let cfg = toml::from_str(config)?;
+        let mut cfg: Configuration = toml::from_str(config)?;
+        // prefer the environment variable over the configuration value
+        // if it is present. If the value is not set then crash.
+        let gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
+        if let Some(token) = gitlab_private_token {
+            cfg.gitlab_private_token = Some(token);
+        }
+        if cfg.gitlab_private_token.is_none() {
+            return Err(Error::RequiredValue("gitlab-private-token".to_string()));
+        }
         Ok(cfg)
     }
 
@@ -136,7 +154,10 @@ mod test {
             config.configuration_directory,
             Path::new("/config/go/here").to_path_buf()
         );
-        assert_eq!(config.confgit_url, "/come/git/your/config".to_string());
+        assert_eq!(
+            config.confgit_url.unwrap(),
+            "/come/git/your/config".to_string()
+        );
         assert_eq!(config.confgit_update_period, "PT30H".parse().unwrap());
         assert_eq!(config.remove_ghost_period, "PT20S".parse().unwrap());
         assert_eq!(config.confgit_branch, "hi/im/a/branch".to_string());

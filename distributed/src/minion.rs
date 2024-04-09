@@ -1,9 +1,8 @@
-use std::{path::PathBuf, process::ExitCode};
+use std::{env::var, path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use distributed::minion::MinionArguments;
 use serde::Deserialize;
-use thiserror::Error;
 use tracing::error;
 
 #[derive(Parser, Debug, Deserialize, Clone)]
@@ -56,18 +55,9 @@ struct MinionCommandLineArgs {
     lorry_config_file: Option<PathBuf>,
 }
 
-#[derive(Error, Debug)]
-enum MinionError {
-    #[error("You must provide *both* a username and private-token in the minion config to mirror via https.
-NOTE you don't need to provide any auth for ssh.")]
-    InvalidAuth,
-}
-
-impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
-    type Error = MinionError;
-    fn try_from(
-        value: MinionCommandLineArgs,
-    ) -> Result<(MinionArguments, logging::Receiver), Self::Error> {
+// TODO: migrate worker into lib/config.rs
+impl From<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
+    fn from(value: MinionCommandLineArgs) -> (MinionArguments, logging::Receiver) {
         let config_fragments = value
             .lorry_config_file
             .map(|p| {
@@ -85,7 +75,7 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
             .into_iter()
             .chain(std::iter::once(value.settings));
         let (acc, rx) = MinionArguments::base();
-        let conf = config_fragments.fold(acc, |acc, cur| MinionArguments {
+        let mut conf = config_fragments.fold(acc, |acc, cur| MinionArguments {
             mirroring_settings: workerlib::Arguments {
                 working_area: cur
                     .settings
@@ -137,25 +127,20 @@ impl TryFrom<MinionCommandLineArgs> for (MinionArguments, logging::Receiver) {
                 .unwrap_or(acc.sleep),
         });
 
-        match (&conf.username, &conf.private_token) {
-            (Some(_), Some(_)) => (),
-            (None, None) => (),
-            _ => return Err(MinionError::InvalidAuth),
-        };
+        // try to load from env before crashing
+        if conf.private_token.is_none() {
+            if let Ok(private_token) = var("LORRY_GITLAB_PRIVATE_TOKEN") {
+                conf.private_token = Some(private_token)
+            }
+        }
 
-        Ok((conf, rx))
+        (conf, rx)
     }
 }
 
 #[tokio::main]
 pub async fn main() -> ExitCode {
-    let (args, mut rx) = match MinionCommandLineArgs::parse().try_into() {
-        Ok(out) => out,
-        Err(e) => {
-            error!("Minion failed: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let (args, mut rx) = MinionCommandLineArgs::parse().into();
     tracing_subscriber::fmt()
         .with_file(true)
         .with_line_number(true)
