@@ -71,9 +71,13 @@ pub fn timestamp<T: Display>(s: T) -> Result<String> {
 
 pub fn friendly_time<T: Display>(s: T) -> Result<String> {
     let seconds = get_i64(s)?;
-    match DateTime::from_timestamp(seconds, 0) {
-        Some(timestamp) => Ok(friendly(timestamp.timestamp())),
-        None => Ok(String::from("?")),
+    if seconds > 0 {
+        match DateTime::from_timestamp(seconds, 0) {
+            Some(timestamp) => Ok(friendly(timestamp.timestamp())),
+            None => Ok(String::from("?")),
+        }
+    } else {
+        Ok(String::from("?"))
     }
 }
 
@@ -103,5 +107,20 @@ pub fn pretty_exit_code<T: Display>(code_str: T) -> Result<String> {
             r#"<span class="badge" style="background-color: DarkRed">Failure:{}</span>"#,
             exit_code,
         ))
+    }
+}
+
+pub fn pretty_status<T: Display>(status: T) -> Result<String> {
+    match status.to_string().as_str() {
+        "Running" => Ok(
+            r#"<span class="badge" style="background-color: DarkGreen">Running</span>"#.to_string(),
+        ),
+        "Ready" => Ok(
+            r#"<span class="badge" style="background-color: DarkBlue">Ready</span>"#.to_string(),
+        ),
+        "Idle" => {
+            Ok(r#"<span class="badge" style="background-color: DarkGray">Idle</span>"#.to_string())
+        }
+        status => Ok(format!(r#"<span class="badge">{}</span>"#, status)),
     }
 }
