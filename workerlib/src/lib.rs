@@ -336,6 +336,7 @@ async fn try_mirror(
             url,
             check_ssl_certificates,
             refspecs,
+            lfs,
         }) => git_mirror::fetch_git_repo(
             temp_repo,
             url,
@@ -345,6 +346,7 @@ async fn try_mirror(
                 *check_ssl_certificates,
             ),
             refspecs.to_owned(),
+            *lfs,
         )
         .await
         .map_err(MirroringError::GitMirrorFailed)
@@ -360,6 +362,7 @@ async fn try_mirror(
             url: _,
             check_ssl_certificates: _,
             refspecs: _,
+            lfs: _,
         }) => Err(MirroringError::LorryTypeNotImplemented),
     }?;
     if arguments.repack {

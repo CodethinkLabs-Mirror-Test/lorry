@@ -141,7 +141,7 @@ async fn get_repo_metadata(
     Ok(metadata)
 }
 
-//TODO this fn is a mess of repeadly matching the same thing, clean it up...
+//TODO this fn is a mess of repeatedly matching the same thing, clean it up...
 //TODO This is a source of a frustrating amount of Option<>s,
 async fn get_single_repo_metadata(
     lorry_spec: &workerlib::LorrySpec,
@@ -153,12 +153,14 @@ async fn get_single_repo_metadata(
             url,
             check_ssl_certificates: _,
             refspecs: _,
+            lfs: _,
         }) => Some(url),
         workerlib::LorrySpec::RawFiles(_) => None,
         workerlib::LorrySpec::Tarball(SingleLorry {
             url,
             check_ssl_certificates: _,
             refspecs: _,
+            lfs: _,
         }) => Some(url),
     }; //TODO python code has .strip(): is that necessary or just defensive?
 

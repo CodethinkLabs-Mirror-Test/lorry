@@ -1,6 +1,5 @@
 use crate::{Arguments, InternalGitDirectory};
 use futures::Future;
-use std::path::Path;
 use thiserror::Error;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
@@ -16,28 +15,6 @@ pub enum GitMirrorError {
     Command(#[from] CommandExecutionError),
 }
 
-/// Parse a vector of refspecs into matching refs in the local repo. Supports
-/// globbing. If a refspec is of the form `+asdf:asdf` then only the local
-/// refspec is used (i.e. what comes after the colon)
-async fn parse_refspecs<F: Future<Output = ()>>(
-    git_repo: impl AsRef<Path>,
-    refspecs: &[String],
-    debug: impl Fn(String) -> F + Copy,
-) -> Result<Vec<String>, GitMirrorError> {
-    let (stdout, _) = CommandBuilder::new("git")
-        .args(&["for-each-ref", "--format=\"%(refname)\""])
-        .args(
-            &refspecs
-                .iter()
-                .map(|r| r.split(':').last().unwrap())
-                .collect::<Vec<_>>(),
-        )
-        .execute(git_repo, debug)
-        .await?;
-    // Annoyingly the stdout gets wrapped in quotes so we have to remove them
-    Ok(stdout.lines().map(|r| r.replace('"', "")).collect())
-}
-
 /// mirrors a git repo by pulling down the upstream.
 pub(crate) async fn fetch_git_repo(
     git_repo: &InternalGitDirectory,
@@ -45,6 +22,7 @@ pub(crate) async fn fetch_git_repo(
     args: &Arguments,
     check_certificates: bool,
     refspecs: Option<Vec<String>>,
+    lfs: Option<bool>,
 ) -> Result<(), GitMirrorError> {
     let debug = |s: String| async move { logging::debug(&s, &args.transmitter).await };
 
@@ -74,15 +52,16 @@ pub(crate) async fn fetch_git_repo(
             upstream: upstream_url.to_owned(),
         })?;
 
-    if let Err(err) =
-        fetch_lfs_objects(git_repo, debug, upstream_url, refspecs, check_certificates).await
-    {
-        logging::debug(
-            format!("Failed to fetch LFS objects: {err}"),
-            &args.transmitter,
-        )
-        .await;
-    };
+    if lfs.unwrap_or(true) {
+        if let Err(err) = fetch_lfs_objects(git_repo, debug, upstream_url, check_certificates).await
+        {
+            logging::debug(
+                format!("Failed to fetch LFS objects for {upstream_url}: {err}"),
+                &args.transmitter,
+            )
+            .await;
+        };
+    }
     Ok(())
 }
 
@@ -90,25 +69,20 @@ async fn fetch_lfs_objects<F: Future<Output = ()>>(
     git_repo: &InternalGitDirectory,
     debug: impl Fn(String) -> F + Copy,
     upstream_url: &str,
-    refspecs: Vec<String>,
     check_certificates: bool,
 ) -> Result<(), GitMirrorError> {
     CommandBuilder::new("git")
         .args(&["lfs", "install", "--local"])
         .execute(git_repo, debug)
         .await?;
-    let mut c = CommandBuilder::new("git")
-        .args(&[
-            "-c",
-            "gc.autodetach=false",
-            "lfs",
-            "fetch",
-            "--prune",
-            upstream_url,
-        ])
-        // git-lfs-fetch can't handle proper refspecs with wildcards so we have
-        // to parse them first
-        .args(&parse_refspecs(git_repo, &refspecs, debug).await?);
+    let mut c = CommandBuilder::new("git").args(&[
+        "-c",
+        "gc.autodetach=false",
+        "lfs",
+        "fetch",
+        "--all",
+        upstream_url,
+    ]);
     if !check_certificates {
         c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
     }

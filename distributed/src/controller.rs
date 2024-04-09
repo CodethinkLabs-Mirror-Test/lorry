@@ -25,7 +25,13 @@ async fn main() {
     let args = ControllerCommandLineArguments::parse();
 
     let config_path = args.config_file.unwrap_or("controller.conf".into());
-    let config = load(config_path.as_path()).expect("failed to load configuration");
+    let config = match load(config_path.as_path()) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("failed to load controller config:\n{err}");
+            return;
+        }
+    };
 
     // only gitlab is currently supported
     let downstream = async_convert::TryInto::<distributed::downstream::Downstream>::try_into(
