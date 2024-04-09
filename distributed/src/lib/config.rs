@@ -33,9 +33,10 @@ pub mod controller {
         /// endpoint is called. Initially, this is not read, and the endpoint must be called for controller
         /// to read in the configuration. This includes information about what we want to mirror.
         pub configuration_directory: PathBuf,
-        /// Get the configuration git repo from this git URL; it will be mirrored to `configuration-directory`.
-        /// This can be a local git repository or a remote; so long as it is a git repo.
-        pub confgit_url: String,
+        /// A URL representing a remote Lorry configuration in a Git repository.
+        /// If the URL is not specified the configuration will be read directly
+        /// from configuration_directory.
+        pub confgit_url: Option<String>,
         #[serde(default = "self::default_confgit_branch")]
         pub confgit_branch: String,
         /// The period between lorry's attempt to re-read the confgit
@@ -137,7 +138,10 @@ mod test {
             config.configuration_directory,
             Path::new("/config/go/here").to_path_buf()
         );
-        assert_eq!(config.confgit_url, "/come/git/your/config".to_string());
+        assert_eq!(
+            config.confgit_url.unwrap(),
+            "/come/git/your/config".to_string()
+        );
         assert_eq!(config.confgit_update_period, "PT30H".parse().unwrap());
         assert_eq!(config.remove_ghost_period, "PT20S".parse().unwrap());
         assert_eq!(config.confgit_branch, "hi/im/a/branch".to_string());

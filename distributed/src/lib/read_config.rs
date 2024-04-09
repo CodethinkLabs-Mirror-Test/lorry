@@ -17,6 +17,8 @@ use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 #[tracing::instrument(skip_all)]
 pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: &ControllerSettings) {
     loop {
+        // TODO: When not using a remote git repository for configuration inotify
+        // style file watching should be used instead of polling.
         let start = Instant::now();
         match read_config(&pool, app_settings).await {
             Ok(_) => info!("Controller successfully re-read confgit"),
@@ -43,7 +45,6 @@ async fn read_config(
     get_confgit(app_settings)
         .await
         .map_err(ReadConfigError::FailedToFetchConfgit)?;
-
     let config_obj = match read_config_file(app_settings) {
         Ok(v) => Ok(v),
         Err(e) => Err(ReadConfigError::FailedToReadConfigFile(e)),
@@ -305,17 +306,33 @@ async fn get_confgit(
     app_settings: &ControllerSettings,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let confdir = &app_settings.configuration_directory;
-    if !confdir.exists() {
-        git_clone_confgit(app_settings, confdir).await
-    } else {
-        update_confgit(app_settings, confdir).await
+    if let Some(config_url) = &app_settings.confgit_url {
+        if confdir.exists() {
+            update_confgit(
+                config_url,
+                &app_settings.confgit_branch,
+                &app_settings.configuration_directory,
+            )
+            .await?
+        } else {
+            git_clone_confgit(
+                config_url,
+                &app_settings.confgit_branch,
+                &app_settings.configuration_directory,
+            )
+            .await?
+        }
     }
+    // nothing to do
+    Ok(())
 }
 #[tracing::instrument(skip_all)]
 async fn update_confgit(
-    app_settings: &ControllerSettings,
+    _config_url: &str,
+    config_branch: &str,
     confdir: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // FIXME: if the config_url changes you need to change the origin
     tracing::info!("Updating CONFGIT in {:?}", &confdir);
 
     CommandBuilder::new("git")
@@ -333,11 +350,7 @@ async fn update_confgit(
         .execute(&confdir, |s| async move { tracing::debug!(s) })
         .await?;
     CommandBuilder::new("git")
-        .args(&[
-            "reset",
-            "--hard",
-            &format!("origin/{}", &app_settings.confgit_branch),
-        ])
+        .args(&["reset", "--hard", &format!("origin/{}", &config_branch)])
         .execute(&confdir, |s| async move { tracing::debug!(s) })
         .await?;
 
@@ -346,16 +359,15 @@ async fn update_confgit(
 
 #[tracing::instrument(skip_all)]
 async fn git_clone_confgit(
-    app_settings: &ControllerSettings,
+    config_url: &str,
+    config_branch: &str,
     confdir: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let url = &app_settings.confgit_url;
-    let branch = &app_settings.confgit_branch;
-    tracing::info!("Cloning {} to {:?}", url, &confdir);
+    tracing::info!("Cloning {} to {:?}", config_url, confdir);
     CommandBuilder::new("git")
         .args(&["clone", "-b"])
-        .arg(branch)
-        .arg(url)
+        .arg(config_branch)
+        .arg(config_url)
         .arg(confdir)
         .execute(
             std::env::current_dir()?,
@@ -468,7 +480,7 @@ mod tests {
                 base_dir: test_dir.to_path_buf(),
             }),
             configuration_directory: test_dir.to_path_buf(),
-            confgit_url: String::new(),
+            confgit_url: None,
             confgit_branch: String::new(),
             confgit_update_period: Duration::new(0, 0),
             remove_ghost_period: Duration::new(0, 0),
