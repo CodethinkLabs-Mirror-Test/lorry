@@ -2,6 +2,7 @@ use super::{now_in_secs, state_db::StateDatabase, ControllerSettings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::{
+    fmt::Write,
     fs::read_to_string,
     path::{Path, PathBuf},
     sync::Arc,
@@ -81,8 +82,11 @@ async fn read_config(
 
 #[derive(thiserror::Error, Debug)]
 enum AddLorryToDbError {
-    #[error("DB transation failed")]
+    #[error("DB transaction failed: {0}")]
     DBOperationFailed(sqlx::Error),
+
+    #[error("DB addition failed due to config: {0}")]
+    Config(#[from] ReadConfigError),
 }
 
 #[tracing::instrument(skip_all)]
@@ -114,7 +118,7 @@ async fn add_matching_lorries_to_statedb(
     let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
 
     //TODO sort `filenames` rather than just iterating over it. Then again, is that strictly necessary?
-    let mut lorry_specs = read_spec_files(filenames, l.lfs);
+    let mut lorry_specs = read_spec_files(filenames, l.lfs)?;
     tracing::debug!("read lorry specs: {:?}", lorry_specs);
     //TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
     lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
@@ -133,8 +137,7 @@ async fn add_matching_lorries_to_statedb(
             .await
             .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a single object?
 
-        //Ok::<_, AddLorryToDbError>(path)
-        Ok(path)
+        Ok::<_, AddLorryToDbError>(path)
     });
 
     let added_paths = futures::future::join_all(added_paths)
@@ -147,27 +150,21 @@ async fn add_matching_lorries_to_statedb(
         .collect::<std::collections::HashSet<_>>())
 }
 
-fn read_spec_files(filenames: Vec<PathBuf>, config_lfs: Option<bool>) -> Vec<(String, LorrySpec)> {
-    filenames
+fn read_spec_files(
+    filenames: Vec<PathBuf>,
+    config_lfs: Option<bool>,
+) -> Result<Vec<(String, LorrySpec)>, ReadConfigError> {
+    let mut errors = vec![];
+    let specs = filenames
         .into_iter()
         .filter_map(|filename| {
             tracing::debug!(
                 "Reading .lorry file: {:?}",
                 filename.canonicalize().expect("unwrap issue")
             );
-            //we "merely" log failures to read a lorry spec rather than stop the whole operation, since *some* of the specs may be OK
-            match get_valid_lorry_specs(filename) {
-                Ok(b) => {
-                    tracing::debug!("Read the lorry spec fine");
-                    Some(b)
-                }
-                Err(e) => {
-                    // Just skip the spec - we shouldn't return an Error if just
-                    // *one* lorry is malformed, we should process the rest!
-                    tracing::error!("There was an error trying to read the lorry spec: {}", e);
-                    None
-                }
-            }
+            get_valid_lorry_specs(filename)
+                .map_err(|e| errors.push(e))
+                .ok()
         })
         .flat_map(|b| b.into_iter())
         .map(|(name, mut spec)| {
@@ -178,7 +175,12 @@ fn read_spec_files(filenames: Vec<PathBuf>, config_lfs: Option<bool>) -> Vec<(St
             }
             (name, spec)
         })
-        .collect()
+        .collect();
+
+    match errors.is_empty() {
+        true => Ok(specs),
+        false => Err(ReadConfigError::MultipleReadFails { errors }),
+    }
 }
 
 fn get_valid_lorry_specs(
@@ -293,6 +295,9 @@ enum ReadConfigError {
 
     #[error("Failed to parse specs in {0}: {1}")]
     SpecParse(PathBuf, serde_yaml::Error),
+
+    #[error("Failed to read config:\n{}", errors.iter().fold(String::new(), |mut acc, e| {let _ = writeln!(acc, "{e}"); acc}))]
+    MultipleReadFails { errors: Vec<ReadConfigError> },
 }
 
 #[tracing::instrument(skip_all)]
@@ -526,7 +531,7 @@ mod tests {
             .unwrap();
         let without_lfs = without_lfs.path().to_owned();
 
-        let specs = read_spec_files(vec![with_lfs, without_lfs], Some(false));
+        let specs = read_spec_files(vec![with_lfs, without_lfs], Some(false)).unwrap();
         assert_eq!(specs.len(), 2);
 
         match &specs[0].1 {
