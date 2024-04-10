@@ -8,7 +8,6 @@ use serde_with::{serde_as, DisplayFromStr};
 use thiserror::Error;
 use toml::de::Error as SerializationError;
 use tracing::Level;
-use url::Url;
 
 use crate::downstream::Visibility;
 
@@ -63,7 +62,7 @@ pub mod controller {
         // "gitlab downstream" hacks
         // all there is support for is gitlab
         // TODO: Support more targets
-        pub hostname: Url,
+        pub hostname: String,
         #[serde(default)]
         pub visibility: Visibility,
         #[serde(rename = "gitlab-private-token")]
