@@ -8,6 +8,7 @@ use tracing::Level;
 use distributed::config::controller::load;
 use distributed::downstream::DownstreamSetup;
 use distributed::{web, web::ControllerSettings};
+use url::Url;
 
 #[derive(Parser)]
 /// Lorry Controller
@@ -18,6 +19,24 @@ struct ControllerCommandLineArguments {
     #[arg(long = "level")]
     /// logging level
     pub log_level: Option<Level>,
+}
+
+/// The `hostname` parameter in the config can contain only a name and a port
+/// number. This checks to make sure no scheme was specified and then converts
+/// it to a Url object with `https` as the default scheme.
+// It would be nice in the future to check no credentials or path was provided
+// either.
+fn parse_hostname(hostname: &str) -> Result<Url, String> {
+    // Confirm that no scheme has been specified in hostname
+    if let Ok(tmp_url) = Url::parse(hostname) {
+        if tmp_url.host().is_some() {
+            return Err(format!("It looks like you've specified a scheme in `hostname` in the controller config - please do not!: {hostname}"));
+        }
+    }
+    // Use https as default here. Swapping out for http or ssh is handled in
+    // `distributed::minion::run_job` (at time of writing)
+    Url::parse(&format!("https:{}", hostname))
+        .map_err(|e| format!("failed to parse hostname {hostname}: {e}"))
 }
 
 #[tokio::main]
@@ -33,10 +52,15 @@ async fn main() {
         }
     };
 
+    let hostname = match parse_hostname(&config.hostname) {
+        Ok(hostname) => hostname,
+        Err(err) => panic!("failed to load controller config:\n{err}",),
+    };
+
     // only gitlab is currently supported
     let downstream = async_convert::TryInto::<distributed::downstream::Downstream>::try_into(
         DownstreamSetup::Gitlab {
-            hostname: config.hostname,
+            hostname,
             downstream_visibility: config.visibility,
             private_token: config.gitlab_private_token,
             insecure: config.gitlab_insecure_http,
@@ -64,4 +88,16 @@ async fn main() {
     let db_writer_handler = app.writer;
     server_future.await.expect("Failed to run server..");
     db_writer_handler.await.expect("Failed to run logger");
+}
+
+mod tests {
+    #[test]
+    fn test_parse_hostname() {
+        assert!(super::parse_hostname("https://archlinux.org/").is_err());
+        assert!(super::parse_hostname("archlinux.org/").is_ok());
+        assert!(super::parse_hostname("archlinux.org:909").is_ok());
+
+        assert!(super::parse_hostname("name:secret@archlinux.org:909").is_ok());
+        assert!(super::parse_hostname("archlinux.org:909/hello").is_ok());
+    }
 }
