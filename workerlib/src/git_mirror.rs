@@ -52,7 +52,7 @@ pub(crate) async fn fetch_git_repo(
             upstream: upstream_url.to_owned(),
         })?;
 
-    if lfs.unwrap_or(true) {
+    if lfs.is_some_and(|lfs| lfs) {
         if let Err(err) = fetch_lfs_objects(git_repo, debug, upstream_url, check_certificates).await
         {
             logging::debug(
