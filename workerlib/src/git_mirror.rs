@@ -21,25 +21,19 @@ pub(crate) async fn fetch_git_repo(
     upstream_url: &str,
     args: &Arguments,
     check_certificates: bool,
-    refspecs: Option<Vec<String>>,
     lfs: Option<bool>,
 ) -> Result<(), GitMirrorError> {
     let debug = |s: String| async move { logging::debug(&s, &args.transmitter).await };
 
-    let refspecs = refspecs.unwrap_or(vec![
-        "refs/heads/*:refs/heads/*".to_owned(),
-        "refs/tags/*:refs/tags/*".to_owned(),
+    let mut c = CommandBuilder::new("git").args(&[
+        "-c",
+        "gc.autodetach=false",
+        "fetch",
+        "--prune",
+        upstream_url,
+        "refs/heads/*:refs/heads/*",
+        "refs/tags/*:refs/tags/*",
     ]);
-
-    let mut c = CommandBuilder::new("git")
-        .args(&[
-            "-c",
-            "gc.autodetach=false",
-            "fetch",
-            "--prune",
-            upstream_url,
-        ])
-        .args(&refspecs);
 
     if !check_certificates {
         c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);

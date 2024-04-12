@@ -339,7 +339,7 @@ async fn try_mirror(
         LorrySpec::Git(SingleLorry {
             url,
             check_ssl_certificates,
-            refspecs,
+            refspecs: _,
             lfs,
         }) => git_mirror::fetch_git_repo(
             temp_repo,
@@ -349,7 +349,6 @@ async fn try_mirror(
                 arguments.check_ssl_certificates,
                 *check_ssl_certificates,
             ),
-            refspecs.to_owned(),
             *lfs,
         )
         .await
