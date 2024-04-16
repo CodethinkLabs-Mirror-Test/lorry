@@ -582,3 +582,9 @@ can now deploy Lorry 2!
 [git push documentation]: https://git-scm.com/docs/git-push#Documentation/git-push.txt---push-optionltoptiongt
 
 [gitlab-push-options]: https://docs.gitlab.com/ee/user/project/push_options.html
+
+## list-lorries endpoint analysis tool
+
+`scrips/lorries_analysis.py` Is a script for gathering the status data of the mirrored repositories, to assist with debugging systematic failures.
+
+See `./scrips/lorries_analysis.py --help` for usage.
