@@ -481,9 +481,45 @@ see the checks in the source code easily enough:
 ## Dependencies
 
 Requires Rust and Cargo. other dependencies are handled by `cargo`. To handle raw-file mirrors, you should also have Git
-LFS installed on the machine running `lorry-worker` and on your upstream.
+LFS installed on the machine running `lorry-worker` and on your upstream. Please 
+ensure you have [cargo watch](https://watchexec.github.io/#cargo-watch) installed.
 
 Currently, we also depend on `curl`, but have an issue to remove that dependency.
+
+### Running Locally
+
+To develop Lorry code locally you will want to run a local instance of Gitlab
+along with the controller code with `cargo watch`.
+
+First ensure that the local sqlite database created and migrations have been ran.
+
+    scripts/init_db_if_missing.sh
+
+Next startup gitlab in a separate terminal window:
+
+    scripts/run_gitlab.sh
+
+Startup takes a few minutes, once it is running navigate to [http://localhost:9999](http://localhost:9999)
+and create an access token to use for testing. You can login with the default password of `root/insecure1111`
+and then navigate to Profile -> Preferences -> Access Tokens. For local development you can
+give the token full access to Gitlab.
+
+Now add the access token to your environment.
+
+    export LORRY_GITLAB_PRIVATE_TOKEN=glpat-XXXXXXXXXXXXXXXXX
+    # now start up the controller
+    scripts/watch.sh
+
+Finally in a separate window you may startup the worker
+
+    export LORRY_GITLAB_PRIVATE_TOKEN=glpat-XXXXXXXXXXXXXXXXX
+    # start the worker
+    scripts/watch.sh lorry-worker
+
+The Lorry status page should now you local jobs and their status at [http://localhost:3000](http://localhost:3000)
+
+
+You are now setup for local development.
 
 ## DB setup instructions
 

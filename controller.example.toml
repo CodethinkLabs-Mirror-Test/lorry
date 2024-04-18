@@ -1,0 +1,7 @@
+statedb = "./db/lorries.sqlite"
+hostname = "localhost:9999"
+configuration-directory = "./examples/controller"
+remove-ghost-period = "PT20S"
+log-level = "debug"
+port = 3000
+gitlab-insecure-http = true
