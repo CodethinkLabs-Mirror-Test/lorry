@@ -9,7 +9,7 @@ use utils::redact::redact;
 
 /// Configuration for the minion program.
 #[derive(Debug)]
-pub struct MinionArguments {
+pub struct WorkerArguments {
     /// General mirroring settings.
     pub mirroring_settings: workerlib::Arguments,
 
@@ -35,7 +35,7 @@ pub struct MinionArguments {
     pub sleep: Duration,
 }
 
-impl MinionArguments {
+impl WorkerArguments {
     /// Initialise a config struct with default values, with an associated logging pipeline
     pub fn base() -> (Self, logging::Receiver) {
         let (ms, rx) = workerlib::Arguments::base();
@@ -59,7 +59,7 @@ impl MinionArguments {
 /// Run a minion.
 /// * `args` - all the configuration necessary to run the minion program
 /// * `receiver` - should be connected to the transmitter passed into `workerlib`'s logging functionality.
-pub async fn work(args: MinionArguments, receiver: &mut logging::Receiver) {
+pub async fn work(args: WorkerArguments, receiver: &mut logging::Receiver) {
     let args = std::sync::Arc::new(args);
 
     info!("Waiting for new jobs...");
@@ -104,7 +104,7 @@ pub async fn work(args: MinionArguments, receiver: &mut logging::Receiver) {
 
 async fn run_job(
     j: comms::Job,
-    args: std::sync::Arc<MinionArguments>,
+    args: std::sync::Arc<WorkerArguments>,
     receiver: &mut logging::Receiver,
 ) {
     {
@@ -241,7 +241,7 @@ async fn run_job(
 async fn kill_job(
     process_handle: JoinHandle<Result<(), workerlib::MirroringError>>,
     lorry_name: &str,
-    args: &MinionArguments,
+    args: &WorkerArguments,
 ) -> comms::JobExitStatus {
     process_handle.abort();
     // Having aborted the worker process, let's wait until it has terminated before we
@@ -259,7 +259,7 @@ async fn update_controller_about_job(
     job_id: comms::JobId,
     log: String,
     exit_status: comms::JobExitStatus,
-    args: &MinionArguments,
+    args: &WorkerArguments,
 ) -> bool {
     let params_to_send = comms::StatusUpdate {
         job_id,
@@ -279,7 +279,7 @@ async fn update_controller_about_job(
 ///TODO with all these `tracing::error`s, I'm beginning to wonder if this should not just return a Result instead... But we can fail slightly less hard if we return a zero for disk usage
 ///TODO why does this allow negative values? How do I use negative disk space
 /// FIXME this function is failing because we keep passing it  the job "path" which is it's path on the upstream, not its path in the local working area. This means it looks at the wrong (nonexistent) directory
-async fn get_lorry_disk_usage(job_spec_path: &str, args: &MinionArguments) -> comms::DiskUsage {
+async fn get_lorry_disk_usage(job_spec_path: &str, args: &WorkerArguments) -> comms::DiskUsage {
     let dir_name = args
         .mirroring_settings
         .working_area
@@ -323,7 +323,7 @@ async fn get_lorry_disk_usage(job_spec_path: &str, args: &MinionArguments) -> co
 #[tracing::instrument(skip_all)]
 async fn webapp_request<P>(
     params_to_send: P,
-    args: &MinionArguments,
+    args: &WorkerArguments,
 ) -> Result<P::Response, Box<dyn std::error::Error>>
 where
     P: comms::Communication,
@@ -360,7 +360,7 @@ where
 async fn poll_job(
     process_handle: &mut JoinHandle<Result<(), workerlib::MirroringError>>,
     lorry_name: &str,
-    args: &MinionArguments,
+    args: &WorkerArguments,
     receiver: &mut logging::Receiver,
 ) -> (String, comms::JobExitStatus) {
     if !process_handle.is_finished() {
@@ -446,7 +446,7 @@ fn create_mirroring_process(
     lorry_name: String,
     lorry_spec: workerlib::LorrySpec,
     mirror_server_base_url: Url,
-    args: std::sync::Arc<MinionArguments>,
+    args: std::sync::Arc<WorkerArguments>,
 ) -> JoinHandle<Result<(), workerlib::MirroringError>> {
     //tracing::debug!("Running job {} on {}", j.job_id, j.path,);
     tokio::spawn(async move {
@@ -464,7 +464,7 @@ fn create_mirroring_process(
 ///go to controller url /1.0/give-me-job. process the response.
 ///if it is a real job, return it, otherwise None
 #[tracing::instrument(skip_all)]
-async fn get_new_job(args: &MinionArguments) -> Option<comms::Job> {
+async fn get_new_job(args: &WorkerArguments) -> Option<comms::Job> {
     let params_to_send = comms::JobRequest {
         host: gethostname::gethostname()
             .to_str()
