@@ -31,8 +31,8 @@ pub(crate) async fn fetch_git_repo(
         "fetch",
         "--prune",
         upstream_url,
-        "refs/heads/*:refs/heads/*",
-        "refs/tags/*:refs/tags/*",
+        "+refs/heads/*:refs/heads/*",
+        "+refs/tags/*:refs/tags/*",
     ]);
 
     if !check_certificates {
