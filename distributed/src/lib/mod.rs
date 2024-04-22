@@ -54,6 +54,8 @@ pub struct ControllerState {
     total_jobs: Gauge,
     total_lorries_errors: Gauge,
     total_jobs_errors: Gauge,
+    successful_lorries: Gauge,
+    successful_jobs: Gauge,
 }
 
 /// Concatenation of the major sub-components of the controller.

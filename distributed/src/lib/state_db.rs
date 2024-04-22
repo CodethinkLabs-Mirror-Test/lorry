@@ -193,6 +193,18 @@ impl StateDatabase {
     }
 
     #[tracing::instrument(skip_all)]
+    pub async fn get_amount_of_successful_lorries(&self) -> Result<i32, sqlx::Error> {
+        sqlx::query!("SELECT COUNT(*) AS count FROM lorries WHERE last_run_exit == 0")
+            .fetch_one(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+            .map(|r| r.count)
+    }
+
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn append_to_job_output(
         &self,
         job_id: comms::JobId,
@@ -635,7 +647,7 @@ impl StateDatabase {
 
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_amount_of_failing_jobs(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!("SELECT COUNT(exit) AS count FROM jobs")
+        sqlx::query!("SELECT COUNT(*) AS count FROM jobs WHERE exit != 0")
             .fetch_one(&self.0)
             .await
             .map(|r| r.count)
@@ -644,6 +656,19 @@ impl StateDatabase {
                 e
             })
     }
+
+    #[tracing::instrument(skip_all)]
+    pub(crate) async fn get_amount_of_successful_jobs(&self) -> Result<i32, sqlx::Error> {
+        sqlx::query!("SELECT COUNT(*) AS count FROM jobs WHERE exit == 0")
+            .fetch_one(&self.0)
+            .await
+            .map(|r| r.count)
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+    }
+
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_mirror_jobs(
         &self,
