@@ -260,6 +260,7 @@ async fn mirroring_creates_downstream() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -334,6 +335,7 @@ async fn a_b_switching_creates_repos() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -431,6 +433,7 @@ async fn a_b_switching_preserves_a_repo() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-a
@@ -583,6 +586,7 @@ async fn keep_multiple_backups_on() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timestamp, and this will cause a crash because lorry attempts to rername them to the sanme name
@@ -660,6 +664,7 @@ async fn keep_multiple_backups_off() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timestamp, and this will cause a crash because lorry attempts to rername them to the sanme name
@@ -750,6 +755,7 @@ async fn push_mirror_downstream_with_lfs() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -820,6 +826,7 @@ async fn no_push_mirror_downstream() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
     mirror(repo_name, lorry, &mirror_git_dir, &args)
         .await
@@ -908,6 +915,7 @@ async fn migration() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1017,6 +1025,7 @@ async fn error_on_rewritten_history() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1156,6 +1165,7 @@ async fn raw_files() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     //for i in 1..10 {
@@ -1379,6 +1389,7 @@ async fn update_count() {
         transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
+        force_push: false,
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1430,6 +1441,94 @@ async fn update_count() {
         .read_to_string(&mut update_count)
         .unwrap();
     assert_eq!(update_count, "4\n");
+}
+
+#[tokio::test]
+async fn force_push_enabled() {
+    //create a git repo to mirror from
+    let upstream_dir = create_upstream(false);
+    let first_commit_msg = "First commit";
+
+    write_to_file(
+        &upstream_dir.path().join("file"),
+        first_commit_msg.as_bytes(),
+    )
+    .unwrap();
+
+    commit_changes(&upstream_dir);
+
+    let lorry_dir: TempDir = prep_temp_folder("lorry");
+
+    let repo_name = "test";
+    let lorry = &extract_lorry_specs(format!(
+        "test:
+    type: git
+    url: {}",
+        upstream_dir.path().to_str().unwrap()
+    ))
+    .unwrap()[repo_name];
+
+    let mirror_dir: TempDir = prep_temp_folder("mirror");
+    let mirror_repo = mirror_dir.path().join("test");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
+    let _logger_handle = tokio::task::spawn(async move {
+        while let Some((_, msg)) = rx.recv().await {
+            println!("{}", msg)
+        } //drain the channel
+    });
+
+    let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
+    let args: Arguments = Arguments {
+        working_area: lorry_dir.path().to_path_buf(),
+        pull_only: false,
+        verbose_logging: true,
+        repack: false, //TODO test this flag at another point
+        keep_multiple_backups: false,
+        push_options: vec![],          //TODO test this flag at another point
+        check_ssl_certificates: false, //TODO test this flag at another point
+        transmitter: tx,
+        maximum_redirects: 0,
+        log_level: None,
+        force_push: true,
+    };
+
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
+    let clientside_repo = prep_temp_folder("single_mirror_client");
+
+    let clientside_dir = clientside_repo.path().join(repo_name);
+    run_cmd(
+        &clientside_repo,
+        "git",
+        &["clone", mirror_repo.to_str().unwrap(), repo_name],
+    );
+    assert_repos_equal!(upstream_dir.path(), &clientside_dir);
+
+    //make a change to the "upstream" and verify it is copied across
+    write_to_file(
+        &upstream_dir.path().join("file"),
+        "Second commit".as_bytes(),
+    )
+    .unwrap();
+
+    commit_changes(upstream_dir.path());
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
+    run_cmd(&clientside_dir, "git", &["pull"]);
+    //test that the repo is updated
+    assert_repos_equal!(upstream_dir.path(), &clientside_dir);
+    // squash the whole commit history into one commit
+    run_cmd(
+        upstream_dir.path(),
+        "/bin/sh",
+        &[
+            "-c",
+            r#"git reset $(git commit-tree HEAD^{tree} -m 'init')"#,
+        ],
+    );
+    // mirror again and it should still work
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
+    run_cmd(&clientside_dir, "git", &["pull"]);
+    //test that the repo is updated
+    assert_repos_equal!(upstream_dir.path(), &clientside_dir);
 }
 
 //TODO test cases to create:

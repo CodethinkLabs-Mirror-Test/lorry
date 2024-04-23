@@ -192,6 +192,7 @@ mod test {
             transmitter: tx,
             maximum_redirects,
             log_level: None,
+            force_push: false,
         }
     }
 

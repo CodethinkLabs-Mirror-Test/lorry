@@ -207,6 +207,15 @@ pub mod worker {
         #[serde(default = "self::default_log_level")]
         #[serde_as(as = "DisplayFromStr")]
         pub log_level: Level,
+
+        #[serde(default = "self::default_force_push")]
+        #[serde(rename = "allow-force-push")]
+        /// If git push --force should be allowed at all
+        pub force_push: bool,
+    }
+
+    fn default_force_push() -> bool {
+        false
     }
 
     // default configuration values

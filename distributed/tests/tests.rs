@@ -294,6 +294,7 @@ async fn set_up_minion(
                     transmitter: tx,
                     maximum_redirects: 0,
                     log_level: None,
+                    force_push: false,
                 },
                 username: None,
                 private_token: None,

@@ -48,6 +48,7 @@ pub async fn main() -> ExitCode {
                 transmitter: tx,
                 maximum_redirects: config.maximum_redirects.unwrap_or(0),
                 log_level: Some(config.log_level),
+                force_push: config.force_push,
             },
             controller_address: config
                 .controller_address

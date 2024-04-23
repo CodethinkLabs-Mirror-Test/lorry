@@ -53,6 +53,9 @@ pub struct Arguments {
     /// Options for to pass to `git push` when pushing to the downstream server.
     pub push_options: Vec<String>,
 
+    /// If the --force flag should be used when pushing upstream
+    pub force_push: bool,
+
     /// Validate SSL/TLS server certifications. Some upstreams may not have set thiers up correctly so we should disable this if we trust them until they fix thier certificates.
     pub check_ssl_certificates: bool,
 
@@ -75,6 +78,7 @@ impl Arguments {
                 pull_only: false,
                 verbose_logging: false,
                 repack: true,
+                force_push: false,
                 keep_multiple_backups: false,
                 push_options: vec![],
                 check_ssl_certificates: true,
@@ -300,8 +304,13 @@ async fn push_to_mirror_server(
         };
     };
 
-    CommandBuilder::new("git")
-        .arg("push")
+    let mut builder = CommandBuilder::new("git").arg("push");
+
+    if arguments.force_push {
+        builder = builder.arg("--force");
+    }
+
+    builder
         .args(
             &arguments
                 .push_options
@@ -314,6 +323,7 @@ async fn push_to_mirror_server(
         .execute(active_repo, debug)
         .await
         .map_err(|e| PushToMirrorError::CouldNotPush { source: e })?;
+
     Ok(())
 }
 
