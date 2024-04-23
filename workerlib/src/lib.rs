@@ -18,9 +18,6 @@ mod raw_file_import;
 /// The various errors that can be thrown during a mirroring operation
 pub mod errors;
 
-/// Combine cascading configuration files (TODO drop this functionality)
-pub mod combine_configs;
-
 use futures::TryFutureExt;
 use logging::progress;
 use lorry_specs::SingleLorry;

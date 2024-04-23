@@ -279,7 +279,7 @@ async fn set_up_minion(
         let controller_addr = controller_addr.clone();
         let workd = minion_working_area.clone();
         async move {
-            let client_args = distributed::minion::MinionArguments {
+            let client_args = distributed::minion::WorkerArguments {
                 controller_address: controller_addr,
                 controller_timeout: std::time::Duration::from_secs(10),
                 sleep: std::time::Duration::from_secs(5),
