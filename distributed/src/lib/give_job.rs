@@ -3,7 +3,7 @@ use crate::downstream;
 use super::comms::Communication;
 use super::state_db;
 use axum::{extract::State, Json};
-use git2::{Direction, Remote};
+use git2::{Direction, Error as Libgit2Error, Remote};
 use workerlib::lorry_specs::SingleLorry;
 
 use super::comms;
@@ -85,9 +85,7 @@ async fn issue_job(
     job_request: &comms::JobRequest,
     now: comms::TimeStamp,
 ) -> Result<comms::Job, JobGivingError> {
-    let metadata = get_repo_metadata(&lorry_row)
-        .await
-        .map_err(|e| JobGivingError::FailedToGetUpstreamMetadata(e, lorry_row.path.clone()))?;
+    let metadata = get_repo_metadata(&lorry_row).await?;
 
     let path = lorry_row.path;
     app_settings
@@ -126,7 +124,7 @@ async fn issue_job(
 //TODO This as well as a bunch of other functions needs a rename to be more descriptive
 async fn get_repo_metadata(
     lorry_row: &state_db::LorryEntry,
-) -> Result<downstream::RepoMetadata, Box<dyn std::error::Error + Send>> {
+) -> Result<downstream::RepoMetadata, JobGivingError> {
     let (host_name, metadata) = get_single_repo_metadata(&lorry_row.lorry_spec)
         .await
         .map(|(h, m)| (h.unwrap_or("".to_string()), m))?;
@@ -149,7 +147,7 @@ async fn get_repo_metadata(
 //TODO This is a source of a frustrating amount of Option<>s,
 async fn get_single_repo_metadata(
     lorry_spec: &workerlib::LorrySpec,
-) -> Result<(Option<String>, downstream::RepoMetadata), Box<dyn std::error::Error + Send>> {
+) -> Result<(Option<String>, downstream::RepoMetadata), JobGivingError> {
     //TODO original asserts that  lorry_spec.from_trovehost was not set yet.
 
     let url = match lorry_spec {
@@ -204,12 +202,9 @@ async fn get_single_repo_metadata(
             },
             Some(url) => downstream::RepoMetadata {
                 head: Some(
-                    Remote::create_detached(url.as_bytes())
-                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
-                        .connect_auth(Direction::Fetch, None, None)
-                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
-                        .list()
-                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                    Remote::create_detached(url.as_bytes())?
+                        .connect_auth(Direction::Fetch, None, None)?
+                        .list()?
                         .iter()
                         .find(|x| x.name() == "HEAD")
                         .map(|x| x.oid())
@@ -255,23 +250,16 @@ pub(crate) enum JobGivingError {
     #[error("Error occurred during some database operation while issuing a job")]
     DBOperationErrorDuringIssue(sqlx::Error, comms::LorryPath),
 
-    #[error("Error occurred when trying to get metadata about the repo from upstream")]
-    FailedToGetUpstreamMetadata(Box<dyn std::error::Error + Send>, comms::LorryPath),
-
     #[error("Failed to prepare downstream repo")]
     PreparingDownstreamError(Box<dyn std::error::Error + Send>, comms::LorryPath),
+
+    #[error("Failure when calling libgit2")]
+    GitError(#[from] Libgit2Error),
 }
 
 impl JobGivingError {
     fn trace_error(self, request: &comms::JobRequest) {
         let (path, err_msg) = match &self {
-            JobGivingError::FailedToGetUpstreamMetadata(e, path) => (
-                Some(path),
-                format!(
-                    "Failed to get metadata from the upstream repo for lorry {}: {:?}",
-                    path, e
-                ),
-            ),
             JobGivingError::PreparingDownstreamError(e, path) => (
                 Some(path),
                 format!(
@@ -279,6 +267,7 @@ impl JobGivingError {
                     path, e
                 ),
             ),
+
             JobGivingError::DBOperationErrorBeforeFindingALorry(e) => {
                 (None, format!("Internal database error: {:?}", e))
             }
@@ -287,6 +276,8 @@ impl JobGivingError {
                 Some(path),
                 format!("Internal database error while issuing {}: {:?}", path, e),
             ),
+
+            JobGivingError::GitError(e) => (None, format!("Internal git error: {:?}", e)),
         };
 
         tracing::error!(
