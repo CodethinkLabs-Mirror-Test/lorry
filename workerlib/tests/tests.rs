@@ -1432,6 +1432,106 @@ async fn update_count() {
     assert_eq!(update_count, "4\n");
 }
 
+#[tokio::test]
+async fn ignore_rewritten_branches() {
+    let lorry_dir: TempDir = prep_temp_folder("lorry_internal");
+    let mirror_dir: TempDir = prep_temp_folder("mirror");
+
+    let client_dir: TempDir = prep_temp_folder("client");
+    let developer_dir: TempDir = prep_temp_folder("dev");
+    let upstream_dir = create_upstream(true);
+
+    let repo_name = "test";
+    run_cmd(
+        developer_dir.path(),
+        "git",
+        &["clone", upstream_dir.path().to_str().unwrap(), repo_name],
+    );
+
+    let developer_repo = developer_dir.path().join(repo_name);
+    let client_repo = client_dir.path().join(repo_name);
+
+    write_to_file(&developer_repo.join("file"), "First commit".as_bytes()).unwrap();
+    commit_changes(&developer_repo);
+    run_cmd(
+        &developer_repo,
+        "git",
+        &["checkout", "-b", "another_branch"],
+    );
+    write_to_file(&developer_repo.join("file_2"), "Second commit".as_bytes()).unwrap();
+    commit_changes(&developer_repo);
+    run_cmd(&developer_repo, "git", &["push", "--all"]);
+    run_cmd(&developer_repo, "git", &["checkout", "main"]);
+
+    let lorry = &extract_lorry_specs(format!(
+        "{repo_name}:
+    type: git
+    url: {}",
+        upstream_dir.path().to_str().unwrap()
+    ))
+    .unwrap()[repo_name];
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
+    let _logger_handle = tokio::task::spawn(async move {
+        while let Some((_, _)) = rx.recv().await {} //drain the channel
+    });
+    let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
+    let args: Arguments = Arguments {
+        working_area: lorry_dir.path().to_path_buf(),
+        pull_only: false,
+        verbose_logging: true,
+        repack: false,
+        keep_multiple_backups: false,
+        push_options: vec![],
+        check_ssl_certificates: false,
+        transmitter: tx,
+        maximum_redirects: 0,
+        log_level: None,
+    };
+
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-a
+    run_cmd(
+        client_dir.path(),
+        "git",
+        &[
+            "clone",
+            mirror_dir
+                .to_file_path()
+                .unwrap()
+                .join(repo_name)
+                .to_str()
+                .unwrap(),
+            repo_name,
+        ],
+    );
+    assert_repos_equal!(&developer_repo, &client_repo);
+    // write a new normal third commit to mainline
+    run_cmd(&developer_repo, "git", &["checkout", "main"]);
+    write_to_file(&developer_repo.join("file_3"), "Third commit".as_bytes()).unwrap();
+    commit_changes(&developer_repo);
+    // and a commit where history is re-written to another_branch
+    run_cmd(
+        developer_repo.as_path(),
+        "git",
+        &["checkout", "another_branch"],
+    );
+    write_to_file(&developer_repo.join("file_4"), "Forth commit".as_bytes()).unwrap();
+    commit_changes(&developer_repo);
+    //  squash everything
+    run_cmd(
+        developer_repo.as_path(),
+        "/bin/sh",
+        &[
+            "-c",
+            r#"git reset $(git commit-tree HEAD^{tree} -m 'new history!')"#,
+        ],
+    );
+    run_cmd(&developer_repo, "git", &["push", "--all"]);
+    run_cmd(&developer_repo, "git", &["checkout", "main"]);
+    mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-a
+    run_cmd(&client_repo, "git", &["pull", "--all"]);
+    assert_repos_equal!(&developer_repo, &client_repo);
+}
+
 //TODO test cases to create:
 /*
 
