@@ -52,6 +52,11 @@
         "name": "purge_from_before",
         "ordinal": 9,
         "type_info": "Int64"
+      },
+      {
+        "name": "last_attempted",
+        "ordinal": 10,
+        "type_info": "Int64"
       }
     ],
     "parameters": {
@@ -67,6 +72,7 @@
       true,
       true,
       true,
+      false,
       false
     ]
   },

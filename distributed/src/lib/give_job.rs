@@ -41,6 +41,9 @@ async fn get_job(
         for lorry_row in lorry_infos {
             if ready_to_run(&lorry_row, now) {
                 let path = lorry_row.path.clone();
+                db.set_last_attempted_time(&path, now)
+                    .await
+                    .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
                 match issue_job(db, lorry_row, app_settings, job_request, now).await {
                     Ok(j) => return Ok(Some(j)),
                     Err(e) => {
