@@ -54,6 +54,7 @@ prometheus-client = "0.22.1"
 serde_with = "3.6.1"
 askama = { version = "0.12.1", features = ["with-axum", "serde"] }
 askama_axum = { version = "0.4.0", features = ["serde-json"] }
+git2 = "0.18.3"
 #opentelemetry = "0.19.0"
 #tracing-opentelemetry = "0.19.0"
 #opentelemetry-jaeger = "0.18.0"

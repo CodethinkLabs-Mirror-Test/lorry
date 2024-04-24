@@ -3,6 +3,7 @@ use crate::downstream;
 use super::comms::Communication;
 use super::state_db;
 use axum::{extract::State, Json};
+use git2::{Direction, Remote};
 use workerlib::lorry_specs::SingleLorry;
 
 use super::comms;
@@ -202,21 +203,19 @@ async fn get_single_repo_metadata(
                 description: None,
             },
             Some(url) => downstream::RepoMetadata {
-                head: utils::command_wrapper::CommandBuilder::new("git")
-                    .args(&["ls-remote", "--symref", "--"])
-                    .arg(url)
-                    .arg("HEAD")
-                    .execute(std::env::current_dir().unwrap())
-                    .await
-                    .ok()
-                    .and_then(|(o, _)| {
-                        fancy_regex::Regex::new(r"^ref: refs/heads/([^\s]+)\tHEAD\n")
-                            .expect("Static regex is maformed!") //TODO precompile these regii rather than recompile every request
-                            .captures(&o)
-                            .expect("Don't see how this can error on an non-malformed expression")
-                            .and_then(|m| m.get(1))
-                            .map(|m| m.as_str().to_string())
-                    }),
+                head: Some(
+                    Remote::create_detached(url.as_bytes())
+                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                        .connect_auth(Direction::Fetch, None, None)
+                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                        .list()
+                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                        .iter()
+                        .find(|x| x.name() == "HEAD")
+                        .map(|x| x.oid())
+                        .expect("repo has no HEAD")
+                        .to_string(),
+                ),
                 description: repo_path,
             },
         },
