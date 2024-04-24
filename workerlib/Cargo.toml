@@ -25,6 +25,7 @@ mockito = "1.4.0"
 tempfile = "3.4.0"
 tracing = "0.1.40"
 serde_with = "3.6.1"
+git2 = "0.18.3"
 
 
 [dev-dependencies]

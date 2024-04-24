@@ -19,6 +19,7 @@ mod raw_file_import;
 pub mod errors;
 
 use futures::TryFutureExt;
+use git2::{Error as Libgit2Error, Repository};
 use logging::progress;
 use lorry_specs::SingleLorry;
 use thiserror::Error;
@@ -224,6 +225,9 @@ pub enum PushToMirrorError {
 
     #[error("Failed to construct path to downstream git repo")]
     ParseError(#[from] url::ParseError),
+
+    #[error("Internal git failure")]
+    Libgit2Error(#[from] Libgit2Error),
 }
 
 ///Once the upstream has been pulled in successfully, we can call this function to push the results up to our downstream
@@ -237,15 +241,8 @@ async fn push_to_mirror_server(
 ) -> Result<(), PushToMirrorError> {
     let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
 
-    let refspecs: Vec<&str> = match lorry_details {
-        LorrySpec::Git(s) => &s.refspecs,
-        LorrySpec::RawFiles(m) => &m.refspecs,
-        LorrySpec::Tarball(s) => &s.refspecs,
-    }
-    .as_ref()
-    .map(|v| v.iter().map(AsRef::as_ref).collect())
-    .unwrap_or(vec!["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]);
     let url_to_push_to = mirror_server_base_url.join(&format!("{lorry_name}.git"))?;
+
     if url_to_push_to.scheme() == "file" {
         let url_to_push_to = url_to_push_to
             .to_file_path()
@@ -300,20 +297,61 @@ async fn push_to_mirror_server(
         };
     };
 
-    CommandBuilder::new("git")
-        .arg("push")
-        .args(
-            &arguments
-                .push_options
-                .iter()
-                .map(|s| (format!("--push-option={}", s)))
-                .collect::<Vec<_>>(),
+    // NOTE: It is possible to handle pushing with libgit2 and I would like to
+    // leverage it whenever possible in Lorry going forward. Due to our use of
+    // LFS however we must rely on the git binary to push mirrors at this point.
+
+    let mut refs: Vec<String> = Vec::new();
+    let repository = Repository::open(active_repo)?;
+
+    // keep track of any refs that fail to push
+    let mut rejected_refs: Vec<String> = Vec::new();
+
+    for ref_name in repository.references()? {
+        let ref_name = ref_name?;
+        let name = ref_name.name().unwrap();
+        refs.push(name.to_string());
+    }
+
+    // walk through each reference and attempt to push them up one by one, if
+    // a reference fails append it's name to the rejected_refs array.
+
+    for ref_name in refs {
+        if !arguments.push_options.is_empty() {
+            eprintln!("push_options are not supported and will be removed in a future version");
+        }
+
+        let result = CommandBuilder::new("git")
+            .arg("push")
+            .arg(&url_to_push_to.to_string())
+            .arg(ref_name.clone())
+            .execute(active_repo, debug)
+            .await;
+
+        if let Some(err) = result.err() {
+            progress(
+                format!("push failed: {}", err),
+                false,
+                &arguments.transmitter,
+            )
+            .await;
+            rejected_refs.push(ref_name);
+        }
+    }
+
+    if !rejected_refs.is_empty() {
+        progress(
+            format!(
+                "{} references have failed: {:?}",
+                rejected_refs.len(),
+                rejected_refs
+            ),
+            false,
+            &arguments.transmitter,
         )
-        .arg(&url_to_push_to.to_string())
-        .args(&refspecs)
-        .execute(active_repo, debug)
-        .await
-        .map_err(|e| PushToMirrorError::CouldNotPush { source: e })?;
+        .await;
+    };
+
     Ok(())
 }
 
