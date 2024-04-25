@@ -113,7 +113,7 @@ impl StateDatabase {
 
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM lorries ORDER BY (last_run + interval)")
+        sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
             //TODO this code is repeated with find_lorry_running_job; maybe they can be squashed together?
             .map(|l| {
                 let (name, spec): (String, workerlib::LorrySpec) =
@@ -148,7 +148,7 @@ impl StateDatabase {
 
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info_simple(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM lorries ORDER BY (last_run + interval)")
+        sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
             .map(|l| models::Lorry {
                 path: l.path,
                 interval: l.interval,
@@ -578,7 +578,7 @@ impl StateDatabase {
     pub(crate) async fn get_lorries_paths(
         &self,
     ) -> Result<Vec<super::comms::LorryPath>, sqlx::Error> {
-        sqlx::query!("SELECT path FROM lorries ORDER BY (last_run + interval)")
+        sqlx::query!("SELECT path FROM lorries ORDER BY (max(last_attempted, last_run) + interval)")
             .map(|r| super::comms::LorryPath::new(r.path))
             .fetch_all(&self.0)
             .await

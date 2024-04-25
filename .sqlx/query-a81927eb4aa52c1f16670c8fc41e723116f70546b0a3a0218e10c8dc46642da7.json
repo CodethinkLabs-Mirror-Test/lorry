@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT path FROM lorries ORDER BY (last_run + interval)",
+  "query": "SELECT path FROM lorries ORDER BY (max(last_attempted, last_run) + interval)",
   "describe": {
     "columns": [
       {
@@ -16,5 +16,5 @@
       false
     ]
   },
-  "hash": "9a1135303d0024fcb0b7eb5a9b371cce5ed1ba76129c49fcd9394541024f2cc9"
+  "hash": "a81927eb4aa52c1f16670c8fc41e723116f70546b0a3a0218e10c8dc46642da7"
 }
