@@ -15,6 +15,8 @@ pub(crate) async fn metrics(State(state): State<ControllerState>) -> Result<Stri
     set_total_lorries(&state).await?;
     set_total_lorries_errors(&state).await?;
     set_total_jobs_errors(&state).await?;
+    set_successful_lorries(&state).await?;
+    set_successful_jobs(&state).await?;
 
     encode(&mut body, &state.metrics_registry.lock().unwrap())?;
     Ok(body)
@@ -41,6 +43,18 @@ async fn set_total_lorries_errors(state: &ControllerState) -> Result<(), Metrics
 async fn set_total_jobs_errors(state: &ControllerState) -> Result<(), MetricsError> {
     let ln = state.db.get_amount_of_failing_jobs().await?;
     state.total_jobs_errors.set(ln.into());
+    Ok(())
+}
+
+async fn set_successful_lorries(state: &ControllerState) -> Result<(), MetricsError> {
+    let ln = state.db.get_amount_of_successful_lorries().await?;
+    state.successful_lorries.set(ln.into());
+    Ok(())
+}
+
+async fn set_successful_jobs(state: &ControllerState) -> Result<(), MetricsError> {
+    let ln = state.db.get_amount_of_successful_jobs().await?;
+    state.successful_jobs.set(ln.into());
     Ok(())
 }
 

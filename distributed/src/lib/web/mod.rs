@@ -92,6 +92,8 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     let total_jobs: Gauge = Gauge::default();
     let total_lorries_errors: Gauge = Gauge::default();
     let total_jobs_errors: Gauge = Gauge::default();
+    let successful_lorries: Gauge = Gauge::default();
+    let successful_jobs: Gauge = Gauge::default();
 
     let mut metrics_registry: Registry = Registry::default();
 
@@ -119,6 +121,18 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         total_lorries_errors.clone(),
     );
 
+    metrics_registry.register(
+        "lorry2_successful_lorries",
+        "The total amount of successful mirrors",
+        successful_lorries.clone(),
+    );
+
+    metrics_registry.register(
+        "lorry2_successful_jobs",
+        "The total amount of successful jobs",
+        successful_jobs.clone(),
+    );
+
     let state = ControllerState {
         db: pool,
         app_settings,
@@ -127,6 +141,8 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         total_jobs,
         total_lorries_errors,
         total_jobs_errors,
+        successful_lorries,
+        successful_jobs,
     };
 
     let router = Router::new()
