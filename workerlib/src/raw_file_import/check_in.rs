@@ -51,15 +51,12 @@ pub(crate) async fn check_file_into_lfs(
     raw_file: &PathBuf,
     destination: &RelativePath,
     gitdir: &crate::InternalGitDirectory,
-    transmitter: &logging::Sender,
 ) -> Result<(), CheckInError> {
-    let debug = |s: String| async move { logging::debug(&s, transmitter).await };
-
     //get the hash of the last commit
     let parsed_revisions = CommandBuilder::new("git")
         .arg("rev-parse")
         .arg(BRANCH_REF)
-        .execute(gitdir, debug)
+        .execute(gitdir)
         .await;
 
     let latest_commit = if let Ok((out, _err)) = parsed_revisions {
@@ -107,7 +104,7 @@ pub(crate) async fn check_file_into_lfs(
         CommandBuilder::new("git")
             .args(&["lfs", "pointer", "--file"])
             .arg(raw_file)
-            .execute(gitdir, debug)
+            .execute(gitdir)
     }
     .await
     .map_err(CheckInError::CouldNotGetPointerToFile)?

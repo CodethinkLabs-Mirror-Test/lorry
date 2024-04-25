@@ -337,21 +337,21 @@ async fn update_confgit(
 
     CommandBuilder::new("git")
         .args(&["reset", "--hard"])
-        .execute(&confdir, |s| async move { tracing::debug!(s) })
+        .execute(&confdir)
         .await?;
 
     CommandBuilder::new("git")
         .args(&["clean", "-fdx"])
-        .execute(&confdir, |s| async move { tracing::debug!(s) })
+        .execute(&confdir)
         .await?;
 
     CommandBuilder::new("git")
         .args(&["remote", "update", "origin"])
-        .execute(&confdir, |s| async move { tracing::debug!(s) })
+        .execute(&confdir)
         .await?;
     CommandBuilder::new("git")
         .args(&["reset", "--hard", &format!("origin/{}", &config_branch)])
-        .execute(&confdir, |s| async move { tracing::debug!(s) })
+        .execute(&confdir)
         .await?;
 
     Ok(())
@@ -369,10 +369,7 @@ async fn git_clone_confgit(
         .arg(config_branch)
         .arg(config_url)
         .arg(confdir)
-        .execute(
-            std::env::current_dir()?,
-            |s| async move { tracing::debug!(s) },
-        )
+        .execute(std::env::current_dir()?)
         .await?;
     Ok(())
 }

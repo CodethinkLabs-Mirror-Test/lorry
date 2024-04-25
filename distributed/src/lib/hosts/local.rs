@@ -15,8 +15,6 @@ impl LocalDownstream {
         repo_path: &comms::LorryPath,
         metadata: crate::downstream::RepoMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
-        let debug = |s: String| async move { tracing::debug!(s) };
-
         let repo_path = self.base_dir.join(format!("{}.git", repo_path));
 
         std::fs::create_dir_all(&repo_path)
@@ -36,7 +34,7 @@ impl LocalDownstream {
                     .unwrap_or(workerlib::DEFAULT_BRANCH_NAME),
             ])
             .arg(&repo_path)
-            .execute(&cwd, debug)
+            .execute(&cwd)
             .await
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
@@ -46,7 +44,7 @@ impl LocalDownstream {
                 .arg(&repo_path)
                 .args(&["symbolic-ref", "HEAD"])
                 .arg(format!("refs/heads/{}", head))
-                .execute(&cwd, debug)
+                .execute(&cwd)
                 .await
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
         }

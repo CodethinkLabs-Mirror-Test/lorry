@@ -206,9 +206,7 @@ async fn get_single_repo_metadata(
                     .args(&["ls-remote", "--symref", "--"])
                     .arg(url)
                     .arg("HEAD")
-                    .execute(std::env::current_dir().unwrap(), |s| async move {
-                        tracing::debug!(s)
-                    })
+                    .execute(std::env::current_dir().unwrap())
                     .await
                     .ok()
                     .and_then(|(o, _)| {

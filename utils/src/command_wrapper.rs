@@ -1,7 +1,8 @@
-use std::{ffi::OsStr, future::Future, path::Path};
+use std::{ffi::OsStr, path::Path};
 
 use thiserror::Error;
 use tokio::process::Command;
+use tracing::debug;
 
 #[derive(Error, Debug)]
 pub enum CommandExecutionError {
@@ -57,15 +58,10 @@ impl CommandBuilder {
 
     ///Executes the built process in the given directory. Takes no STDIN and runs to completion. If the command succeeds, returns the programs STDOUT and STDERR.
     /// Also logs that the command was run and the results to debug.
-    pub async fn execute<P: AsRef<Path>, C, F>(
+    pub async fn execute<P: AsRef<Path>>(
         mut self,
         cwd: P,
-        debug: C,
-    ) -> Result<(String, String), CommandExecutionError>
-    where
-        C: Fn(String) -> F,
-        F: Future<Output = ()>,
-    {
+    ) -> Result<(String, String), CommandExecutionError> {
         self.internal.current_dir(cwd);
 
         self.internal.stdin(std::process::Stdio::null());
@@ -81,24 +77,21 @@ impl CommandBuilder {
         let succeeded = child_process_output.status.success();
         let out = String::from_utf8_lossy(&child_process_output.stdout);
         let err = String::from_utf8_lossy(&child_process_output.stderr);
-
-        debug(format!(
+        debug!(
             "Command:{:?} \n Exit code:{:?} \n Stdout: {}, Stderr: {} \n",
             &self.internal,
             child_process_output.status.code(),
             out,
             err,
-        ))
-        .await;
+        );
         if !succeeded {
-            debug(format!(
+            debug!(
                 "Failed to run {:?}, Status was: {:?}, Stdout was:\n{:?},Stderr was:\n{:?}",
                 &self.internal,
                 child_process_output.status.code(),
                 out,
                 err
-            ))
-            .await;
+            );
             Err(CommandExecutionError::CommandError {
                 status: child_process_output.status,
                 stderr: err.to_string(),

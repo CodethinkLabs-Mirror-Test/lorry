@@ -1,4 +1,3 @@
-use logging::debug;
 use std::{
     fs::File,
     io::Write,
@@ -126,22 +125,17 @@ pub(crate) async fn download_file(
 
     let file_destination_as_string = file_destination.to_string_lossy();
     //get the last modified time as UTC
+    //
 
-    let url_date = match last_modified_recv_header{
-        Some(s) => async{
-            match chrono::DateTime::parse_from_rfc2822(s.trim()) {
-                Ok(dt) => Some(dt),
-                Err(e) => {async {
-                    debug(&format!(
-                    "Was unable to parse the Last-Modified header from {url} into a timestamp. This is not a critical error but will result in incorrect access time metadata for {file_destination_as_string}. Error: {e}
-                    the header was : {s}"
-                ),
-                &arguments.transmitter).await;
-                None
-            }.await
-            }
-        }
-        }.await,
+    let url_date = match last_modified_recv_header {
+        Some(s) => match chrono::DateTime::parse_from_rfc2822(s.trim()) {
+            Ok(dt) => Some(dt),
+            Err(e) => {
+                tracing::debug!("Was unable to parse the Last-Modified header from {url} into a timestamp. This is not a critical error but will result in incorrect access time metadata for {file_destination_as_string}. Error: {e}
+                    the header was : {s}");
+                    None
+            },
+        },
         None => None,
     }.map(chrono::DateTime::<chrono::Utc>::from);
 
@@ -154,10 +148,7 @@ pub(crate) async fn download_file(
                     filetime::FileTime::from_unix_time(dt.timestamp(), dt.timestamp_subsec_nanos());
                 match filetime::set_file_times(file_destination, t, t) {
                     Err(e) => {
-                        debug(&format!(
-                    "Was unable to set the last modified time from {url} to to file at {file_destination_as_string}. This is not a critical error but will result in incorrect access time metadata. Error: {e}"
-                ),
-                &arguments.transmitter).await;
+                        tracing::debug!("Was unable to set the last modified time from {url} to to file at {file_destination_as_string}. This is not a critical error but will result in incorrect access time metadata. Error: {e}");
                         Ok(())
                     } //discard an error here; it doesn't matter.
 
@@ -172,7 +163,6 @@ pub(crate) async fn download_file(
 mod test {
     use mockito::Server;
     use std::path::Path;
-    use tokio::sync::mpsc::unbounded_channel;
     use url::Url;
 
     use super::*;
@@ -180,7 +170,6 @@ mod test {
     use tempfile::TempDir;
 
     fn setup(tmp_path: &Path, maximum_redirects: u32) -> Arguments {
-        let (tx, _) = unbounded_channel::<(logging::LogLevel, String)>();
         Arguments {
             working_area: tmp_path.join("working-area"),
             pull_only: false,
@@ -189,7 +178,6 @@ mod test {
             keep_multiple_backups: false,
             push_options: vec![],
             check_ssl_certificates: false,
-            transmitter: tx,
             maximum_redirects,
             log_level: None,
         }

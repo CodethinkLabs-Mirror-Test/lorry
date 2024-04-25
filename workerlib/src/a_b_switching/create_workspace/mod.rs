@@ -5,7 +5,6 @@ use std::{
 };
 
 use crate::Arguments;
-use logging::progress;
 use thiserror::Error;
 
 use utils::command_wrapper::CommandBuilder;
@@ -197,7 +196,7 @@ pub(crate) async fn prepare_repos<'a>(
                     //create the temp repo so that there will be something to work on
                     let temp_repo_path = InternalGitDirectory(temp_repo_path);
                     temp_repo_path
-                        .ensure_exists(arguments.verbose_logging, &arguments.transmitter)
+                        .ensure_exists()
                         .await
                         .map_err(WorkspaceSetupError::CouldNotEnsureTempRepo)?;
                     return Ok(Workspace {
@@ -222,7 +221,7 @@ pub(crate) async fn prepare_repos<'a>(
 
     let post_fail_backup_dir = get_backup_dir(&local_dir, arguments)?;
     temp_repo_path
-        .ensure_exists(arguments.verbose_logging, &arguments.transmitter)
+        .ensure_exists()
         .await
         .map_err(WorkspaceSetupError::CouldNotEnsureTempRepo)?;
     Ok(Workspace {
@@ -280,17 +279,15 @@ pub enum MigrationFailure {
 /// This is important for users who are swithing to lorry from another system (or a *very* old version of lorry...)
 pub(crate) async fn migrate_repos(
     local_dirname: &Path,
-    arguments: &Arguments,
+    _arguments: &Arguments,
 ) -> Result<(), MigrationFailure> {
-    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
-
     let old_repo = local_dirname.join("git");
     if old_repo.exists() {
         //migrate this repo to A/B form
         let new_repo = local_dirname.join("git-a");
         if new_repo.exists() {
             //this repo is already migrated, but the old version still exists.
-            progress(format!("You have an old-style and a A/B switched copy of the repository  at {}, consider deleting the non-switching version.",local_dirname.display()), arguments.verbose_logging,&arguments.transmitter).await
+            tracing::warn!("You have an old-style and a A/B switched copy of the repository  at {:?}, consider deleting the non-switching version.", local_dirname);
         } else {
             let old_git_dir = {
                 let candidate = old_repo.join(".git");
@@ -302,7 +299,7 @@ pub(crate) async fn migrate_repos(
             };
             CommandBuilder::new("git")
                 .args(&["config", "core.bare", "true"])
-                .execute(&old_git_dir, debug)
+                .execute(&old_git_dir)
                 .await
                 .map_err(|e| MigrationFailure::WriteConfig {
                     source: e,
@@ -311,7 +308,7 @@ pub(crate) async fn migrate_repos(
 
             CommandBuilder::new("git")
                 .args(&["config", "core.logallrefupdates", "false"])
-                .execute(&old_git_dir, debug)
+                .execute(&old_git_dir)
                 .await
                 .map_err(|e| MigrationFailure::WriteConfig {
                     source: e,

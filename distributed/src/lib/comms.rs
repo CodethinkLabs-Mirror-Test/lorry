@@ -20,8 +20,8 @@ pub struct StatusUpdate {
     pub job_id: JobId,
     /// Are we informing the controller that the job was finished, and if so, what the exit code was.
     pub exit_status: JobExitStatus,
-    /// The logs that have been emitted by the mirroring process since this minion last checked in.
-    pub stdout: String,
+    /// Any error message encountered by the worker
+    pub error_message: Option<String>,
 }
 
 impl Communication for StatusUpdate {

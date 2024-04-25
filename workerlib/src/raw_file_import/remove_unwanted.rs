@@ -1,6 +1,5 @@
 use std::{fs, path::PathBuf};
 
-use logging::progress;
 use relative_path::RelativePath;
 use thiserror::Error;
 
@@ -60,25 +59,14 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
     raw_file_branch: &str,
     old_files: Vec<T>,
     desired_files: Vec<T>,
-    arguments: &Arguments,
+    _arguments: &Arguments,
 ) -> Result<(), RemoveUnwantedFilesFailure> {
-    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
+    tracing::debug!("committing worktree changes");
 
-    progress(
-        "committing worktree changes",
-        arguments.verbose_logging,
-        &arguments.transmitter,
-    )
-    .await;
     let git_dir_prefix = local_git_repo.parent();
     let worktree: PathBuf = git_dir_prefix.join("raw-file-worktree");
     if worktree.exists() {
-        progress(
-            "Deleting old worktree...",
-            arguments.verbose_logging,
-            &arguments.transmitter,
-        )
-        .await;
+        tracing::debug!("deleting old worktree");
         fs::remove_dir_all(&worktree).map_err(|e| {
             RemoveUnwantedFilesFailure::DeleteOldWorktree {
                 source: e,
@@ -89,7 +77,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
 
     CommandBuilder::new("git")
         .args(&["worktree", "prune"])
-        .execute(local_git_repo, debug)
+        .execute(local_git_repo)
         .await
         .map_err(|e| RemoveUnwantedFilesFailure::CleanUpOldWorktree {
             source: e,
@@ -100,7 +88,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
         .args(&["worktree", "add"])
         .arg(&worktree)
         .args(&["--checkout", raw_file_branch])
-        .execute(local_git_repo, debug)
+        .execute(local_git_repo)
         .await
         .map_err(|e| RemoveUnwantedFilesFailure::CreateNewWorktree {
             source: e,
@@ -114,17 +102,12 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
 
     for file_path in unexpected_files {
         let file_path = file_path.as_ref();
-        progress(
-            format!("Found unexpected file: {}", file_path.as_str()),
-            arguments.verbose_logging,
-            &arguments.transmitter,
-        )
-        .await;
+        tracing::warn!("found unexpected file: {}", file_path.as_str());
 
         CommandBuilder::new("git")
             .args(&["rm", "-f"])
             .arg(file_path.as_str())
-            .execute(&worktree, debug)
+            .execute(&worktree)
             .await
             .map_err(|e| RemoveUnwantedFilesFailure::RemoveFromRepo {
                 source: e,
@@ -146,40 +129,20 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
                     file: git_dir_prefix.join(file_name),
                 }
             })?;
-            progress(
-                format!("Removed unwanted local file {}", file_name),
-                arguments.verbose_logging,
-                &arguments.transmitter,
-            )
-            .await;
+            tracing::debug!("Removed unwanted local file {}", file_name);
         }
     }
-    progress(
-        "Committing deletions of unwanted files.",
-        arguments.verbose_logging,
-        &arguments.transmitter,
-    )
-    .await;
+    tracing::debug!("Committing deletions of unwanted files");
     match CommandBuilder::new("git")
         .args(&["commit", "-m", "Remove redundant file paths."])
-        .execute(&worktree, debug)
+        .execute(&worktree)
         .await
     {
         Ok(_) => {}
         //TODO couldn't we just track the number of deletions we make in the loop above and then we can treat this as a real error instead of this uncertainty?
         Err(e) => {
-            progress(
-                "Couldn't commit deletions. Perhaps there weren't any?",
-                arguments.verbose_logging,
-                &arguments.transmitter,
-            )
-            .await;
-            progress(
-                format!("{:?}", e),
-                arguments.verbose_logging,
-                &arguments.transmitter,
-            )
-            .await;
+            tracing::warn!("Couldn't commit deletions. Perhaps there weren't any?");
+            tracing::warn!("{:?}", e);
         }
     }
     fs::remove_dir_all(&worktree).map_err(|e| RemoveUnwantedFilesFailure::DeleteNewWorktree {
@@ -189,7 +152,7 @@ pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(
 
     CommandBuilder::new("git")
         .args(&["worktree", "prune"])
-        .execute(local_git_repo, debug)
+        .execute(local_git_repo)
         .await
         .map_err(|e| RemoveUnwantedFilesFailure::CleanUpNewWorktree {
             source: e,

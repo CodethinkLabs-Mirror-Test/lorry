@@ -16,7 +16,6 @@ serde_yaml = "0.9.17"
 thiserror = "1.0.38"
 url = { version = "2.3.1", features = ["serde"] }
 walkdir = "2.3.3"
-logging = { path = "../logging" }
 tokio = { version = "1.27.0", features = ["rt", "macros", "time", "io-util"] }
 futures = "0.3.28"
 utils = { path = "../utils" }

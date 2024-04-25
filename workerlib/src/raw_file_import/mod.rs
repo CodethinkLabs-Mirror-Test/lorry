@@ -7,7 +7,6 @@ use crate::common::{download_file, missing_or_empty};
 use crate::lorry_specs::{MultipleRawFiles, RawFileURLMapping};
 use crate::{Arguments, CommandExecutionError, InternalGitDirectory};
 use futures::TryFutureExt;
-use logging::progress;
 use relative_path::RelativePath;
 use relative_path::RelativePathBuf;
 use thiserror::Error;
@@ -93,14 +92,12 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
     local_git_repo: &InternalGitDirectory,
     arguments: &Arguments,
 ) -> Result<(), RawFileMirrorError> {
-    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
-
     //fetch the upstream and figure out which files are present there
 
     //make sure LFS is installed for the local repo
     CommandBuilder::new("git")
         .args(&["lfs", "install", "--local"])
-        .execute(local_git_repo, debug)
+        .execute(local_git_repo)
         .await
         .map_err(RawFileMirrorError::CouldNotInstallLFS)?;
     //go though each destination/url pair, and move the file at the URL to the destination if required, recording which ones were copied
@@ -108,7 +105,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
     //list of all files in downstream from the beginning
     let old_files = CommandBuilder::new("git")
         .args(&["ls-tree", "-r", "HEAD", "--name-only"])
-        .execute(local_git_repo, debug)
+        .execute(local_git_repo)
         .await
         .map(|(out, _err)| {
             out.trim()
@@ -133,12 +130,8 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
 
         let repo_subdir: &RelativePath = pair.destination.as_relative_path();
         let repo_destination: RelativePathBuf = repo_subdir.join_normalized(base_filename); //Given these are relative paths, I assume I don't need to do the equivalent of the os.path.relpath call
-        progress(
-            format!("Checking to see if we need to fetch {}", base_filename),
-            arguments.verbose_logging,
-            &arguments.transmitter,
-        )
-        .await;
+
+        tracing::debug!("Checking to see if we need to fetch {}", base_filename);
 
         if missing_or_empty(&file_destination).map_err(|e| {
             RawFileMirrorError::CouldNotReadMetaData {
@@ -148,12 +141,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
             }
         })? {
             new_files.push((repo_subdir, Arc::clone(&file_destination)));
-            progress(
-                format!("Attempting to fetch {}", base_filename),
-                arguments.verbose_logging,
-                &arguments.transmitter,
-            )
-            .await;
+            tracing::debug!("attempting to fetch {}", base_filename);
 
             if let Err(e) = download_file(
                 &file_destination,
@@ -164,13 +152,7 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
             .await
             {
                 //we could not fetch the file.
-                progress(
-                    format!("Could not fetch {}", base_filename),
-                    arguments.verbose_logging,
-                    &arguments.transmitter,
-                )
-                .await;
-
+                tracing::warn!("could not fetch {}", base_filename);
                 if file_destination.exists() {
                     fs::remove_file(file_destination.as_ref()).map_err(|e| {
                         RawFileMirrorError::CouldNotCleanUpFailedDownload {
@@ -187,42 +169,22 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
             };
         } else if !old_files.contains(&repo_destination) {
             new_files.push((repo_subdir, Arc::clone(&file_destination)));
-            progress(
-                format!("Path changed for {}", base_filename),
-                arguments.verbose_logging,
-                &arguments.transmitter,
-            )
-            .await;
+            tracing::debug!("path changed for {}", base_filename);
         } else {
-            progress(
-                format!("No need to import {}", base_filename),
-                arguments.verbose_logging,
-                &arguments.transmitter,
-            )
-            .await;
+            tracing::debug!("no need to import {}", base_filename);
         }
         desired_files.push(repo_destination);
     }
 
     //Then run the raw file importer sequence which checks the file into LFS
     if new_files.is_empty() {
-        progress(
-            "No need to run the raw file importer.",
-            arguments.verbose_logging,
-            &arguments.transmitter,
-        )
-        .await;
+        tracing::debug!("no need to run the raw file importer");
     }
 
     //TODO we could move this up into the loop above instead an eliminate the need for (A)Rcs. However, this would change the oder of downloads, checking in, and debugs.
     for (sub_path, raw_file) in new_files {
-        progress(
-            format!("Checking in file {}", raw_file.to_string_lossy()),
-            arguments.verbose_logging,
-            &arguments.transmitter,
-        )
-        .await;
-        check_in::check_file_into_lfs(&raw_file, sub_path, local_git_repo, &arguments.transmitter)
+        tracing::debug!("Checking in file {:?}", raw_file);
+        check_in::check_file_into_lfs(&raw_file, sub_path, local_git_repo)
             .await
             .map_err(|e| RawFileMirrorError::CheckInFailed {
                 source: e,
@@ -234,11 +196,11 @@ pub(crate) async fn mirror_raw_file_into_lfs<P: AsRef<Path>>(
     //create new work-tree
     CommandBuilder::new("git")
         .args(&["config", "user.name", COMMITTER_NAME])
-        .execute(local_git_repo, debug)
+        .execute(local_git_repo)
         .and_then(|_| {
             CommandBuilder::new("git")
                 .args(&["config", "user.email", COMMITTER_EMAIL])
-                .execute(local_git_repo, debug)
+                .execute(local_git_repo)
         })
         .await
         .map_err(RawFileMirrorError::CouldNotWriteConfig)?;
