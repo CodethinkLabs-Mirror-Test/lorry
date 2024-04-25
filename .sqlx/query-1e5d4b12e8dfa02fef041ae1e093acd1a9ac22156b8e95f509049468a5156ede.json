@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE lorries SET last_attempted = ? WHERE path = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1e5d4b12e8dfa02fef041ae1e093acd1a9ac22156b8e95f509049468a5156ede"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT * FROM lorries ORDER BY (last_run + interval)",
+  "query": "SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)",
   "describe": {
     "columns": [
       {
@@ -52,6 +52,11 @@
         "name": "purge_from_before",
         "ordinal": 9,
         "type_info": "Int64"
+      },
+      {
+        "name": "last_attempted",
+        "ordinal": 10,
+        "type_info": "Int64"
       }
     ],
     "parameters": {
@@ -67,8 +72,9 @@
       true,
       true,
       true,
+      false,
       false
     ]
   },
-  "hash": "f985953d802a66672289aa1728b30daffb84f7340974a492b730f22bf0e0b883"
+  "hash": "56314d9c8174253fa28bacb0365873ec6e334bdba7277387e8dcba05f9448b76"
 }

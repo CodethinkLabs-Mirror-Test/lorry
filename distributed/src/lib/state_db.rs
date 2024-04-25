@@ -113,7 +113,7 @@ impl StateDatabase {
 
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM lorries ORDER BY (last_run + interval)")
+        sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
             //TODO this code is repeated with find_lorry_running_job; maybe they can be squashed together?
             .map(|l| {
                 let (name, spec): (String, workerlib::LorrySpec) =
@@ -128,6 +128,7 @@ impl StateDatabase {
                     spec,
                     running_job: l.running_job,
                     last_run: comms::TimeStamp::new(l.last_run),
+                    last_attempted: comms::TimeStamp::new(l.last_attempted),
                     interval: comms::Interval::new(l.interval),
                     lorry_timeout: comms::Interval::new(l.lorry_timeout),
                     disk_usage: l.disk_usage.map(comms::DiskUsage::new),
@@ -147,7 +148,7 @@ impl StateDatabase {
 
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info_simple(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM lorries ORDER BY (last_run + interval)")
+        sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
             .map(|l| models::Lorry {
                 path: l.path,
                 interval: l.interval,
@@ -306,6 +307,7 @@ impl StateDatabase {
             spec,
             running_job: l.running_job,
             last_run: comms::TimeStamp::new(l.last_run),
+            last_attempted: comms::TimeStamp::new(l.last_attempted),
             interval: comms::Interval::new(l.interval),
             lorry_timeout: comms::Interval::new(l.lorry_timeout),
             disk_usage: l.disk_usage.map(comms::DiskUsage::new),
@@ -469,9 +471,9 @@ impl StateDatabase {
         let now = self.get_current_time().await;
         match self.get_lorry_info(path).await {
             Err(_)=>sqlx::query!(
-                "INSERT INTO lorries    (path, text, last_run, interval, lorry_timeout, running_job, purge_from_before) 
-                VALUES             (?,    ?,   ?,?,       ?,      ?,                   ?)",
-                                    path, text,0,interval,timeout,Option::<i64>::None, now
+                "INSERT INTO lorries    (path, text, last_run, last_attempted, interval, lorry_timeout, running_job, purge_from_before)
+                 VALUES                 (?,    ?,    ?,        ?,              ?,        ?,             ?,           ?)",
+                                        path,  text, 0,        0,              interval, timeout,       Option::<i64>::None, now
             ),
             Ok(_)=>
                 sqlx::query!("UPDATE lorries SET text=?, interval=?, lorry_timeout=? WHERE path IS ?",text, interval, timeout, path),
@@ -576,7 +578,7 @@ impl StateDatabase {
     pub(crate) async fn get_lorries_paths(
         &self,
     ) -> Result<Vec<super::comms::LorryPath>, sqlx::Error> {
-        sqlx::query!("SELECT path FROM lorries ORDER BY (last_run + interval)")
+        sqlx::query!("SELECT path FROM lorries ORDER BY (max(last_attempted, last_run) + interval)")
             .map(|r| super::comms::LorryPath::new(r.path))
             .fetch_all(&self.0)
             .await
@@ -727,6 +729,25 @@ impl StateDatabase {
             .map(|_| ())
     }
 
+    pub(crate) async fn set_last_attempted_time(
+        &self,
+        path: &comms::LorryPath,
+        now: comms::TimeStamp,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE lorries SET last_attempted = ? WHERE path = ?",
+            now,
+            path
+        )
+        .execute(&self.0)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })
+        .map(|_| ())
+    }
+
     // UNDER ***NO*** CIRCUMSTANCE SHOULD YOU PUT A `tracing::error!` or `tracing::warn!` HERE
     // BECUASE THE SYSTEM WILL ATTEMPT TO LOG THOSE TO DB, USING THIS VERY FUNCTION
     // WHICH CAN RESULT IN AN INFINITE LOOP AS IT ERRORS AGAIN TRYING LOG ITS OWN ERROR
@@ -825,6 +846,7 @@ struct LorriesRow {
     pub spec: workerlib::LorrySpec,
     pub running_job: Option<i64>, //TODO give this its own type?
     pub last_run: comms::TimeStamp,
+    pub last_attempted: comms::TimeStamp,
     pub interval: comms::Interval,
     pub lorry_timeout: comms::Interval,
     pub last_run_exit: Option<i64>,
@@ -840,6 +862,7 @@ pub(crate) struct LorryEntry {
     pub lorry_spec: workerlib::LorrySpec,
     pub running_job: Option<i64>, //TODO give this its own type?
     pub last_run: comms::TimeStamp,
+    pub last_attempted: comms::TimeStamp,
     pub interval: comms::Interval,
     pub lorry_timeout: comms::Interval, //TODO the two interval fields *seem* to only be initiliased to the comms::Interval fields in Host. But I'm not sure if they written to at some point. If not, let's just merge them, it'll make things nicer I think
     pub last_run_results: comms::JobExitStatus,
@@ -855,6 +878,7 @@ impl From<LorriesRow> for LorryEntry {
             lorry_spec: value.spec,
             running_job: value.running_job,
             last_run: value.last_run,
+            last_attempted: value.last_attempted,
             interval: value.interval,
             lorry_timeout: value.lorry_timeout,
             last_run_results: if let Some(e) = value.last_run_exit {

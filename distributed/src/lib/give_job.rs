@@ -41,6 +41,9 @@ async fn get_job(
         for lorry_row in lorry_infos {
             if ready_to_run(&lorry_row, now) {
                 let path = lorry_row.path.clone();
+                db.set_last_attempted_time(&path, now)
+                    .await
+                    .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
                 match issue_job(db, lorry_row, app_settings, job_request, now).await {
                     Ok(j) => return Ok(Some(j)),
                     Err(e) => {
@@ -233,11 +236,12 @@ async fn get_single_repo_metadata(
 }
 
 fn ready_to_run(lorry_row: &state_db::LorryEntry, now: super::comms::TimeStamp) -> bool {
-    let due = lorry_row.last_run + lorry_row.interval;
+    let last = std::cmp::max(lorry_row.last_run, lorry_row.last_attempted);
+    let due = last + lorry_row.interval;
     tracing::debug!(
         "Lorry {} time comparision: ({} + {})  {} < {} ",
         lorry_row.path,
-        lorry_row.last_run,
+        last,
         lorry_row.interval,
         due,
         now
