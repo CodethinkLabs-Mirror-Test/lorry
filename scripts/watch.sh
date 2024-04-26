@@ -19,5 +19,5 @@ fi
 # cargo watch crashes due to not being able to access .gitlab-container 
 # so you have to explicitly tell it what to watch instead of using --ignore
 cargo watch \
-	-w distributed -w workerlib -w utils -w logging \
+	-w distributed -w workerlib -w utils \
 	-x "run --bin $BINARY_NAME -- --config $CONFIG_FILE"

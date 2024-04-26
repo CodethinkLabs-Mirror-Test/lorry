@@ -241,12 +241,6 @@ async fn mirroring_creates_downstream() {
 
     let mirror_dir: TempDir = prep_temp_folder("mirror");
     let mirror_repo = mirror_dir.path().join("test");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, msg)) = rx.recv().await {
-            println!("{}", msg)
-        } //drain the channel
-    });
 
     let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
@@ -257,7 +251,6 @@ async fn mirroring_creates_downstream() {
         keep_multiple_backups: false,
         push_options: vec![],          //TODO test this flag at another point
         check_ssl_certificates: false, //TODO test this flag at another point
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -318,10 +311,6 @@ async fn a_b_switching_creates_repos() {
         upstream_dir.path().to_str().unwrap()
     ))
     .unwrap()[repo_name];
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
     let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
@@ -331,7 +320,6 @@ async fn a_b_switching_creates_repos() {
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -415,10 +403,6 @@ async fn a_b_switching_preserves_a_repo() {
         upstream_dir.path().to_str().unwrap()
     ))
     .unwrap()[repo_name];
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
     let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
@@ -428,7 +412,6 @@ async fn a_b_switching_preserves_a_repo() {
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -566,11 +549,6 @@ async fn keep_multiple_backups_on() {
     let working_area = mirror_dir.path().join("working_dir");
     fs::create_dir(&working_area).unwrap();
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
-
     let mirror_dir = Url::from_directory_path("/").unwrap();
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
@@ -580,7 +558,6 @@ async fn keep_multiple_backups_on() {
         keep_multiple_backups: true, //testing this parameter
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -643,11 +620,6 @@ async fn keep_multiple_backups_off() {
     let working_area = mirror_dir.path().join("working_dir");
     fs::create_dir(&working_area).unwrap();
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
-
     let mirror_dir = Url::from_directory_path("/").unwrap();
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
@@ -657,7 +629,6 @@ async fn keep_multiple_backups_off() {
         keep_multiple_backups: false, //testing this parameter
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -733,10 +704,6 @@ async fn push_mirror_downstream_with_lfs() {
     fs::create_dir(&working_area).unwrap();
 
     let downstream = prep_temp_folder("my_downstream");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
 
     let mirror_dir = Url::from_directory_path(downstream.path()).unwrap();
     let args: Arguments = Arguments {
@@ -747,7 +714,6 @@ async fn push_mirror_downstream_with_lfs() {
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -804,10 +770,6 @@ async fn no_push_mirror_downstream() {
     ))
     .unwrap()[repo_name];
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
     let mirror_git_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
@@ -817,7 +779,6 @@ async fn no_push_mirror_downstream() {
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -891,11 +852,6 @@ async fn migration() {
 
     //we now move to using lorry, so we expect to see the repo migrated to have a git-a and git-b repo!
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
-
     let mirror_dir = Url::from_directory_path("/").unwrap();
     let args: Arguments = Arguments {
         working_area: working_area.clone(),
@@ -905,7 +861,6 @@ async fn migration() {
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -1001,10 +956,6 @@ async fn error_on_rewritten_history() {
     ))
     .unwrap()[repo_name];
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
     let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
@@ -1014,7 +965,6 @@ async fn error_on_rewritten_history() {
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -1140,10 +1090,6 @@ async fn raw_files() {
 
     eprintln!("{:?}", lorry);
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
     let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
@@ -1153,7 +1099,6 @@ async fn raw_files() {
         keep_multiple_backups: false,
         push_options: vec![],          //TODO test this flag at another point
         check_ssl_certificates: false, //TODO test this flag at another point
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -1363,10 +1308,6 @@ async fn update_count() {
         upstream_dir.path().to_str().unwrap()
     ))
     .unwrap()[repo_name];
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
     let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
@@ -1376,7 +1317,6 @@ async fn update_count() {
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };
@@ -1470,10 +1410,7 @@ async fn ignore_rewritten_branches() {
         upstream_dir.path().to_str().unwrap()
     ))
     .unwrap()[repo_name];
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-    let _logger_handle = tokio::task::spawn(async move {
-        while let Some((_, _)) = rx.recv().await {} //drain the channel
-    });
+
     let mirror_dir = Url::from_directory_path(mirror_dir.path()).unwrap();
     let args: Arguments = Arguments {
         working_area: lorry_dir.path().to_path_buf(),
@@ -1483,7 +1420,6 @@ async fn ignore_rewritten_branches() {
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
-        transmitter: tx,
         maximum_redirects: 0,
         log_level: None,
     };

@@ -1,5 +1,4 @@
 use crate::{Arguments, InternalGitDirectory};
-use futures::Future;
 use thiserror::Error;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
@@ -19,12 +18,10 @@ pub enum GitMirrorError {
 pub(crate) async fn fetch_git_repo(
     git_repo: &InternalGitDirectory,
     upstream_url: &str,
-    args: &Arguments,
+    _args: &Arguments,
     check_certificates: bool,
     lfs: Option<bool>,
 ) -> Result<(), GitMirrorError> {
-    let debug = |s: String| async move { logging::debug(&s, &args.transmitter).await };
-
     let mut c = CommandBuilder::new("git").args(&[
         "-c",
         "gc.autodetach=false",
@@ -39,7 +36,7 @@ pub(crate) async fn fetch_git_repo(
         c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
     }
 
-    c.execute(git_repo, debug)
+    c.execute(git_repo)
         .await
         .map_err(|e| GitMirrorError::CouldNotFetch {
             source: e,
@@ -47,27 +44,21 @@ pub(crate) async fn fetch_git_repo(
         })?;
 
     if lfs.is_some_and(|lfs| lfs) {
-        if let Err(err) = fetch_lfs_objects(git_repo, debug, upstream_url, check_certificates).await
-        {
-            logging::debug(
-                format!("Failed to fetch LFS objects for {upstream_url}: {err}"),
-                &args.transmitter,
-            )
-            .await;
+        if let Err(err) = fetch_lfs_objects(git_repo, upstream_url, check_certificates).await {
+            tracing::error!("Failed to fetch LFS objects for {upstream_url}: {err}");
         };
     }
     Ok(())
 }
 
-async fn fetch_lfs_objects<F: Future<Output = ()>>(
+async fn fetch_lfs_objects(
     git_repo: &InternalGitDirectory,
-    debug: impl Fn(String) -> F + Copy,
     upstream_url: &str,
     check_certificates: bool,
 ) -> Result<(), GitMirrorError> {
     CommandBuilder::new("git")
         .args(&["lfs", "install", "--local"])
-        .execute(git_repo, debug)
+        .execute(git_repo)
         .await?;
     let mut c = CommandBuilder::new("git").args(&[
         "-c",
@@ -80,6 +71,6 @@ async fn fetch_lfs_objects<F: Future<Output = ()>>(
     if !check_certificates {
         c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
     }
-    c.execute(git_repo, debug).await?;
+    c.execute(git_repo).await?;
     Ok(())
 }

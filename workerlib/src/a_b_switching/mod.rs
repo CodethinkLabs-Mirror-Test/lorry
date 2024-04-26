@@ -6,8 +6,6 @@ use std::{
 use thiserror::Error;
 use url::Url;
 
-use logging::{debug, progress};
-
 pub(crate) mod create_workspace;
 
 pub(crate) use create_workspace::prepare_repos;
@@ -69,7 +67,7 @@ impl Workspace<'_> {
                 &self.name, )
             };
 
-            debug(&error_msg,&arguments.transmitter).await;
+            tracing::debug!(error_msg);
             Err(mirror_e)
         }).await?
         ;
@@ -158,27 +156,16 @@ impl InternalGitDirectory {
 
     /// Checks if the internal git repository passed in actually exists, and if not, create it.
     /// Return true if we did create the repo, or false if it already existed.
-    pub async fn ensure_exists(
-        &self,
-        verbose_logging: bool,
-        transmitter: &logging::Sender,
-    ) -> Result<bool, EnsureGitRepoError> {
+    pub async fn ensure_exists(&self) -> Result<bool, EnsureGitRepoError> {
         //TODO given the only use of transmitter is for this fn copied all over the place, what if we move it up so that it is held by Arguments?
-        let debug = |s: String| async move { logging::debug(&s, transmitter).await };
-
         if !self.exists() {
-            progress(
-                format!("creating git repo {}", self),
-                verbose_logging,
-                transmitter,
-            )
-            .await;
+            tracing::info!("creating git repo {}", self);
             fs::create_dir_all(self)
                 .map_err(|e| EnsureGitRepoError::CouldNotCreateRepoFolder { source: e })?;
 
             utils::command_wrapper::CommandBuilder::new("git")
                 .args(&["init", "--bare", "-b", crate::DEFAULT_BRANCH_NAME])
-                .execute(self, debug)
+                .execute(self)
                 .await
                 .map_err(|e| EnsureGitRepoError::CouldNotInitializeRepo {
                     source: e,
@@ -186,7 +173,7 @@ impl InternalGitDirectory {
                 })?;
             Ok(true)
         } else {
-            progress("updating existing repo", verbose_logging, transmitter).await;
+            tracing::debug!("updating existing repository");
             Ok(false)
         }
     }

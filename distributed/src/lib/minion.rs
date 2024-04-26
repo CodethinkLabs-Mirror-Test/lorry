@@ -37,29 +37,24 @@ pub struct WorkerArguments {
 
 impl WorkerArguments {
     /// Initialise a config struct with default values, with an associated logging pipeline
-    pub fn base() -> (Self, logging::Receiver) {
-        let (ms, rx) = workerlib::Arguments::base();
-        (
-            Self {
-                mirroring_settings: ms,
-                controller_address: reqwest::Url::from_str("http://0.0.0.0:3000")
-                    .expect("This is a valid IP address"),
-                controller_timeout: Duration::from_secs(10),
-                sleep: Duration::from_secs(rand::thread_rng().gen_range(30..=60)),
-                private_token: None,
-                username: None,
-                host_name: None,
-                port: None,
-            },
-            rx,
-        )
+    pub fn base() -> Self {
+        let ms = workerlib::Arguments::base();
+        Self {
+            mirroring_settings: ms,
+            controller_address: reqwest::Url::from_str("http://0.0.0.0:3000")
+                .expect("This is a valid IP address"),
+            controller_timeout: Duration::from_secs(10),
+            sleep: Duration::from_secs(rand::thread_rng().gen_range(30..=60)),
+            private_token: None,
+            username: None,
+            host_name: None,
+            port: None,
+        }
     }
 }
 
-/// Run a minion.
-/// * `args` - all the configuration necessary to run the minion program
-/// * `receiver` - should be connected to the transmitter passed into `workerlib`'s logging functionality.
-pub async fn work(args: WorkerArguments, receiver: &mut logging::Receiver) {
+/// Run a worker.
+pub async fn work(args: WorkerArguments) {
     let args = std::sync::Arc::new(args);
 
     info!("Waiting for new jobs...");
@@ -81,7 +76,7 @@ pub async fn work(args: WorkerArguments, receiver: &mut logging::Receiver) {
                     "Running new job {:?}",
                     j.lorry_spec
                 );
-                run_job(j, args.clone(), receiver).await;
+                run_job(j, args.clone()).await;
                 let end = start.elapsed();
                 info!(
                     name = lorry_name,
@@ -102,11 +97,7 @@ pub async fn work(args: WorkerArguments, receiver: &mut logging::Receiver) {
     }
 }
 
-async fn run_job(
-    j: comms::Job,
-    args: std::sync::Arc<WorkerArguments>,
-    receiver: &mut logging::Receiver,
-) {
+async fn run_job(j: comms::Job, args: std::sync::Arc<WorkerArguments>) {
     {
         //Test if we need to remove the internal repos because the controller believes they are corrupt
         let lorry_working_area = args
@@ -136,12 +127,18 @@ async fn run_job(
                 match std::fs::remove_dir_all(repo_path) {
                     Ok(_) => {}
                     Err(e) => {
+                        let error_message = format!("Tried and failed to delete internal repo: we must not have the correct permissions. Error was: {e}");
+
+                        tracing::error!(error_message);
                         update_controller_about_job(
                             j.id,
-                           format!( "Tried and failed to delete internal repo: we must not have the correct permissions. Error was: {e}"),
-                            comms::JobExitStatus::failure(get_lorry_disk_usage(&j.lorry_name, args.as_ref()).await),
+                            Some(error_message),
+                            comms::JobExitStatus::failure(
+                                get_lorry_disk_usage(&j.lorry_name, args.as_ref()).await,
+                            ),
                             args.as_ref(),
-                        ).await;
+                        )
+                        .await;
                         return; // we shouldn't attempt to mirror further.
                     }
                 }
@@ -196,43 +193,38 @@ async fn run_job(
         mirror_server_base_url,
         args.clone(),
     );
-    //TODO try to get around this clone; it exists almost entirely because kill_job takes the lorry name too - and that's not a commonly used path, while polling is going to happen all the time!
-
     loop {
-        let (logging, exit_status) =
-            poll_job(&mut process_handle, &j.lorry_name, args.as_ref(), receiver).await;
+        let (error, exit_status) =
+            poll_job(&mut process_handle, &j.lorry_name, args.as_ref()).await;
         //update the controller about the current job status
-        let kill_signal =
-            update_controller_about_job(j.id, logging, exit_status, args.as_ref()).await;
+        let kill_signal = update_controller_about_job(
+            j.id,
+            error.as_ref().map(|e| format!("{:#?}", e)),
+            exit_status,
+            args.as_ref(),
+        )
+        .await;
         //if the job completed, return
         tracing::debug!("exit_status:{:?}", exit_status);
         if exit_status.is_finished() {
-            //do NOT poll process_handle here, this would be polling a completed future which will cause a crash
-            //TODO There must be a more robust way to structure this; we're checking on  a second value to know things about the first.
-            //TODO perhaps pass the future into poll job and pass out either a JobExitStatus or a handle?
             tracing::debug!("Worker finished!");
             break;
         }
+        // TODO: Eliminate the entire concept of "Ghost Busting" in favour of
+        // using timeouts in the job thread.
         if kill_signal {
             tracing::debug!("Received signal to kill job");
             //we received the kill signal from the controller, kill the running process and clean up
             let exit = kill_job(process_handle, &j.lorry_name, args.as_ref()).await;
-            args.mirroring_settings
-                .transmitter
-                .send((
-                    logging::LogLevel::Debug,
-                    "--RECEIVED KILL SIGNAL FROM CONTROLLER--".to_string(),
-                ))
-                .ok();
-            let remaining_log = {
-                let mut b = Vec::new();
-                while let Ok((l, msg)) = receiver.try_recv() {
-                    b.push(format!("{}:{}", l, msg));
-                }
-                b.join("\n")
-            };
+            tracing::warn!("--RECEIVED KILL SIGNAL FROM CONTROLLER--");
             tracing::debug!("Finally, reporting to controller about killed job");
-            update_controller_about_job(j.id, remaining_log, exit, args.as_ref()).await;
+            update_controller_about_job(
+                j.id,
+                error.as_ref().map(|e| format!("{:#?}", e)),
+                exit,
+                args.as_ref(),
+            )
+            .await;
             break;
         }
     }
@@ -257,14 +249,14 @@ async fn kill_job(
 ///Returns true if we received the kill signal from the controller
 async fn update_controller_about_job(
     job_id: comms::JobId,
-    log: String,
+    error_message: Option<String>,
     exit_status: comms::JobExitStatus,
     args: &WorkerArguments,
 ) -> bool {
     let params_to_send = comms::StatusUpdate {
         job_id,
         exit_status,
-        stdout: log,
+        error_message,
     };
 
     match webapp_request(params_to_send, args).await {
@@ -287,7 +279,7 @@ async fn get_lorry_disk_usage(job_spec_path: &str, args: &WorkerArguments) -> co
 
     let (out, _err) = match utils::command_wrapper::CommandBuilder::new("du")
         .arg("-sk")
-        .execute(&dir_name, |s| async move { tracing::debug!(s) })
+        .execute(&dir_name)
         .await
     {
         Err(e) => {
@@ -361,50 +353,27 @@ async fn poll_job(
     process_handle: &mut JoinHandle<Result<(), workerlib::MirroringError>>,
     lorry_name: &str,
     args: &WorkerArguments,
-    receiver: &mut logging::Receiver,
-) -> (String, comms::JobExitStatus) {
+) -> (Option<workerlib::MirroringError>, comms::JobExitStatus) {
     if !process_handle.is_finished() {
-        //The mirroring process is still running
-        //fetch output from it
-        let output =
-        //TODO docs say that if the timeout happens first, then the future is *cancelled*. Does this mean process_output is dropped,or that the next message is lost, or that it is reverted to the previous state?
-            match tokio::time::timeout(Duration::from_secs(10), receiver.recv()).await {
-                Ok(results) => match results {
-                    Some((log_level, msg)) => format!("{}:{}\n", log_level, msg),
-                    None => panic!("Minion message channel was closed! This shouldn't ever happen."), //The channel was closed. This should never happen, since it requires `worker` to panic (it's a library, it shouldn't), or be cancelled (we don't cancel it)
-                },
-                Err(_) => {
-                    // There was no output to fetch from the task. TODO do verify re: cancellation mentioned above, how does it affect the process_output handle?
-                    "".to_string()
-                },
-            };
-        (output, comms::JobExitStatus::Running)
+        (None, comms::JobExitStatus::Running)
     } else {
         //mirroring process finished
 
-        //drain the message buffer and send everything to to the controller
-        //TODO originally, this was done is 1024-byte chunks. why?
         let result = process_handle.await;
 
         let mirrors_failed = match result {
             Ok(results) => {results.err()}
-
-            // Docs suggest this case occurs when the task was cancelled or panicked. 
-            // We don't cancel our own tasks, so this only occurs during a panic.
-            // We shouldn't get panics from the task, since it's just calling library code, which should *never* panic 
-            // So this path should NEVER be hit
             Err(e) => panic!("Underlying `worker` task panicked or was cancelled. This should never happen.\n Error: {}",e),
         };
         tracing::debug!("Getting output logs");
-        let mut output = vec![]; //TODO give this an initial capacity because we know that there can't be more than a certain amount of messages in the buffer
-        while let Ok((lvl, msg)) = receiver.try_recv() {
-            output.push(format!("{}:{}", lvl, msg));
-        }
 
         tracing::debug!("Finished getting logs");
-        let r = match mirrors_failed {
+        match mirrors_failed {
             None => {
-                comms::JobExitStatus::success(get_lorry_disk_usage(lorry_name, args).await)
+                (
+                    None,
+                    comms::JobExitStatus::success(get_lorry_disk_usage(lorry_name, args).await),
+                )
                 //process succeeded,nothing to report!
             }
             Some(failed) => {
@@ -415,30 +384,14 @@ async fn poll_job(
                     "Mirror failed: {:?}",
                     redact(&failed.to_string())
                 );
-                logging::progress(
-                    "Mirror failed.", //TODO would we add a "Warn" level to logging to highlight these?
-                    args.mirroring_settings.verbose_logging,
-                    &args.mirroring_settings.transmitter,
-                )
-                .await;
-                logging::progress(
-                    format!("{:?}: {:?}", lorry_name, failed),
-                    args.mirroring_settings.verbose_logging,
-                    &args.mirroring_settings.transmitter,
-                )
-                .await;
-
-                comms::JobExitStatus::failure(get_lorry_disk_usage(lorry_name, args).await)
+                tracing::warn!("Mirror failed: {} {:?}", lorry_name, failed);
+                // pretty print any error encountered during the mirroring process
+                let status =
+                    comms::JobExitStatus::failure(get_lorry_disk_usage(lorry_name, args).await);
+                (Some(failed), status)
                 //TODO get an actual exit code from worker? Not that we were ever generating one...
             }
-        };
-
-        while let Ok((lvl, msg)) = receiver.try_recv() {
-            output.push(format!("{}:{}", lvl, msg));
         }
-
-        let output = output.join("\n");
-        (output, r)
     }
 }
 

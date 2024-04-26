@@ -19,8 +19,8 @@ mod raw_file_import;
 pub mod errors;
 
 use futures::TryFutureExt;
+
 use git2::{Error as Libgit2Error, Repository};
-use logging::progress;
 use lorry_specs::SingleLorry;
 use thiserror::Error;
 use url::Url;
@@ -57,9 +57,6 @@ pub struct Arguments {
     /// Validate SSL/TLS server certifications. Some upstreams may not have set thiers up correctly so we should disable this if we trust them until they fix thier certificates.
     pub check_ssl_certificates: bool,
 
-    /// The transmitter to which we send our logging to
-    pub transmitter: logging::Sender,
-
     ///  The maximum number of redirections that should be followed by the client
     pub maximum_redirects: u32,
     /// Log Level
@@ -67,24 +64,18 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    pub fn base() -> (Self, logging::Receiver) {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-
-        (
-            Self {
-                working_area: PathBuf::from("workd"),
-                pull_only: false,
-                verbose_logging: false,
-                repack: true,
-                keep_multiple_backups: false,
-                push_options: vec![],
-                check_ssl_certificates: true,
-                transmitter: tx,
-                maximum_redirects: 0,
-                log_level: Some(Level::INFO),
-            },
-            rx,
-        )
+    pub fn base() -> Self {
+        Self {
+            working_area: PathBuf::from("workd"),
+            pull_only: false,
+            verbose_logging: false,
+            repack: true,
+            keep_multiple_backups: false,
+            push_options: vec![],
+            check_ssl_certificates: true,
+            maximum_redirects: 0,
+            log_level: Some(Level::INFO),
+        }
     }
 }
 
@@ -180,12 +171,7 @@ pub async fn mirror(
     mirror_server_base_url: &Url,
     arguments: &Arguments,
 ) -> Result<(), MirroringError> {
-    progress(
-        format!("Getting {}", lorry_name),
-        arguments.verbose_logging,
-        &arguments.transmitter,
-    )
-    .await;
+    tracing::info!("Getting {}", lorry_name);
 
     let mut workspace = a_b_switching::prepare_repos(lorry_name, arguments)
         .await
@@ -239,8 +225,6 @@ async fn push_to_mirror_server(
     active_repo: &InternalGitDirectory,
     arguments: &Arguments,
 ) -> Result<(), PushToMirrorError> {
-    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
-
     let url_to_push_to = mirror_server_base_url.join(&format!("{lorry_name}.git"))?;
 
     if url_to_push_to.scheme() == "file" {
@@ -250,16 +234,7 @@ async fn push_to_mirror_server(
         //this repo is bieng pushed to the local filesystem
         //make sure it exists first
         if !url_to_push_to.exists() {
-            progress(
-                format!(
-                    "Creating local repo {} so that we can push to it",
-                    &url_to_push_to.to_string_lossy()
-                ),
-                arguments.verbose_logging,
-                &arguments.transmitter,
-            )
-            .await;
-
+            tracing::info!("Creating local repository: {:?}", url_to_push_to);
             CommandBuilder::new("git")
                 .args(&[
                     "init",
@@ -268,31 +243,22 @@ async fn push_to_mirror_server(
                     crate::DEFAULT_BRANCH_NAME,
                     &url_to_push_to.to_string_lossy(),
                 ])
-                .execute(active_repo, debug)
+                .execute(active_repo)
                 .await
                 .map_err(|e| PushToMirrorError::CouldNotInitializeRepo { source: e })?;
         }
     }
 
-    progress(
-        format!("Pushing {} to mirror at{}", lorry_name, &url_to_push_to),
-        arguments.verbose_logging,
-        &arguments.transmitter,
-    )
-    .await;
+    tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
     if let LorrySpec::Git(git_spec) = lorry_details {
         if git_spec.lfs.is_some_and(|lfs| lfs) {
             if let Err(err) = CommandBuilder::new("git")
                 .args(&["lfs", "install", "--local"])
-                .execute(active_repo, debug)
+                .execute(active_repo)
                 .await
             {
-                logging::debug(
-                    format!("Worker unable to push lfs objects: {err}"),
-                    &arguments.transmitter,
-                )
-                .await;
+                tracing::debug!("worker unable to push lfs objects: {:?}", err);
             }
         };
     };
@@ -325,31 +291,21 @@ async fn push_to_mirror_server(
             .arg("push")
             .arg(&url_to_push_to.to_string())
             .arg(ref_name.clone())
-            .execute(active_repo, debug)
+            .execute(active_repo)
             .await;
 
         if let Some(err) = result.err() {
-            progress(
-                format!("push failed: {}", err),
-                false,
-                &arguments.transmitter,
-            )
-            .await;
+            tracing::warn!("push failed: {}", err);
             rejected_refs.push(ref_name);
         }
     }
 
     if !rejected_refs.is_empty() {
-        progress(
-            format!(
-                "{} references have failed: {:?}",
-                rejected_refs.len(),
-                rejected_refs
-            ),
-            false,
-            &arguments.transmitter,
-        )
-        .await;
+        tracing::warn!(
+            "{} references have failed: {:?}",
+            rejected_refs.len(),
+            rejected_refs
+        );
     };
 
     Ok(())
@@ -368,8 +324,6 @@ async fn try_mirror(
     arguments: &Arguments,
     working_dir: &Path,
 ) -> Result<(), MirroringError> {
-    let debug = |s: String| async move { logging::debug(&s, &arguments.transmitter).await };
-
     let needs_agressive: bool = match lorry_details {
         LorrySpec::Git(SingleLorry {
             url,
@@ -404,23 +358,17 @@ async fn try_mirror(
         }) => Err(MirroringError::LorryTypeNotImplemented),
     }?;
     if arguments.repack {
-        progress(
-            format!("repacking {} git repo", lorry_name),
-            arguments.verbose_logging,
-            &arguments.transmitter,
-        )
-        .await;
-
+        tracing::debug!("repacking git repository: {}", lorry_name);
         // We believe 128M is a good value, but it might be useful to make it configurable in the future.
         CommandBuilder::new("git")
             .args(&["config", "pack.windowMemory", "128M"])
-            .execute(temp_repo, debug)
+            .execute(temp_repo)
             .and_then(|_| async {
                 let mut c = CommandBuilder::new("git").arg("gc");
                 if needs_agressive {
                     c = c.args(&["--aggressive"]);
                 }
-                c.execute(temp_repo, debug).await
+                c.execute(temp_repo).await
             })
             .await
             .map_err(|e| MirroringError::CouldNotRepack {
@@ -430,23 +378,4 @@ async fn try_mirror(
     }
 
     Ok(())
-}
-
-/// Returns a vector of all the results of the mirroring operations
-pub async fn mirror_many(
-    lorry_specification_files: Vec<std::collections::BTreeMap<String, LorrySpec>>,
-    mirror_server_base_url: &Url,
-    mirroring_args: &Arguments,
-) -> Vec<(String, Result<(), MirroringError>)> {
-    let lorry_results = lorry_specification_files.into_iter().flat_map(|lorries| {
-        lorries
-            .into_iter()
-            .map(|(repo_name, lorry)| async move {
-                let res = mirror(&repo_name, &lorry, mirror_server_base_url, mirroring_args).await;
-                (repo_name, res)
-            })
-            .collect::<Vec<_>>()
-    });
-
-    futures::future::join_all(lorry_results).await
 }

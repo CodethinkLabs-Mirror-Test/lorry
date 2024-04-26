@@ -33,34 +33,28 @@ pub async fn main() -> ExitCode {
         .try_init()
         .ok();
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(logging::LogLevel, String)>();
-
-    distributed::minion::work(
-        WorkerArguments {
-            mirroring_settings: Arguments {
-                working_area: config.working_area.expect("working area is set"),
-                pull_only: config.pull_only.unwrap_or(false),
-                verbose_logging: config.log_level == Level::DEBUG,
-                repack: config.repack.unwrap_or(true),
-                keep_multiple_backups: config.keep_multiple_backups.unwrap_or(false),
-                push_options: config.push_options.unwrap_or_default(),
-                check_ssl_certificates: config.check_certs.unwrap_or(true),
-                transmitter: tx,
-                maximum_redirects: config.maximum_redirects.unwrap_or(0),
-                log_level: Some(config.log_level),
-            },
-            controller_address: config
-                .controller_address
-                .expect("controller address is set"),
-            username: config.username,
-            private_token: config.private_token,
-            host_name: config.host_name,
-            port: config.port,
-            controller_timeout: Duration::from_secs(config.sleep),
-            sleep: Duration::from_secs(config.sleep),
+    distributed::minion::work(WorkerArguments {
+        mirroring_settings: Arguments {
+            working_area: config.working_area.expect("working area is set"),
+            pull_only: config.pull_only.unwrap_or(false),
+            verbose_logging: config.log_level == Level::DEBUG,
+            repack: config.repack.unwrap_or(true),
+            keep_multiple_backups: config.keep_multiple_backups.unwrap_or(false),
+            push_options: config.push_options.unwrap_or_default(),
+            check_ssl_certificates: config.check_certs.unwrap_or(true),
+            maximum_redirects: config.maximum_redirects.unwrap_or(0),
+            log_level: Some(config.log_level),
         },
-        &mut rx,
-    )
+        controller_address: config
+            .controller_address
+            .expect("controller address is set"),
+        username: config.username,
+        private_token: config.private_token,
+        host_name: config.host_name,
+        port: config.port,
+        controller_timeout: Duration::from_secs(config.sleep),
+        sleep: Duration::from_secs(config.sleep),
+    })
     .await;
     error!("Minion seems to have crashed");
     ExitCode::FAILURE

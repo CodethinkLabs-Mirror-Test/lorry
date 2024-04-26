@@ -27,11 +27,11 @@ async fn update_status_body(
 ) -> Result<<comms::StatusUpdate as comms::Communication>::Response, UpdateLorryStatusError> {
     let path = db.find_lorry_running_job(&status_msg.job_id).await?;
 
-    if !status_msg.stdout.is_empty() {
-        db.append_to_job_output(status_msg.job_id, &status_msg.stdout)
+    if let Some(error_message) = &status_msg.error_message {
+        db.append_to_job_output(status_msg.job_id, error_message)
             .await
             .map_err(|e| UpdateLorryStatusError::DBOperationError(e, path.clone()))?;
-    }
+    };
 
     let now = db.get_current_time().await;
     db.set_job_updated(status_msg.job_id, now)
