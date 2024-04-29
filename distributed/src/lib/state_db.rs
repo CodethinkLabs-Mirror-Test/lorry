@@ -69,6 +69,7 @@ pub mod models {
         pub timeout: i64,
         pub status: Status,
         pub last_run: i64,
+        pub last_successful_run: Option<i64>,
         pub last_exit_code: Option<i64>,
     }
 }
@@ -159,6 +160,7 @@ impl StateDatabase {
                     models::UnixTime(l.last_run),
                     models::UnixTime(l.interval),
                 ),
+                last_successful_run: l.last_successful_run,
                 last_exit_code: l.last_run_exit,
             })
             .fetch_all(&self.0)
@@ -414,13 +416,23 @@ impl StateDatabase {
         exit_status: &comms::JobFinishedResults,
         job_output: &str,
         disk_usage: comms::DiskUsage,
-
         last_run_time: comms::TimeStamp,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         sqlx::query!(
-            "UPDATE lorries SET last_run=?, last_run_exit=?, last_run_error=? ,disk_usage=? WHERE path=?",
+            "UPDATE lorries SET
+                   last_run=?,
+                   last_run_exit=?,
+                   last_successful_run=CASE WHEN
+                     ? = 0 THEN ?
+                     else last_successful_run
+                   END,
+                   last_run_error=?,
+                   disk_usage=?
+                 WHERE path=?",
             last_run_time,
             exit_status.exit_code,
+            exit_status.exit_code,
+            last_run_time,
             job_output,
             disk_usage,
             path
