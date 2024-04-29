@@ -59,6 +59,15 @@ async fn main() {
         }
     };
 
+    tracing_subscriber::fmt()
+        .compact()
+        .with_line_number(true)
+        .with_level(true)
+        .with_max_level(args.log_level.unwrap_or(config.log_level))
+        .init();
+
+    tracing::info!("logger initialized");
+
     let hostname = match parse_hostname(&config.hostname, config.insecure) {
         Ok(hostname) => hostname,
         Err(err) => panic!("failed to load controller config:\n{err}",),
@@ -89,12 +98,9 @@ async fn main() {
         },
     )
     .await;
-    tracing::subscriber::set_global_default(app.logger).unwrap();
     let listener = TcpListener::bind(addr).await.unwrap();
     let server_future = serve(listener, app.router);
-    let db_writer_handler = app.writer;
     server_future.await.expect("Failed to run server..");
-    db_writer_handler.await.expect("Failed to run logger");
 }
 
 mod tests {

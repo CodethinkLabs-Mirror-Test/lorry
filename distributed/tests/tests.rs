@@ -427,7 +427,6 @@ async fn one_mirror_one_job() {
 
     let controller = distributed::web::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
-    let _guard = tracing::subscriber::set_default(controller.logger);
     let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
         .await
         .unwrap();
@@ -574,7 +573,6 @@ async fn purge() {
     };
 
     let controller = distributed::web::app(&db_url, app_settings).await;
-    let _guard = tracing::subscriber::set_default(controller.logger);
 
     let app = controller.router.into_make_service();
     let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
@@ -845,7 +843,6 @@ async fn remove_ghost_jobs() {
 
     let controller = distributed::web::app(&db_url, app_settings).await;
     let app = controller.router.into_make_service();
-    let _guard = tracing::subscriber::set_default(controller.logger);
 
     let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
         .await

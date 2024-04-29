@@ -5,7 +5,7 @@ use sqlx::{sqlite::SqliteQueryResult, SqlitePool};
 use crate::comms;
 
 // FIXME: these abstractions leak
-use crate::web::routes::{list_jobs, report_errors};
+use crate::web::routes::list_jobs;
 
 /// models suitable for serialization in the UI
 pub mod models {
@@ -758,50 +758,6 @@ impl StateDatabase {
             e
         })
         .map(|_| ())
-    }
-
-    // UNDER ***NO*** CIRCUMSTANCE SHOULD YOU PUT A `tracing::error!` or `tracing::warn!` HERE
-    // BECUASE THE SYSTEM WILL ATTEMPT TO LOG THOSE TO DB, USING THIS VERY FUNCTION
-    // WHICH CAN RESULT IN AN INFINITE LOOP AS IT ERRORS AGAIN TRYING LOG ITS OWN ERROR
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn record_error(
-        &self,
-        error: &str,
-        endpoint: &str,
-        for_lorry: Option<comms::LorryPath>,
-        timestamp: super::comms::TimeStamp,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!(
-            "INSERT INTO errors (error, time_occurred, in_endpoint, for_lorry) VALUES (?, ?, ?, ?)",
-            error,
-            timestamp,
-            endpoint,
-            for_lorry
-        )
-        .execute(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
-    }
-
-    //TODO perhaps a param like cutoff date? Or will that be handled by the cleanup endpoint
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn fetch_errors(&self) -> Result<Vec<report_errors::ErrorLog>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM errors")
-            .map(|r| report_errors::ErrorLog {
-                error_message: r.error,
-                endpoint: r.in_endpoint.unwrap_or("".to_string()),
-                timestamp: super::comms::TimeStamp::new(r.time_occurred),
-                for_lorry: r.for_lorry.map(super::comms::LorryPath::new),
-            })
-            .fetch_all(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
     }
 
     #[tracing::instrument(skip_all)]

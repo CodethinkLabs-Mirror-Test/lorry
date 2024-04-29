@@ -17,6 +17,3 @@ pub mod metrics;
 
 /// Tell minions that check in to delete old copies of a mirror, because it is believed that corruption or other unrecoverable error occurred.
 pub mod purge_repo;
-
-/// Public endpoint to view errors that have occurred
-pub mod report_errors;
