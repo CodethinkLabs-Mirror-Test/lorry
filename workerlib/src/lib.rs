@@ -36,7 +36,7 @@ pub const DEFAULT_BRANCH_NAME: &str = "main";
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 
 /// Options specifying how to carry out the mirroring operation
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Arguments {
     /// Directory for holding intermediate git repos and other internal data
     pub working_area: PathBuf,
@@ -153,6 +153,10 @@ pub enum MirroringError {
         source: std::io::Error,
         file_path: a_b_switching::CountFile,
     },
+
+    /// Indicates that the job exceeded the time it was allocated in the lorry configuration
+    #[error("job exceeded the allocated timeout: {seconds}")]
+    TimeoutExceeded { seconds: u64 },
 
     /// While ths parser can handle this type of lorry specification, the mirroring function does not support it (yet).
     #[error("This lorry type (probably tarball) cannot be handled by the executable.")]

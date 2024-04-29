@@ -6,7 +6,7 @@ RUN mkdir /build /inst
 
 COPY ./ /build/
 
-RUN cd /build && SQLX_OFFLINE=true cargo install --path distributed --root /inst
+RUN cd /build && SQLX_OFFLINE=true cargo install --path lorry --root /inst
 
 FROM public.ecr.aws/docker/library/debian:bookworm-20240110
 
