@@ -4,8 +4,9 @@ use axum::Router;
 
 use prometheus_client::{metrics::gauge::Gauge, registry::Registry};
 use state_db::StateDatabase;
+
 /// Operations for the backing database
-mod state_db;
+pub mod state_db;
 
 /// Send mirror specifications to minion instances to carry out.
 mod give_job;
@@ -33,6 +34,7 @@ pub mod read_config; //TODO it's only pub so we can test, find a way to make thi
 pub mod remove_ghost_jobs;
 
 pub mod config;
+pub mod scheduler;
 pub mod web;
 
 use crate::web::ControllerSettings;

@@ -1,6 +1,6 @@
 use std::ops::Deref;
 
-use sqlx::{sqlite::SqliteQueryResult, SqlitePool};
+use sqlx::{migrate::MigrateDatabase, sqlite::{SqliteQueryResult, SqliteConnectOptions}, Sqlite, SqlitePool};
 
 use crate::comms;
 
@@ -74,6 +74,26 @@ pub mod models {
     }
 }
 
+/// initialize the database and run migrations
+pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
+    if !Sqlite::database_exists(db_url).await? {
+        Sqlite::create_database(db_url).await?;
+    }
+    let me = SqlitePool::connect(db_url)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB setup failed:{}", e);
+            e
+        })
+        .map(StateDatabase)?;
+    sqlx::migrate!().run(&me.0).await.map_err(|e| {
+        tracing::error!("DB migrations failed:{}", e);
+        e
+    })?;
+    me.close().await;
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct StateDatabase(SqlitePool);
 
@@ -93,23 +113,14 @@ impl Deref for StateDatabase {
 
 //TODO tear this one up into "queries" and "updates" submodules? Or some other organisation, anything over this single clump of code
 impl StateDatabase {
-    //TODO so much duplicated code here, figure out how to condense it
     #[tracing::instrument(skip_all)]
-    pub(crate) async fn connect(db_url: &str) -> Result<StateDatabase, sqlx::Error> {
-        let me = SqlitePool::connect(db_url)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB setup failed:{}", e);
-                e
-            })
-            .map(StateDatabase)?;
-
-        sqlx::migrate!().run(&me.0).await.map_err(|e| {
-            tracing::error!("DB migrations failed:{}", e);
-            e
-        })?;
-
-        Ok(me)
+    pub(crate) async fn connect(db_url: &str, read_only: bool) -> Result<StateDatabase, sqlx::Error> {
+        let mut opts = SqliteConnectOptions::new().filename(db_url);
+        if read_only {
+            opts = opts.read_only(true);
+        }
+        let pool = SqlitePool::connect_with(opts).await?;
+        Ok(StateDatabase(pool))
     }
 
     #[tracing::instrument(skip_all)]

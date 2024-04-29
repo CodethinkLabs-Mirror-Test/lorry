@@ -7,8 +7,7 @@ use axum::{
 
 use prometheus_client::{metrics::gauge::Gauge, registry::Registry};
 
-use tokio::{select, spawn};
-use tracing::{debug, error, info, Level};
+use tracing::{info, Level};
 
 use sqlx::migrate::MigrateDatabase;
 use sqlx::Sqlite;
@@ -58,34 +57,13 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         Sqlite::create_database(db_url).await.unwrap();
     }
 
-    let pool = StateDatabase::connect(db_url)
+    let pool = StateDatabase::connect(db_url, true)
         .await
         .expect("Could not connect to the database");
 
     let pool = Arc::new(pool);
 
     info!("finished connecting to DB");
-
-    let periodics = spawn({
-        let pool = pool.clone();
-        let app_settings = app_settings.clone();
-        async move {
-            select! {
-                _ = read_config::periodic(pool.clone(), &app_settings) => {
-                    debug!("Periodic read of config stopped for some reason, restarting now!");
-                }
-                _ = remove_ghost_jobs::periodic(pool, &app_settings) => {
-                    debug!("Periodic removal of ghost jobs stopped for some reason, restarting now!");
-                }
-            }
-        }
-    });
-    spawn(async move {
-        if periodics.await.is_err() {
-            // Thread panicked or was cancelled
-            error!("Lorry is no longer auto-reading confgit or auto-removing ghost jobs");
-        }
-    });
 
     let total_lorries: Gauge = Gauge::default();
     let total_jobs: Gauge = Gauge::default();

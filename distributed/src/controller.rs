@@ -68,6 +68,10 @@ async fn main() {
 
     tracing::info!("logger initialized");
 
+    distributed::state_db::init_and_migrate(&config.state_db)
+        .await
+        .unwrap();
+
     let hostname = match parse_hostname(&config.hostname, config.insecure) {
         Ok(hostname) => hostname,
         Err(err) => panic!("failed to load controller config:\n{err}",),
@@ -84,10 +88,7 @@ async fn main() {
     )
     .await
     .expect("could not connect to downstream");
-    let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
-    let app = web::app(
-        &config.state_db,
-        ControllerSettings {
+    let settings =         ControllerSettings {
             downstream,
             configuration_directory: config.configuration_directory,
             confgit_url: config.confgit_url,
@@ -95,11 +96,16 @@ async fn main() {
             confgit_update_period: config.confgit_update_period.into(),
             remove_ghost_period: config.remove_ghost_period.into(),
             log_level: Some(config.log_level),
-        },
+        };
+    let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
+    let app = web::app(
+        &config.state_db,
+        settings.clone(),
     )
     .await;
     let listener = TcpListener::bind(addr).await.unwrap();
     let server_future = serve(listener, app.router);
+    distributed::scheduler::run_all(&config.state_db, &settings);
     server_future.await.expect("Failed to run server..");
 }
 
