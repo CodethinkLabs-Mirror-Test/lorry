@@ -1,4 +1,4 @@
-use super::{now_in_secs, state_db::StateDatabase, ControllerSettings};
+use super::{state_db::StateDatabase, ControllerSettings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::{
@@ -22,15 +22,7 @@ pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: &Controller
         let start = Instant::now();
         match read_config(&pool, app_settings).await {
             Ok(_) => info!("Controller successfully re-read confgit"),
-            Err(err) => {
-                error!("{err}");
-                pool.record_error(&format!("{err}"), "", None, now_in_secs())
-                    .await
-                    .unwrap_or_else(|e| {
-                        error!("Failed to log error to database {e}");
-                        Default::default()
-                    });
-            }
+            Err(err) => error!("{err}"),
         };
         sleep_until(start + app_settings.confgit_update_period).await;
     }

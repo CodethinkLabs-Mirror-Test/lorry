@@ -21,8 +21,8 @@ use crate::comms::Communication;
 use crate::downstream::Downstream;
 use crate::state_db::StateDatabase;
 use crate::{
-    comms, create_logger, give_job, read_config, remove_ghost_jobs, update_lorry_status,
-    ControllerComponents, ControllerState,
+    comms, give_job, read_config, remove_ghost_jobs, update_lorry_status, ControllerComponents,
+    ControllerState,
 };
 
 /// Settings for the creating the lorry controller server.
@@ -65,7 +65,6 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
     let pool = Arc::new(pool);
 
     info!("finished connecting to DB");
-    let (writer_handle, tracer_lifetime) = create_logger(pool.clone(), app_settings.log_level);
 
     let periodics = spawn({
         let pool = pool.clone();
@@ -169,21 +168,11 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
             post(routes::purge_repo::purge_repo),
         )
         .route(
-            routes::report_errors::PATH,
-            get(routes::report_errors::report_errors),
-        )
-        .route(
             routes::health_check::PATH,
             get(routes::health_check::health_check),
         )
         .route(routes::metrics::PATH, get(routes::metrics::metrics))
         .with_state(state);
 
-    ControllerComponents {
-        router,
-        writer: writer_handle,
-        logger: tracer_lifetime,
-    }
-
-    //TODO shouldn't I change the 1.0's to 2.0's, given this is, well, Lorry 2? Or even drop them all together?
+    ControllerComponents { router }
 }
