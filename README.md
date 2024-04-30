@@ -516,6 +516,12 @@ Finally in a separate window you may startup the worker
     # start the worker
     scripts/watch.sh lorry-worker
 
+Alternatively, you can source the `request_gitlab_token.sh` script in order to set all the needed environment variables:
+
+    . ./scipts/request_gitlab_token.sh
+    # start the controller. The above line also works for the worker
+    ./scripts/watch.sh
+
 The Lorry status page should now you local jobs and their status at [http://localhost:3000](http://localhost:3000)
 
 
