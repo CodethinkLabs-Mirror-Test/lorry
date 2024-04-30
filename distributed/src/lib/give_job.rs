@@ -146,6 +146,7 @@ async fn get_single_repo_metadata(
             check_ssl_certificates: _,
             refspecs: _,
             lfs: _,
+            gc: _,
         }) => Some(url),
         workerlib::LorrySpec::RawFiles(_) => None,
         workerlib::LorrySpec::Tarball(SingleLorry {
@@ -153,6 +154,7 @@ async fn get_single_repo_metadata(
             check_ssl_certificates: _,
             refspecs: _,
             lfs: _,
+            gc: _,
         }) => Some(url),
     }; //TODO python code has .strip(): is that necessary or just defensive?
 
@@ -214,6 +216,7 @@ async fn get_single_repo_metadata(
             head: Some(workerlib::DEFAULT_BRANCH_NAME.to_string()),
             description: repo_path,
         },
+
         workerlib::LorrySpec::Tarball(_) => downstream::RepoMetadata {
             head: Some(workerlib::DEFAULT_BRANCH_NAME.to_string()),
             description: repo_path,

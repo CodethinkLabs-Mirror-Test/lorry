@@ -59,6 +59,7 @@ pub struct Arguments {
 
     ///  The maximum number of redirections that should be followed by the client
     pub maximum_redirects: u32,
+
     /// Log Level
     pub log_level: Option<Level>,
 }
@@ -324,12 +325,13 @@ async fn try_mirror(
     arguments: &Arguments,
     working_dir: &Path,
 ) -> Result<(), MirroringError> {
-    let needs_agressive: bool = match lorry_details {
+    let (needs_agressive, should_repack): (bool, bool) = match lorry_details {
         LorrySpec::Git(SingleLorry {
             url,
             check_ssl_certificates,
             refspecs: _,
             lfs,
+            gc,
         }) => git_mirror::fetch_git_repo(
             temp_repo,
             url,
@@ -342,22 +344,24 @@ async fn try_mirror(
         )
         .await
         .map_err(MirroringError::GitMirrorFailed)
-        .map(|_| false),
+        .map(|_| (false, gc.unwrap_or(arguments.repack))),
 
         LorrySpec::RawFiles(raw_files) => {
             raw_file_import::mirror_raw_file_into_lfs(raw_files, working_dir, temp_repo, arguments)
                 .await
                 .map_err(MirroringError::RawFileMirrorFailed)
-                .map(|_| false)
+                .map(|_| (false, raw_files.gc.unwrap_or(arguments.repack)))
         }
         LorrySpec::Tarball(SingleLorry {
             url: _,
             check_ssl_certificates: _,
             refspecs: _,
             lfs: _,
+            gc: _,
         }) => Err(MirroringError::LorryTypeNotImplemented),
     }?;
-    if arguments.repack {
+
+    if should_repack {
         tracing::debug!("repacking git repository: {}", lorry_name);
         // We believe 128M is a good value, but it might be useful to make it configurable in the future.
         CommandBuilder::new("git")
