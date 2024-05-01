@@ -175,6 +175,7 @@ mod test {
             pull_only: false,
             verbose_logging: false,
             repack: false,
+            repack_window_size: "128M".to_string(),
             keep_multiple_backups: false,
             push_options: vec![],
             check_ssl_certificates: false,

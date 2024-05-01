@@ -49,6 +49,9 @@ pub struct Arguments {
     /// Repack git repos when an import has been updated.
     pub repack: bool,
 
+    /// The repack window size
+    pub repack_window_size: String,
+
     /// Keep multiple timestamped backups
     pub keep_multiple_backups: bool,
 
@@ -72,6 +75,7 @@ impl Arguments {
             pull_only: false,
             verbose_logging: false,
             repack: true,
+            repack_window_size: "128M".to_string(),
             keep_multiple_backups: false,
             push_options: vec![],
             check_ssl_certificates: true,
@@ -405,6 +409,7 @@ async fn try_mirror(
                 .map_err(MirroringError::RawFileMirrorFailed)
                 .map(|_| (false, raw_files.gc.unwrap_or(arguments.repack)))
         }
+
         LorrySpec::Tarball(SingleLorry {
             url: _,
             check_ssl_certificates: _,
@@ -415,10 +420,8 @@ async fn try_mirror(
     }?;
 
     if should_repack {
-        tracing::debug!("repacking git repository: {}", lorry_name);
-        // We believe 128M is a good value, but it might be useful to make it configurable in the future.
         CommandBuilder::new("git")
-            .args(&["config", "pack.windowMemory", "128M"])
+            .args(&["config", "pack.windowMemory", arguments.repack_window_size.as_str()])
             .execute(temp_repo)
             .and_then(|_| async {
                 let mut c = CommandBuilder::new("git").arg("gc");

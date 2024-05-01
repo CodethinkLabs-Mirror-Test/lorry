@@ -182,6 +182,10 @@ pub mod worker {
         #[serde(rename = "repack")]
         pub repack: Option<bool>,
 
+        ///repack window size (default:"128M")
+        #[serde(rename = "repack-window-size")]
+        pub repack_window_size: Option<String>,
+
         ///keep multiple timestamped backups (default:disabled)
         #[serde(rename = "keep-multiple-backups")]
         pub keep_multiple_backups: Option<bool>,
