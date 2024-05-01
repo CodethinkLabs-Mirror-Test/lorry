@@ -18,6 +18,12 @@ pub enum LorrySpec {
     Tarball(SingleLorry),
 }
 
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct GCOptions {
+    pub enabled: bool,
+    pub window_size: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct SingleLorry {
     pub url: String,
@@ -26,7 +32,7 @@ pub struct SingleLorry {
     pub check_ssl_certificates: bool,
     pub refspecs: Option<Vec<String>>,
     pub lfs: Option<bool>,
-    pub gc: Option<bool>,
+    pub gc: Option<GCOptions>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -38,7 +44,7 @@ pub struct MultipleRawFiles {
     pub check_ssl_certificates: bool,
 
     pub refspecs: Option<Vec<String>>,
-    pub gc: Option<bool>,
+    pub gc: Option<GCOptions>,
 }
 
 fn trivially_true() -> bool {

@@ -39,7 +39,7 @@ pub async fn main() -> ExitCode {
             pull_only: config.pull_only.unwrap_or(false),
             verbose_logging: config.log_level == Level::DEBUG,
             repack: config.repack.unwrap_or(true),
-            repack_window_size: config.repack_window_size.unwrap_or("128M".to_string()),
+            repack_window_size: config.repack_window_size,
             keep_multiple_backups: config.keep_multiple_backups.unwrap_or(false),
             push_options: config.push_options.unwrap_or_default(),
             check_ssl_certificates: config.check_certs.unwrap_or(true),

@@ -183,8 +183,9 @@ pub mod worker {
         pub repack: Option<bool>,
 
         ///repack window size (default:"128M")
+        #[serde(default = "self::default_repack_window_size")]
         #[serde(rename = "repack-window-size")]
-        pub repack_window_size: Option<String>,
+        pub repack_window_size: String,
 
         ///keep multiple timestamped backups (default:disabled)
         #[serde(rename = "keep-multiple-backups")]
@@ -216,6 +217,10 @@ pub mod worker {
     // default configuration values
     fn default_log_level() -> Level {
         Level::INFO
+    }
+
+    fn default_repack_window_size() -> String {
+        "128M".to_string()
     }
 
     fn default_timeout() -> u64 {
