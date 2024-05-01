@@ -1,14 +1,21 @@
 use std::{
     collections::BTreeMap,
+    fs::read_dir,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicU16, Ordering},
+    sync::{
+        atomic::{AtomicU16, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 
 use axum::serve;
-use distributed::{web::routes::list_lorries::LorryResult, web::ControllerSettings};
+use distributed::{
+    state_db::StateDatabase,
+    web::{routes::list_lorries::LorryResult, ControllerSettings},
+};
 use tempfile::{Builder, TempDir};
 use tokio::net::TcpListener;
 use tokio::{select, time::sleep};
@@ -333,6 +340,14 @@ fn get_controller_base_address() -> reqwest::Url {
     format!("http://127.0.0.1:{this_port}").parse().unwrap()
 }
 
+async fn init_test_db(path: &str) -> Arc<StateDatabase> {
+    distributed::state_db::init_and_migrate(path).await.unwrap();
+    let db = distributed::state_db::StateDatabase::connect(path, false)
+        .await
+        .unwrap();
+    Arc::new(db)
+}
+
 // Extra thread needed so that server can read confgif in background
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_mirror_one_job() {
@@ -425,7 +440,9 @@ async fn one_mirror_one_job() {
         log_level: None,
     };
 
-    let controller = distributed::web::app(&db_url, app_settings).await;
+    let db = init_test_db(&db_url).await;
+
+    let controller = distributed::web::app(db, app_settings).await;
     let app = controller.router.into_make_service();
     let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
         .await
@@ -572,7 +589,8 @@ async fn purge() {
         log_level: None,
     };
 
-    let controller = distributed::web::app(&db_url, app_settings).await;
+    let db = init_test_db(&db_url).await;
+    let controller = distributed::web::app(db, app_settings).await;
 
     let app = controller.router.into_make_service();
     let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])
@@ -841,7 +859,10 @@ async fn remove_ghost_jobs() {
         log_level: None,
     };
 
-    let controller = distributed::web::app(&db_url, app_settings).await;
+
+    let db = init_test_db(&db_url).await;
+    let controller = distributed::web::app(db, app_settings).await;
+
     let app = controller.router.into_make_service();
 
     let listener = TcpListener::bind(&controller_addr.socket_addrs(|| None).unwrap()[0])

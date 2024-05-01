@@ -7,10 +7,7 @@ use axum::{
 
 use prometheus_client::{metrics::gauge::Gauge, registry::Registry};
 
-use tracing::{info, Level};
-
-use sqlx::migrate::MigrateDatabase;
-use sqlx::Sqlite;
+use tracing::Level;
 
 pub mod error;
 pub mod filters;
@@ -19,10 +16,7 @@ pub mod routes;
 use crate::comms::Communication;
 use crate::downstream::Downstream;
 use crate::state_db::StateDatabase;
-use crate::{
-    comms, give_job, read_config, remove_ghost_jobs, update_lorry_status, ControllerComponents,
-    ControllerState,
-};
+use crate::{comms, give_job, update_lorry_status, ControllerComponents, ControllerState};
 
 /// Settings for the creating the lorry controller server.
 #[derive(Clone, Debug)]
@@ -52,19 +46,10 @@ pub struct ControllerSettings {
 /// * `db_url` - connect to a database at this location as the backing store. Currently, this can only handle SQLite database files.
 /// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration of the mirrors;
 /// rather, it is the data necessary to fetch the mirroring configuration later.
-pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerComponents {
-    if !Sqlite::database_exists(db_url).await.unwrap() {
-        Sqlite::create_database(db_url).await.unwrap();
-    }
-
-    let pool = StateDatabase::connect(db_url, true)
-        .await
-        .expect("Could not connect to the database");
-
-    let pool = Arc::new(pool);
-
-    info!("finished connecting to DB");
-
+pub async fn app(
+    pool: Arc<StateDatabase>,
+    app_settings: ControllerSettings,
+) -> ControllerComponents {
     let total_lorries: Gauge = Gauge::default();
     let total_jobs: Gauge = Gauge::default();
     let total_lorries_errors: Gauge = Gauge::default();

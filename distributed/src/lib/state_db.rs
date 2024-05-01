@@ -1,6 +1,11 @@
 use std::ops::Deref;
+use std::str::FromStr;
 
-use sqlx::{migrate::MigrateDatabase, sqlite::{SqliteQueryResult, SqliteConnectOptions}, Sqlite, SqlitePool};
+use sqlx::{
+    migrate::MigrateDatabase,
+    sqlite::{SqliteConnectOptions, SqliteQueryResult},
+    Sqlite, SqlitePool,
+};
 
 use crate::comms;
 
@@ -76,10 +81,11 @@ pub mod models {
 
 /// initialize the database and run migrations
 pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
+    let connect_opts = SqliteConnectOptions::from_str(db_url)?;
     if !Sqlite::database_exists(db_url).await? {
         Sqlite::create_database(db_url).await?;
     }
-    let me = SqlitePool::connect(db_url)
+    let me = SqlitePool::connect_with(connect_opts)
         .await
         .map_err(|e| {
             tracing::error!("DB setup failed:{}", e);
@@ -95,7 +101,7 @@ pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct StateDatabase(SqlitePool);
+pub struct StateDatabase(SqlitePool);
 
 impl AsRef<SqlitePool> for StateDatabase {
     fn as_ref(&self) -> &SqlitePool {
@@ -114,12 +120,12 @@ impl Deref for StateDatabase {
 //TODO tear this one up into "queries" and "updates" submodules? Or some other organisation, anything over this single clump of code
 impl StateDatabase {
     #[tracing::instrument(skip_all)]
-    pub(crate) async fn connect(db_url: &str, read_only: bool) -> Result<StateDatabase, sqlx::Error> {
-        let mut opts = SqliteConnectOptions::new().filename(db_url);
+    pub async fn connect(db_url: &str, read_only: bool) -> Result<StateDatabase, sqlx::Error> {
+        let mut connect_opts = SqliteConnectOptions::from_str(db_url)?;
         if read_only {
-            opts = opts.read_only(true);
+            connect_opts = connect_opts.read_only(true);
         }
-        let pool = SqlitePool::connect_with(opts).await?;
+        let pool = SqlitePool::connect_with(connect_opts).await?;
         Ok(StateDatabase(pool))
     }
 
