@@ -44,6 +44,7 @@ use crate::web::ControllerSettings;
 pub struct ControllerState {
     db: Arc<StateDatabase>,
     app_settings: ControllerSettings,
+    tracker: scheduler::Tracker,
     metrics_registry: Arc<Mutex<Registry>>,
     total_lorries: Gauge,
     total_jobs: Gauge,

@@ -840,7 +840,7 @@ struct LorriesRow {
     pub purge_from_before: comms::TimeStamp,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct LorryEntry {
     pub path: comms::LorryPath,
     pub lorry_name: String,

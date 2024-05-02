@@ -37,7 +37,7 @@ pub(crate) async fn route(
     Ok(Job {
         title: format!("Job Status: {}", job.id),
         output,
-        exit_code: job.exit_code.unwrap(),
+        exit_code: job.exit_code.unwrap_or(-1),
         started: job.started,
         ended: job.ended,
         success: job.ended.is_some() && job.exit_code.is_some_and(|code| code == 0),

@@ -5,32 +5,15 @@ use std::{
     fmt::Write,
     fs::read_to_string,
     path::{Path, PathBuf},
-    sync::Arc,
 };
-use tokio::time::{sleep_until, Instant};
-use tracing::{error, info};
+use tracing::error;
 use utils::command_wrapper::CommandBuilder;
 
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 
-/// Periodically re-read the configuration
-#[tracing::instrument(skip_all)]
-pub(crate) async fn periodic(pool: Arc<StateDatabase>, app_settings: &ControllerSettings) {
-    loop {
-        // TODO: When not using a remote git repository for configuration inotify
-        // style file watching should be used instead of polling.
-        let start = Instant::now();
-        match read_config(&pool, app_settings).await {
-            Ok(_) => info!("Controller successfully re-read confgit"),
-            Err(err) => error!("{err}"),
-        };
-        sleep_until(start + app_settings.confgit_update_period).await;
-    }
-}
-
 /// Pull configuration from the remote configuration repository and update configuration based on it.
 #[tracing::instrument(skip_all)]
-async fn read_config(
+pub async fn read_config(
     db: &StateDatabase,
     app_settings: &ControllerSettings,
 ) -> Result<(), ReadConfigError> {
@@ -267,7 +250,7 @@ pub struct LorryConfig {
 }
 
 #[derive(thiserror::Error, Debug)]
-enum ReadConfigError {
+pub enum ReadConfigError {
     #[error("An error occurred when trying to mirror the upstream configuration git repo")]
     FailedToFetchConfgit(Box<dyn std::error::Error + Send + Sync>),
 

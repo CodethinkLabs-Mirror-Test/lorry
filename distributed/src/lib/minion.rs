@@ -1,3 +1,5 @@
+use crate::comms::Job;
+
 use super::comms;
 use rand::Rng;
 use std::{str::FromStr, time::Duration};
@@ -8,7 +10,7 @@ use url::Url;
 use utils::redact::redact;
 
 /// Configuration for the minion program.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct WorkerArguments {
     /// General mirroring settings.
     pub mirroring_settings: workerlib::Arguments,
@@ -50,6 +52,52 @@ impl WorkerArguments {
             host_name: None,
             port: None,
         }
+    }
+
+    /// return a base url depending on job context
+    pub fn base_url(&self, job: &Job) -> Url {
+        let mut mirror_server_base_url = if let Some(ref token) = self.private_token {
+            let mut url = job.mirror_server_base_url.clone();
+            if job.insecure.expect("Internal error: It looks like you want to use a remote downstream but `insecure` hasn't been specified") {
+            tracing::info!("Using http to push to mirror");
+            url.set_scheme("http").unwrap_or_else(|_| panic!("Internal error: Failed to set scheme for {url}"));
+        } else {
+            tracing::info!("Using https to push to mirror");
+        };
+            url.set_username(&self.username.clone().expect("Internal error: private token provided without username - lorry should've caught this earlier!"))
+            .expect("Internal error: Lorry failed to apply credentials for downstream server");
+            url.set_password(Some(token))
+                .expect("Internal error: Lorry failed to apply credentials for downstream server");
+            url
+        } else if job.mirror_server_base_url.scheme() == "file" {
+            job.mirror_server_base_url.clone()
+        } else {
+            tracing::info!("Using ssh to push to mirror");
+            Url::parse(&format!(
+                "ssh://git@{}",
+                job.mirror_server_base_url
+                    .host_str()
+                    .unwrap_or_else(|| panic!(
+                        "Internal error: Lorry passed empty hostname to minion: {}",
+                        job.mirror_server_base_url
+                    ))
+            ))
+            .expect("Internal error: Failed to build ssh URL")
+        };
+
+        if let Some(host_name) = &self.host_name {
+            mirror_server_base_url
+                .set_host(Some(host_name))
+                .expect("Logic error: Failed to set host name specified in worker conf");
+        }
+
+        if let Some(port) = self.port {
+            mirror_server_base_url
+                .set_port(Some(port))
+                .expect("Logic error: Failed to set port number specified in worker conf");
+        }
+
+        mirror_server_base_url
     }
 }
 
@@ -97,7 +145,7 @@ pub async fn work(args: WorkerArguments) {
     }
 }
 
-async fn run_job(j: comms::Job, args: std::sync::Arc<WorkerArguments>) {
+pub async fn run_job(j: comms::Job, args: std::sync::Arc<WorkerArguments>) {
     {
         //Test if we need to remove the internal repos because the controller believes they are corrupt
         let lorry_working_area = args

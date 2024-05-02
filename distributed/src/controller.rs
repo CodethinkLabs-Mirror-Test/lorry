@@ -1,3 +1,4 @@
+use std::sync::{Arc, Mutex};
 use std::{net::SocketAddr, path::PathBuf};
 
 use axum::serve;
@@ -7,6 +8,7 @@ use tracing::Level;
 
 use distributed::config::controller::load;
 use distributed::downstream::DownstreamSetup;
+use distributed::state_db::StateDatabase;
 use distributed::{web, web::ControllerSettings};
 use url::Url;
 
@@ -72,6 +74,14 @@ async fn main() {
         .await
         .unwrap();
 
+    let db = StateDatabase::connect(&config.state_db, false)
+        .await
+        .unwrap();
+
+    let db = Arc::new(db);
+
+    tracing::info!("database initialized");
+
     let hostname = match parse_hostname(&config.hostname, config.insecure) {
         Ok(hostname) => hostname,
         Err(err) => panic!("failed to load controller config:\n{err}",),
@@ -88,24 +98,23 @@ async fn main() {
     )
     .await
     .expect("could not connect to downstream");
-    let settings =         ControllerSettings {
-            downstream,
-            configuration_directory: config.configuration_directory,
-            confgit_url: config.confgit_url,
-            confgit_branch: config.confgit_branch,
-            confgit_update_period: config.confgit_update_period.into(),
-            remove_ghost_period: config.remove_ghost_period.into(),
-            log_level: Some(config.log_level),
-        };
+
+    let settings = ControllerSettings {
+        downstream,
+        configuration_directory: config.configuration_directory,
+        confgit_url: config.confgit_url,
+        confgit_branch: config.confgit_branch,
+        confgit_update_period: config.confgit_update_period.into(),
+        remove_ghost_period: config.remove_ghost_period.into(),
+        log_level: Some(config.log_level),
+    };
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
-    let app = web::app(
-        &config.state_db,
-        settings.clone(),
-    )
-    .await;
+    let db_thread_1 = db.clone();
+    let settings_thread_1 = settings.clone();
+    let tracker = distributed::scheduler::schedule_all_2(db_thread_1, &settings_thread_1).await.unwrap();
+    let app = web::app(db, settings.clone(), tracker).await;
     let listener = TcpListener::bind(addr).await.unwrap();
     let server_future = serve(listener, app.router);
-    distributed::scheduler::run_all(&config.state_db, &settings);
     server_future.await.expect("Failed to run server..");
 }
 

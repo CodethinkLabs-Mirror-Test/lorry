@@ -124,3 +124,15 @@ pub fn pretty_status<T: Display>(status: T) -> Result<String> {
         status => Ok(format!(r#"<span class="badge">{}</span>"#, status)),
     }
 }
+
+pub fn thread_status<T: Display>(status: T) -> Result<String> {
+    match status.to_string().as_str() {
+        "Busy" => Ok(
+            r#"<span class="badge" style="background-color: DarkBlue">Busy</span>"#.to_string(),
+        ),
+        "Idle" => Ok(
+            r#"<span class="badge" style="background-color: DarkGray">Idle</span>"#.to_string(),
+        ),
+        status => Ok(format!(r#"<span class="badge">{}</span>"#, status)),
+    }
+}

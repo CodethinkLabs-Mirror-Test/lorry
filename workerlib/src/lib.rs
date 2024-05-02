@@ -34,7 +34,7 @@ pub const DEFAULT_BRANCH_NAME: &str = "main";
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 
 /// Options specifying how to carry out the mirroring operation
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Arguments {
     /// Directory for holding intermediate git repos and other internal data
     pub working_area: PathBuf,

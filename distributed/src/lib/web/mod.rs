@@ -15,8 +15,9 @@ pub mod routes;
 
 use crate::comms::Communication;
 use crate::downstream::Downstream;
+use crate::scheduler::Tracker;
 use crate::state_db::StateDatabase;
-use crate::{comms, give_job, update_lorry_status, ControllerComponents, ControllerState};
+use crate::{comms, update_lorry_status, ControllerComponents, ControllerState};
 
 /// Settings for the creating the lorry controller server.
 #[derive(Clone, Debug)]
@@ -49,6 +50,7 @@ pub struct ControllerSettings {
 pub async fn app(
     pool: Arc<StateDatabase>,
     app_settings: ControllerSettings,
+    tracker: Tracker,
 ) -> ControllerComponents {
     let total_lorries: Gauge = Gauge::default();
     let total_jobs: Gauge = Gauge::default();
@@ -98,6 +100,7 @@ pub async fn app(
     let state = ControllerState {
         db: pool,
         app_settings,
+        tracker,
         metrics_registry: Arc::new(Mutex::new(metrics_registry)),
         total_lorries,
         total_jobs,
@@ -117,7 +120,6 @@ pub async fn app(
             comms::StatusUpdate::PATH,
             post(update_lorry_status::update_lorry_status),
         )
-        .route(comms::JobRequest::PATH, post(give_job::give_job_to_worker))
         .route(
             routes::list_lorries::PATH,
             get(routes::list_lorries::list_all_lorries),

@@ -112,7 +112,7 @@ impl Communication for JobRequest {
 }
 
 /// Sent by the controller to the worker to specify the job the worker should work on
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Job {
     //The text of the job, this would be the contents of the .lorry file
     pub lorry_name: String,
@@ -166,7 +166,7 @@ impl<'a> From<&'a LorryPath> for gitlab::api::common::NameOrId<'a> {
 #[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug, PartialEq)]
 #[serde(transparent)]
 #[sqlx(transparent)]
-pub struct JobId(i64);
+pub struct JobId(pub i64);
 
 impl JobId {
     pub fn new(v: i64) -> Self {
