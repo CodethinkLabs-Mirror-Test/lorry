@@ -54,17 +54,6 @@ async fn get_job(
                             &path,
                             e
                         );
-                        // If we failed to issue this job, then we should set it as if it was run now. Otherwise,
-                        // it will be legal to issue, and thus we'll likely try and fail to issue it next time
-                        // a minion asks for a job, at which point we'll likely keep hitting the same errors
-                        db.set_last_run_time(&path,now)
-                        .await
-                        .map_err(|e|{
-                            tracing::warn!(
-                                lorry = %path,
-                                endpoint =%<comms::JobRequest as comms::Communication>::PATH,
-                                "Ran into an error trying to updating the last run time of job {} to prevent it from being constantly issued: {e}",path);
-                            JobGivingError::DBOperationErrorDuringIssue(e, path)})?;
                         return Err(e);
                     }
                 }

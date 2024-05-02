@@ -726,21 +726,6 @@ impl StateDatabase {
         })
     }
 
-    pub(crate) async fn set_last_run_time(
-        &self,
-        path: &comms::LorryPath,
-        now: comms::TimeStamp,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query!("UPDATE lorries SET last_run = ? WHERE path = ?", now, path)
-            .execute(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-            .map(|_| ())
-    }
-
     pub(crate) async fn set_last_attempted_time(
         &self,
         path: &comms::LorryPath,
