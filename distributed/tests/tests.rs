@@ -378,6 +378,7 @@ async fn one_mirror_one_job() {
                 check_ssl_certificates: false,
                 refspecs: None,
                 lfs: None,
+                gc: None,
             });
 
             let mut b = std::collections::BTreeMap::new();
@@ -525,6 +526,7 @@ async fn purge() {
                 check_ssl_certificates: false,
                 refspecs: None,
                 lfs: None,
+                gc: None,
             });
 
             let mut b = std::collections::BTreeMap::new();
@@ -793,6 +795,7 @@ async fn remove_ghost_jobs() {
                 check_ssl_certificates: false,
                 refspecs: None,
                 lfs: None,
+                gc: None,
             });
 
             let mut b = std::collections::BTreeMap::new();

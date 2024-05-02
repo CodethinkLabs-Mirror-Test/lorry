@@ -26,6 +26,7 @@ pub struct SingleLorry {
     pub check_ssl_certificates: bool,
     pub refspecs: Option<Vec<String>>,
     pub lfs: Option<bool>,
+    pub gc: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -37,6 +38,7 @@ pub struct MultipleRawFiles {
     pub check_ssl_certificates: bool,
 
     pub refspecs: Option<Vec<String>>,
+    pub gc: Option<bool>,
 }
 
 fn trivially_true() -> bool {
@@ -81,6 +83,7 @@ fn lorries_extract() {
             check_ssl_certificates: true,
             refspecs: None,
             lfs: None,
+            gc: None,
         }),
     );
     assert_eq!(extracted, correct);
@@ -214,6 +217,7 @@ fn extract_raw_file_lorries() {
                 urls,
                 check_ssl_certificates: _,
                 refspecs: _,
+                gc: _,
             }) => urls.len(),
             _ => panic!("non-rawfiles parsed as raw-files!"),
         },
