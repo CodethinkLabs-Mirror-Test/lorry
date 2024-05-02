@@ -108,18 +108,15 @@ impl Worker {
             if let Some(job) = self.0 .1.pop() {
                 // global timeout where if it is exceeded we will kill the
                 // underlying job.
-                let timeout = job.0.lorry_timeout;
-                /*
-                let timeout = match job.clone().lorry_spec {
-                    workerlib::LorrySpec::Git(git_spec) => {
-                        ()
-                    },
-                    workerlib::LorrySpec::RawFiles(files_spec) => todo!(),
-                    workerlib::LorrySpec::Tarball(_) => panic!("not implemented"),
-                };
-                */
-                let (thread_id, job_ch, init_ch, args) = (
+                // TODO: individual mirrors should be able to specify this too.
+                let timeout = Duration::from_secs(job.0.lorry_timeout.0 as u64);
+                let now = Instant::now();
+
+                let job_2 = job.clone();
+
+                let (thread_id, job_ch, job_ch_2, init_ch, args) = (
                     self.0 .0,
+                    self.0 .2.clone(),
                     self.0 .2.clone(),
                     self.0 .3.clone(),
                     self.0 .4.clone(),
@@ -143,6 +140,24 @@ impl Worker {
                     };
                 });
                 while !handle.is_finished() {
+                    if now.elapsed() >= timeout {
+                        tracing::warn!(
+                            "job has exceeded it's allocated runtime [{:?}], terminating",
+                            timeout
+                        );
+                        handle.abort();
+                        job_ch_2
+                            .send(Operation(
+                                thread_id,
+                                job_2.1.clone(),
+                                Some(MirroringError::TimeoutExceeded {
+                                    seconds: now.elapsed().as_secs(),
+                                }),
+                            ))
+                            .await
+                            .unwrap();
+                        return;
+                    };
                     println!("worker is busy...");
                     sleep(Duration::from_millis(800)).await;
                 }

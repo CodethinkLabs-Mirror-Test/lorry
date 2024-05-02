@@ -147,6 +147,12 @@ pub enum MirroringError {
         file_path: a_b_switching::CountFile,
     },
 
+    /// Indicates that the job exceeded the time it was allocated in the lorry configuration
+    #[error("job exceeded the allocated timeout: {seconds}")]
+    TimeoutExceeded {
+        seconds: u64
+    },
+
     /// While ths parser can handle this type of lorry specification, the mirroring function does not support it (yet).
     #[error("This lorry type (probably tarball) cannot be handled by the executable.")]
     LorryTypeNotImplemented,

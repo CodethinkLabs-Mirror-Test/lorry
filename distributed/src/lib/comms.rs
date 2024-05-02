@@ -208,12 +208,14 @@ impl std::ops::Sub for TimeStamp {
 //TODO might even make sens to replace this with inbuilt Duration type?
 #[sqlx(transparent)]
 
-pub struct Interval(i64);
+pub struct Interval(pub i64);
 impl Interval {
     pub fn new(now: i64) -> Self {
         Self(now)
     }
 }
+
+// TODO: Delete everything below this line.
 
 impl<'de> Deserialize<'de> for Interval {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
