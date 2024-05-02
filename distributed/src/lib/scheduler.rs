@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use sqlx::Error as SqlxError;
@@ -12,11 +12,11 @@ use workerlib::{self, MirroringError};
 
 use crate::comms::{Job, JobRequest, TimeStamp};
 use crate::give_job::{get_job, JobGivingError};
-use crate::minion::WorkerArguments;
 use crate::read_config::{read_config, ReadConfigError};
 use crate::state_db::LorryEntry;
 use crate::ControllerSettings;
 use crate::StateDatabase;
+use crate::WorkerArguments;
 
 #[derive(Error, Debug)]
 pub enum SchedulerError {

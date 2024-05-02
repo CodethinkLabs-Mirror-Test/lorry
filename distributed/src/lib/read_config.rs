@@ -457,6 +457,7 @@ mod tests {
             confgit_update_period: Duration::new(0, 0),
             remove_ghost_period: Duration::new(0, 0),
             log_level: None,
+            n_threads: 5,
         };
 
         let resolved_config = resolve(&settings).unwrap();
