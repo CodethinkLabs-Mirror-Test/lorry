@@ -3,6 +3,7 @@ pub mod read_config;
 pub mod read_job;
 pub mod read_jobs;
 pub mod read_spec;
+pub mod debug;
 
 pub mod health_check;
 

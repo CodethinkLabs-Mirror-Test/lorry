@@ -114,6 +114,7 @@ pub async fn app(
     let router = Router::new()
         .route("/", get(routes::index::route))
         .route("/config", get(routes::read_config::route))
+        .route("/debug", get(routes::debug::route))
         .route("/spec/*name", get(routes::read_spec::route))
         .route("/jobs/*name", get(routes::read_jobs::route))
         .route("/job/:job_id", get(routes::read_job::route))

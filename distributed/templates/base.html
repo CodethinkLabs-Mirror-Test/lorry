@@ -33,50 +33,6 @@
     max-width: 250px;
   }
 
-  .threads {
-    display: flex;
-    margin: 0;
-    justify-content: center;
-  }
-
-  .thread-container {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-gap: 20px;
-}
-
-.box {
-  width: 50px;
-  height: 50px;
-  border-radius: 10px;
-  box-shadow: 0 0 20px rgba(0, 0, 0, 0.1);
-  transition: box-shadow 0.3s ease;
-}
-
-.idle {
-  background-color: #ccc;
-}
-
-.busy {
-  background-color: #ffeb3b;
-}
-
-.box:hover {
-  box-shadow: 0 0 40px rgba(0, 0, 0, 0.3);
-  animation: glow 2s ease-in-out infinite;
-}
-
-@keyframes glow {
-  0% {
-    box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
-  }
-  50% {
-    box-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
-  }
-  100% {
-    box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
-  }
-}
 </style>
     {% block head %}{% endblock %}
   </head>
@@ -88,6 +44,7 @@
         </ul>
         <ul>
           <li><a href="/config">config</a></li>
+          <li><a href="/debug">debug</a></li>
         </ul>
       </nav>
       <div id="content">
