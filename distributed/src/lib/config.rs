@@ -2,6 +2,7 @@ use std::env::var;
 use std::fs::read_to_string;
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
+use std::thread::available_parallelism;
 
 use iso8601::{duration, Duration};
 use rand::Rng;
@@ -80,6 +81,11 @@ pub mod controller {
         /// if enabled non-tls communication will be prefered (useful for
         /// development or testing purposes only).
         pub insecure: bool,
+
+        #[serde(default = "self::default_n_threads")]
+        /// number of workers to spawn that a responsible for cloning repositories
+        /// defaults to the number of CPUs that are available on your system.
+        pub n_threads: usize,
     }
 
     // default configuration values
@@ -102,6 +108,11 @@ pub mod controller {
 
     fn default_remove_ghost_period() -> Duration {
         duration("PT2M").unwrap()
+    }
+
+    fn default_n_threads() -> usize {
+        let n_cpus = available_parallelism().unwrap();
+        n_cpus.get()
     }
 
     pub fn load_str(config: &str) -> Result<Configuration, Error> {

@@ -73,23 +73,13 @@ pub enum State {
     Idle,
 }
 
-
-unsafe impl Send for State {}
-unsafe impl Sync for State {}
-
-
 /// A simple numeric identifier for tracking active threads
 #[derive(Clone, Debug, Hash, Copy, Eq, PartialEq, Default)]
 pub struct ThreadId(pub usize);
 
-
-unsafe impl Send for ThreadId {}
-unsafe impl Sync for ThreadId {}
-
 /// Globally readable object that records the status of each running thread for
 /// display in the Lorry web UI.
 pub type Tracker = Arc<RwLock<HashMap<ThreadId, State>>>;
-
 
 /// A message to indicate the status of a particular job as returned from a
 /// worker thread
@@ -118,7 +108,7 @@ impl Worker {
             if let Some(job) = self.0 .1.pop() {
                 // global timeout where if it is exceeded we will kill the
                 // underlying job.
-                let timeout = job.0.lorry_timeout.clone();
+                let timeout = job.0.lorry_timeout;
                 /*
                 let timeout = match job.clone().lorry_spec {
                     workerlib::LorrySpec::Git(git_spec) => {
@@ -129,13 +119,13 @@ impl Worker {
                 };
                 */
                 let (thread_id, job_ch, init_ch, args) = (
-                    self.0 .0.clone(),
+                    self.0 .0,
                     self.0 .2.clone(),
                     self.0 .3.clone(),
                     self.0 .4.clone(),
                 );
                 let handle = spawn(async move {
-                    init_ch.send(thread_id.clone()).await.unwrap();
+                    init_ch.send(thread_id).await.unwrap();
                     if let Err(err) = run_job(job.1.clone(), args).await {
                         tracing::error!("mirroring operation has failed: {:?}", err);
                         // result_ch.send((self.0.0, job, Some(err))).await.unwrap()
@@ -275,7 +265,7 @@ pub async fn schedule_all_2(
     }
 
     // work stealing queue passed to each thread bound worker
-    let queue = Queue::<(LorryEntry, Job)>::new(16, 4);
+    let queue = Queue::<(LorryEntry, Job)>::new(app_settings.n_threads, 4);
     // channel to handle job results on
     let (job_tx, mut job_rx) = channel::<Operation>(32);
     // channel to notify the scheduler when new jobs are starting
@@ -313,7 +303,9 @@ pub async fn schedule_all_2(
             .expect("config poller shutdown");
     });
 
-    let tracker = Tracker::default();
+    let tracker = Tracker::new(RwLock::new(HashMap::from_iter(
+        (1..app_settings.n_threads).map(|n| (ThreadId(n), State::Idle)),
+    )));
 
     let tracker_2 = Arc::clone(&tracker);
     let tracker_3 = Arc::clone(&tracker);
@@ -323,15 +315,15 @@ pub async fn schedule_all_2(
             tokio::select! {
                 job_res = job_rx.recv() => {
                     let job_res = job_res.unwrap();
-                    let thread_id = job_res.0.clone();
+                    let thread_id = job_res.0;
                     update_job(job_res, db.clone()).await.unwrap();
-                    let mut xxx = tracker_2.write().unwrap();
-                    xxx.insert(thread_id, State::Idle);
+                    let mut tracker = tracker_2.write().unwrap();
+                    tracker.insert(thread_id, State::Idle);
                 }
                 thread_id = init_rx.recv() => {
                     let thread_id = thread_id.unwrap();
-                    let mut xxx = tracker_2.write().unwrap();
-                    xxx.insert(thread_id, State::Busy);
+                    let mut tracker = tracker_2.write().unwrap();
+                    tracker.insert(thread_id, State::Busy);
 
                 }
             };

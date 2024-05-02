@@ -4,8 +4,17 @@
 {% endblock %}
 
 {% block content %}
-<h2>Workers</h2>
-<div class="grid threads">
+<div class="threads">
+<div class="thread-container">
+  {% for thread in threads %}
+  {% if thread.1 == "Busy" %}
+  <div class="box busy">B</div>
+  {% endif %}
+  {% if thread.1 == "Idle" %}
+  <div class="box idle">I</div>
+  {% endif %}
+  {% endfor %}
+</div>
 </div>
 <h2> Jobs </h2>
 <table>

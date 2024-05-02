@@ -15,25 +15,27 @@ pub struct Index<'a> {
     threads: Vec<(String, String)>,
 }
 
-#[axum_macros::debug_handler]
-#[tracing::instrument(skip_all)]
-pub(crate) async fn route(
-    State(state): State<ControllerState>,
-) -> Result<Index<'static>, WebError> {
-    let tracker = state.tracker.clone();
-    let x = tracker.read().unwrap();
+fn read_threads(state: ControllerState) -> Vec<(String, String)> {
     let mut threads: Vec<(String, String)> = Vec::with_capacity(10);
-    /*
+    let tracker = state.tracker.read().unwrap();
     for (key, value) in tracker.iter() {
         let name = format!("{:?}", key);
         let state = format!("{:?}", value);
         threads.push((name, state));
     };
-    */
+    threads
+}
+
+#[axum_macros::debug_handler]
+#[tracing::instrument(skip_all)]
+pub(crate) async fn route(
+    State(state): State<ControllerState>,
+) -> Result<Index<'static>, WebError> {
+    let threads = read_threads(state.clone());
     let db = state.db.clone();
     let lorries = db.get_all_lorries_info_simple().await?;
     Ok(Index {
-        title: "Mirrors",
+        title: "",
         threads,
         lorries,
         stylesheet: include_str!("../../../../assets/pico.min.css"),

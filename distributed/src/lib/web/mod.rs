@@ -40,6 +40,7 @@ pub struct ControllerSettings {
     pub remove_ghost_period: Duration,
 
     pub log_level: Option<Level>,
+    pub n_threads: usize,
 }
 
 //TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...

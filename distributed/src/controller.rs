@@ -107,11 +107,14 @@ async fn main() {
         confgit_update_period: config.confgit_update_period.into(),
         remove_ghost_period: config.remove_ghost_period.into(),
         log_level: Some(config.log_level),
+        n_threads: config.n_threads,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let db_thread_1 = db.clone();
     let settings_thread_1 = settings.clone();
-    let tracker = distributed::scheduler::schedule_all_2(db_thread_1, &settings_thread_1).await.unwrap();
+    let tracker = distributed::scheduler::schedule_all_2(db_thread_1, &settings_thread_1)
+        .await
+        .unwrap();
     let app = web::app(db, settings.clone(), tracker).await;
     let listener = TcpListener::bind(addr).await.unwrap();
     let server_future = serve(listener, app.router);
