@@ -11,9 +11,6 @@ pub mod state_db;
 /// Send mirror specifications to minion instances to carry out.
 mod give_job;
 
-/// Receive updates on how a job is going, including receiving logs from the minion program denoting mirror status.
-mod update_lorry_status;
-
 //TODO make these pub(crate) instead and figure out which types specifically need to be made public
 /// Common types used for communications between controller and minion.
 pub mod comms;
@@ -29,9 +26,6 @@ pub mod minion;
 
 /// Update the controller's configuration by reading from the external configuration repository.
 pub mod read_config; //TODO it's only pub so we can test, find a way to make this non-pub again
-
-/// Mark jobs that have been running for too long as not running, to allow them to be scheduled again.
-pub mod remove_ghost_jobs;
 
 pub mod config;
 pub mod scheduler;

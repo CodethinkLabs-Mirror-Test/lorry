@@ -13,11 +13,10 @@ pub mod error;
 pub mod filters;
 pub mod routes;
 
-use crate::comms::Communication;
 use crate::downstream::Downstream;
 use crate::scheduler::Tracker;
 use crate::state_db::StateDatabase;
-use crate::{comms, update_lorry_status, ControllerComponents, ControllerState};
+use crate::{ControllerComponents, ControllerState};
 
 /// Settings for the creating the lorry controller server.
 #[derive(Clone, Debug)]
@@ -118,10 +117,6 @@ pub async fn app(
         .route("/spec/*name", get(routes::read_spec::route))
         .route("/jobs/*name", get(routes::read_jobs::route))
         .route("/job/:job_id", get(routes::read_job::route))
-        .route(
-            comms::StatusUpdate::PATH,
-            post(update_lorry_status::update_lorry_status),
-        )
         .route(
             routes::list_lorries::PATH,
             get(routes::list_lorries::list_all_lorries),
