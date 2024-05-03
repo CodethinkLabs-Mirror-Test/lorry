@@ -136,6 +136,7 @@ impl StateDatabase {
                     last_run_exit: l.last_run_exit,
                     last_run_error: l.last_run_error,
                     purge_from_before: comms::TimeStamp::new(l.purge_from_before), //TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
+                    priority: l.priority,
                 }
                 .into()
             })
@@ -316,6 +317,7 @@ impl StateDatabase {
             last_run_exit: l.last_run_exit,
             last_run_error: l.last_run_error,
             purge_from_before: comms::TimeStamp::new(l.purge_from_before),
+            priority: l.priority,
         };
         Ok(ret.into())
     }
@@ -745,6 +747,26 @@ impl StateDatabase {
         .map(|_| ())
     }
 
+    /// toggle the priority column on the given lorry so that it will
+    pub(crate) async fn toggle_priority_run(
+        &self,
+        path: &comms::LorryPath,
+        state: bool,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE lorries SET priority = ? WHERE path = ?",
+            state,
+            path
+        )
+        .execute(&self.0)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })
+        .map(|_| ())
+    }
+
     #[tracing::instrument(skip_all)]
     pub(crate) async fn test_connection(&self) -> Result<(), sqlx::Error> {
         self.0.acquire().await?;
@@ -806,6 +828,7 @@ struct LorriesRow {
     pub disk_usage: Option<comms::DiskUsage>,
     pub last_run_error: Option<String>, //TODO should probably get its own type
     pub purge_from_before: comms::TimeStamp,
+    pub priority: bool,
 }
 
 #[derive(Debug)]
@@ -813,14 +836,18 @@ pub(crate) struct LorryEntry {
     pub path: comms::LorryPath,
     pub lorry_name: String,
     pub lorry_spec: workerlib::LorrySpec,
-    pub running_job: Option<i64>, //TODO give this its own type?
+    // identifier of the currently running job
+    pub running_job: Option<i64>,
+    // the time the job last ran
     pub last_run: comms::TimeStamp,
+    // the time a job was last attempted to run, meaning when it began
     pub last_attempted: comms::TimeStamp,
     pub interval: comms::Interval,
-    pub lorry_timeout: comms::Interval, //TODO the two interval fields *seem* to only be initiliased to the comms::Interval fields in Host. But I'm not sure if they written to at some point. If not, let's just merge them, it'll make things nicer I think
+    pub lorry_timeout: comms::Interval,
     pub last_run_results: comms::JobExitStatus,
-    pub last_run_error: Option<String>, //TODO should probably get its own type
+    pub last_run_error: Option<String>,
     pub purge_before: comms::TimeStamp,
+    pub priority: bool,
 }
 
 impl From<LorriesRow> for LorryEntry {
@@ -841,6 +868,7 @@ impl From<LorriesRow> for LorryEntry {
             },
             last_run_error: value.last_run_error,
             purge_before: value.purge_from_before,
+            priority: value.priority,
         }
     }
 }

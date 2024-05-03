@@ -1,5 +1,8 @@
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::{
+    extract::{Path, Request, State},
+    response::Redirect,
+};
 
 use crate::state_db::models::Job;
 use crate::web::{error::WebError, filters};
@@ -13,19 +16,34 @@ pub struct Jobs<'a> {
     logo: &'static str,
     name: String,
     jobs: Vec<Job>,
+    this_url: String,
 }
 
-#[tracing::instrument(skip_all)]
-pub(crate) async fn route(
+pub(crate) async fn get(
     State(state): State<ControllerState>,
     Path(name): Path<String>,
+    request: Request,
 ) -> Result<Jobs<'static>, WebError> {
     let jobs = state.db.get_mirror_jobs(&name).await?;
+    let this_url = request.uri().path().to_string();
     Ok(Jobs {
         title: "Job History",
         name: name.clone(),
         stylesheet: include_str!("../../../../assets/pico.min.css"),
         logo: include_str!("../../../../assets/codethink-logo.svg"),
         jobs,
+        this_url,
     })
+}
+
+pub(crate) async fn post(
+    State(state): State<ControllerState>,
+    Path(name): Path<String>,
+    request: Request,
+) -> Result<Redirect, WebError> {
+    let path = crate::comms::LorryPath::new(name.clone());
+    tracing::info!("user is requesting priority for {}", name);
+    state.db.toggle_priority_run(&path, true).await?;
+    let target = request.uri().path();
+    Ok(Redirect::to(target))
 }

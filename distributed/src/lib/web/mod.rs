@@ -148,7 +148,8 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         .route("/", get(routes::index::route))
         .route("/config", get(routes::read_config::route))
         .route("/spec/*name", get(routes::read_spec::route))
-        .route("/jobs/*name", get(routes::read_jobs::route))
+        .route("/jobs/*name", get(routes::read_jobs::get))
+        .route("/jobs/*name", post(routes::read_jobs::post))
         .route("/job/:job_id", get(routes::read_job::route))
         .route(
             comms::StatusUpdate::PATH,

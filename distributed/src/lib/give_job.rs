@@ -39,8 +39,18 @@ async fn get_job(
             .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?;
         let now = db.get_current_time().await;
         for lorry_row in lorry_infos {
-            if ready_to_run(&lorry_row, now) {
+            if lorry_row.priority && lorry_row.running_job.is_none()
+                || ready_to_run(&lorry_row, now)
+            {
                 let path = lorry_row.path.clone();
+                if lorry_row.priority {
+                    // toggle off priority since the job will already run
+                    db.toggle_priority_run(&lorry_row.path, false)
+                        .await
+                        .map_err(|e| {
+                            JobGivingError::DBOperationErrorDuringIssue(e, path.clone())
+                        })?;
+                }
                 db.set_last_attempted_time(&path, now)
                     .await
                     .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
