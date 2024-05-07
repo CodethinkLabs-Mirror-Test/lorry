@@ -62,6 +62,11 @@
         "name": "last_successful_run",
         "ordinal": 11,
         "type_info": "Int64"
+      },
+      {
+        "name": "priority",
+        "ordinal": 12,
+        "type_info": "Bool"
       }
     ],
     "parameters": {
@@ -79,7 +84,8 @@
       true,
       false,
       false,
-      true
+      true,
+      false
     ]
   },
   "hash": "8995a816c583fc94b651a287f945d4536139afca13bc2f6ba96aa8683a5e7ee2"
