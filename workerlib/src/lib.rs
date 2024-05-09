@@ -21,6 +21,7 @@ pub mod errors;
 use futures::TryFutureExt;
 
 use git2::{Error as Libgit2Error, Repository};
+use glob::Pattern;
 use lorry_specs::SingleLorry;
 use thiserror::Error;
 use url::Url;
@@ -215,6 +216,12 @@ pub enum PushToMirrorError {
 
     #[error("Internal git failure")]
     Libgit2Error(#[from] Libgit2Error),
+
+    #[error("All refspecs failed")]
+    AllRefspecsFailed { message: String, n_attempted: i64 },
+
+    #[error("Invalid Refspec")]
+    InvalidRefspec { pattern: String, error: String },
 }
 
 ///Once the upstream has been pulled in successfully, we can call this function to push the results up to our downstream
@@ -250,6 +257,8 @@ async fn push_to_mirror_server(
         }
     }
 
+    let mut glob_patterns: Vec<Pattern> = Vec::new();
+
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
     if let LorrySpec::Git(git_spec) = lorry_details {
@@ -262,6 +271,20 @@ async fn push_to_mirror_server(
                 tracing::debug!("worker unable to push lfs objects: {:?}", err);
             }
         };
+
+        if let Some(patterns) = &git_spec.refspecs {
+            for pattern in patterns {
+                tracing::debug!("compiling glob pattern: {}", pattern);
+                let glob_pattern = Pattern::new(pattern).map_err(|e| {
+                    tracing::warn!("lorry spec contains an invalid pattern: {}", e.to_string());
+                    PushToMirrorError::InvalidRefspec {
+                        pattern: pattern.to_string(),
+                        error: e.to_string(),
+                    }
+                })?;
+                glob_patterns.push(glob_pattern);
+            }
+        }
     };
 
     // NOTE: It is possible to handle pushing with libgit2 and I would like to
@@ -274,14 +297,30 @@ async fn push_to_mirror_server(
     // keep track of any refs that fail to push
     let mut rejected_refs: Vec<String> = Vec::new();
 
-    for ref_name in repository.references()? {
+    'outer: for ref_name in repository.references()? {
         let ref_name = ref_name?;
         let name = ref_name.name().unwrap();
-        refs.push(name.to_string());
+        if !glob_patterns.is_empty() {
+            for pattern in glob_patterns.clone() {
+                tracing::debug!("comparing {} {}", pattern.as_str(), name);
+                if pattern.matches(name) {
+                    tracing::debug!("pattern {} matches {}", pattern.as_str(), name);
+                    refs.push(name.to_string());
+                    break 'outer;
+                }
+            }
+            tracing::debug!("skipping ref since it has no matches: {}", name);
+        } else {
+            // match all refs if none are specified
+            refs.push(name.to_string());
+        }
     }
 
     // walk through each reference and attempt to push them up one by one, if
     // a reference fails append it's name to the rejected_refs array.
+
+    let mut n_succeeded = 0;
+    let n_attempted = refs.len() as i64;
 
     for ref_name in refs {
         if !arguments.push_options.is_empty() {
@@ -298,6 +337,8 @@ async fn push_to_mirror_server(
         if let Some(err) = result.err() {
             tracing::warn!("push failed: {}", err);
             rejected_refs.push(ref_name);
+        } else {
+            n_succeeded += 1;
         }
     }
 
@@ -308,6 +349,18 @@ async fn push_to_mirror_server(
             rejected_refs
         );
     };
+
+    tracing::info!("{} references have succeeded", n_succeeded);
+
+    if n_succeeded == 0 {
+        return Err(PushToMirrorError::AllRefspecsFailed {
+            message: String::from("all references failed to push to downstream remote"),
+            n_attempted,
+        });
+    }
+
+    // TODO: Implement a "degraded" status where the mirror has not completely
+    // failed but has encountered some errors when pushing refs.
 
     Ok(())
 }
