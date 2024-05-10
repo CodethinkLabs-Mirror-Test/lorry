@@ -44,10 +44,10 @@ spec:
           env:
             - name: LORRY_MODE
               value: controller
-            - name: TRACE
+            {{- if .Values.lorry2.disableColor }}
+            - name: NO_COLOR
               value: "1"
-            - name: DEBUG
-              value: "1"
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
