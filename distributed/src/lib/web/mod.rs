@@ -149,6 +149,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
 
     let router = Router::new()
         .route("/", get(routes::index::route))
+        .route("/html/mirror_table", get(routes::mirror_table::route))
         .route("/config", get(routes::read_config::route))
         .route("/spec/*name", get(routes::read_spec::route))
         .route("/jobs/*name", get(routes::read_jobs::get))

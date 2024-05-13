@@ -1,4 +1,5 @@
 pub mod index;
+pub mod mirror_table;
 pub mod read_config;
 pub mod read_job;
 pub mod read_jobs;
