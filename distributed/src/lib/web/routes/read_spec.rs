@@ -11,8 +11,6 @@ use crate::ControllerState;
 pub struct Spec {
     title: String,
     spec: String,
-    stylesheet: &'static str,
-    logo: &'static str,
 }
 
 #[tracing::instrument(skip_all)]
@@ -31,8 +29,6 @@ pub(crate) async fn route(
                         let spec = to_string(cfg)?;
                         return Ok(Spec {
                             title: format!("Job Spec: {}", name),
-                            stylesheet: include_str!("../../../../assets/pico.min.css"),
-                            logo: include_str!("../../../../assets/codethink-logo.svg"),
                             spec,
                         });
                     }

@@ -8,6 +8,7 @@ use axum::{
 use prometheus_client::{metrics::gauge::Gauge, registry::Registry};
 
 use tokio::{select, spawn};
+use tower_http::services::ServeDir;
 use tracing::{debug, error, info, Level};
 
 use sqlx::migrate::MigrateDatabase;
@@ -144,6 +145,8 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
         successful_jobs,
     };
 
+    let asset_service = ServeDir::new("distributed/assets");
+
     let router = Router::new()
         .route("/", get(routes::index::route))
         .route("/config", get(routes::read_config::route))
@@ -173,6 +176,7 @@ pub async fn app(db_url: &str, app_settings: ControllerSettings) -> ControllerCo
             get(routes::health_check::health_check),
         )
         .route(routes::metrics::PATH, get(routes::metrics::metrics))
+        .nest_service("/assets", asset_service)
         .with_state(state);
 
     ControllerComponents { router }

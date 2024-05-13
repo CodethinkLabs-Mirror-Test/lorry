@@ -15,8 +15,6 @@ pub struct Job {
     path: String,
     success: bool,
     failed: bool,
-    stylesheet: &'static str,
-    logo: &'static str,
 }
 
 #[tracing::instrument(skip_all)]
@@ -43,7 +41,5 @@ pub(crate) async fn route(
         success: job.ended.is_some() && job.exit_code.is_some_and(|code| code == 0),
         failed: job.ended.is_some() && job.exit_code.is_some_and(|code| code != 0),
         path: job.path.clone(),
-        stylesheet: include_str!("../../../../assets/pico.min.css"),
-        logo: include_str!("../../../../assets/codethink-logo.svg"),
     })
 }

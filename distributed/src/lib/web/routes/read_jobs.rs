@@ -12,8 +12,6 @@ use crate::ControllerState;
 #[template(path = "jobs.html")]
 pub struct Jobs<'a> {
     title: &'a str,
-    stylesheet: &'static str,
-    logo: &'static str,
     name: String,
     jobs: Vec<Job>,
     this_url: String,
@@ -29,8 +27,6 @@ pub(crate) async fn get(
     Ok(Jobs {
         title: "Job History",
         name: name.clone(),
-        stylesheet: include_str!("../../../../assets/pico.min.css"),
-        logo: include_str!("../../../../assets/codethink-logo.svg"),
         jobs,
         this_url,
     })

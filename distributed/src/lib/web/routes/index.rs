@@ -10,8 +10,6 @@ use crate::ControllerState;
 pub struct Index<'a> {
     title: &'a str,
     lorries: Vec<Lorry>,
-    stylesheet: &'static str,
-    logo: &'static str,
 }
 
 #[tracing::instrument(skip_all)]
@@ -22,7 +20,5 @@ pub(crate) async fn route(
     Ok(Index {
         title: "Mirrors",
         lorries,
-        stylesheet: include_str!("../../../../assets/pico.min.css"),
-        logo: include_str!("../../../../assets/codethink-logo.svg"),
     })
 }

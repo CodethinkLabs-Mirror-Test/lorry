@@ -16,6 +16,7 @@ pub(crate) async fn list_all_jobs(
         .map_err(ListAllJobsAsJsonError::DBError)
         .map(Json::from)
 }
+
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum ListAllJobsAsJsonError {
     #[error("Error occurred during database operation")]
