@@ -10,8 +10,6 @@ use crate::web::ControllerState;
 #[template(path = "config.html")]
 pub struct Spec<'a> {
     title: &'a str,
-    stylesheet: &'static str,
-    logo: &'static str,
     resolved: String,
 }
 
@@ -20,8 +18,6 @@ pub(crate) async fn route(State(state): State<ControllerState>) -> Result<Spec<'
     let configs = resolve(&state.app_settings).map_err(|e| WebError::Message(e.to_string()))?;
     let resolved = to_string(&configs).unwrap();
     Ok(Spec {
-        stylesheet: include_str!("../../../assets/pico.min.css"),
-        logo: include_str!("../../../assets/codethink-logo.svg"),
         title: "Configuration",
         resolved,
     })

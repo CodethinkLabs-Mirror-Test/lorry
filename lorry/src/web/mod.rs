@@ -132,6 +132,10 @@ pub async fn app(
         successful_jobs,
     };
 
+    let asset_router = Router::new()
+        .route("/pico.min.css", get(routes::assets::get_styles::get))
+        .route("/codethink-logo.svg", get(routes::assets::get_logo::get));
+
     let router = Router::new()
         .route("/", get(routes::index::route))
         .route("/config", get(routes::read_config::route))
@@ -157,6 +161,7 @@ pub async fn app(
             get(routes::health_check::health_check),
         )
         .route(routes::metrics::PATH, get(routes::metrics::metrics))
+        .nest("/assets", asset_router)
         .with_state(state);
 
     ControllerComponents { router }

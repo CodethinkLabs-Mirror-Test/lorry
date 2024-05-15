@@ -11,8 +11,6 @@ pub type Thread = (String, String, Option<(String, i64)>);
 #[template(path = "debug.html")]
 pub struct Index<'a> {
     title: &'a str,
-    stylesheet: &'static str,
-    logo: &'static str,
     threads: Vec<Thread>,
 }
 
@@ -40,7 +38,5 @@ pub(crate) async fn route(
     Ok(Index {
         title: "Debug",
         threads,
-        stylesheet: include_str!("../../../assets/pico.min.css"),
-        logo: include_str!("../../../assets/codethink-logo.svg"),
     })
 }
