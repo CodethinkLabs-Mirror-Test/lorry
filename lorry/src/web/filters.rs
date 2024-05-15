@@ -10,7 +10,7 @@ const HOUR: i64 = MINUTE * 60;
 const DAY: i64 = HOUR * 24;
 const WEEK: i64 = DAY * 7;
 const MONTH: i64 = DAY * 30;
-const YEAR: i64 = DAY * 356;
+const YEAR: i64 = DAY * 365;
 
 fn pluralize(value: i64) -> String {
     match value {
