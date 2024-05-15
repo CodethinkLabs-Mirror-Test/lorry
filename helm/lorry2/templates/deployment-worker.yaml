@@ -45,10 +45,10 @@ spec:
                   key: ssh-privatekey
             - name: LORRY_SSH_KNOWN_HOSTS
               value: {{ .Values.lorry2.workerSshKnownHosts }}
-            - name: TRACE
+            {{- if .Values.lorry2.disableColor }}
+            - name: NO_COLOR
               value: "1"
-            - name: DEBUG
-              value: "1"
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
