@@ -25,7 +25,7 @@ where
     fn report(self, why: impl Into<String>) -> Self {
         if let Err(e) = &self {
             let why = why.into();
-            tracing::error!("{why} - {e} - {e:?}");
+            tracing::warn!("{why} - {e} - {e:?}");
         }
         self
     }
