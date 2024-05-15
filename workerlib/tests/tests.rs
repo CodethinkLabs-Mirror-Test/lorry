@@ -248,6 +248,7 @@ async fn mirroring_creates_downstream() {
         pull_only: false,
         verbose_logging: true,
         repack: false, //TODO test this flag at another point
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],          //TODO test this flag at another point
         check_ssl_certificates: false, //TODO test this flag at another point
@@ -317,6 +318,7 @@ async fn a_b_switching_creates_repos() {
         pull_only: false,
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
@@ -409,6 +411,7 @@ async fn a_b_switching_preserves_a_repo() {
         pull_only: false,
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
@@ -555,6 +558,7 @@ async fn keep_multiple_backups_on() {
         pull_only: true,
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: true, //testing this parameter
         push_options: vec![],
         check_ssl_certificates: false,
@@ -626,6 +630,7 @@ async fn keep_multiple_backups_off() {
         pull_only: true,
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128".to_string(),
         keep_multiple_backups: false, //testing this parameter
         push_options: vec![],
         check_ssl_certificates: false,
@@ -711,6 +716,7 @@ async fn push_mirror_downstream_with_lfs() {
         pull_only: false, //We are testing this param
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
@@ -776,6 +782,7 @@ async fn no_push_mirror_downstream() {
         pull_only: true, //testing that that stops mirroring
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
@@ -858,6 +865,7 @@ async fn migration() {
         pull_only: true,
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
@@ -962,6 +970,7 @@ async fn error_on_rewritten_history() {
         pull_only: false,
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
@@ -1096,6 +1105,7 @@ async fn raw_files() {
         pull_only: false,
         verbose_logging: true,
         repack: false, //TODO test this flag at another point
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],          //TODO test this flag at another point
         check_ssl_certificates: false, //TODO test this flag at another point
@@ -1314,6 +1324,7 @@ async fn update_count() {
         pull_only: true,
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,
@@ -1417,6 +1428,7 @@ async fn ignore_rewritten_branches() {
         pull_only: false,
         verbose_logging: true,
         repack: false,
+        repack_window_size: "128M".to_string(),
         keep_multiple_backups: false,
         push_options: vec![],
         check_ssl_certificates: false,

@@ -1,4 +1,5 @@
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
+use lorry_specs::GCOptions;
 use std::path::{Path, PathBuf};
 use tracing::Level;
 
@@ -49,6 +50,9 @@ pub struct Arguments {
     /// Repack git repos when an import has been updated.
     pub repack: bool,
 
+    /// The repack window size
+    pub repack_window_size: String,
+
     /// Keep multiple timestamped backups
     pub keep_multiple_backups: bool,
 
@@ -72,6 +76,7 @@ impl Arguments {
             pull_only: false,
             verbose_logging: false,
             repack: true,
+            repack_window_size: "128M".to_string(),
             keep_multiple_backups: false,
             push_options: vec![],
             check_ssl_certificates: true,
@@ -378,13 +383,24 @@ async fn try_mirror(
     arguments: &Arguments,
     working_dir: &Path,
 ) -> Result<(), MirroringError> {
-    let (needs_agressive, should_repack): (bool, bool) = match lorry_details {
+    let default_gc_options = GCOptions {
+        enabled: arguments.repack,
+        window_size: Some(arguments.repack_window_size.clone()),
+    };
+
+    let gc_options = match lorry_details {
+        LorrySpec::Git(lorry) => lorry.gc.as_ref().unwrap_or(&default_gc_options),
+        LorrySpec::RawFiles(lorry) => lorry.gc.as_ref().unwrap_or(&default_gc_options),
+        LorrySpec::Tarball(_) => unimplemented!(),
+    };
+
+    let needs_agressive: bool = match lorry_details {
         LorrySpec::Git(SingleLorry {
             url,
             check_ssl_certificates,
             refspecs: _,
             lfs,
-            gc,
+            gc: _,
         }) => git_mirror::fetch_git_repo(
             temp_repo,
             url,
@@ -397,14 +413,15 @@ async fn try_mirror(
         )
         .await
         .map_err(MirroringError::GitMirrorFailed)
-        .map(|_| (false, gc.unwrap_or(arguments.repack))),
+        .map(|_| false),
 
         LorrySpec::RawFiles(raw_files) => {
             raw_file_import::mirror_raw_file_into_lfs(raw_files, working_dir, temp_repo, arguments)
                 .await
                 .map_err(MirroringError::RawFileMirrorFailed)
-                .map(|_| (false, raw_files.gc.unwrap_or(arguments.repack)))
+                .map(|_| false)
         }
+
         LorrySpec::Tarball(SingleLorry {
             url: _,
             check_ssl_certificates: _,
@@ -414,11 +431,21 @@ async fn try_mirror(
         }) => Err(MirroringError::LorryTypeNotImplemented),
     }?;
 
-    if should_repack {
+    if gc_options.enabled {
         tracing::debug!("repacking git repository: {}", lorry_name);
-        // We believe 128M is a good value, but it might be useful to make it configurable in the future.
+
+        let final_window_size = gc_options
+            .window_size
+            .clone()
+            .unwrap_or(arguments.repack_window_size.clone());
+        tracing::debug!("window size is {}", final_window_size.clone());
+
         CommandBuilder::new("git")
-            .args(&["config", "pack.windowMemory", "128M"])
+            .args(&[
+                "config",
+                "pack.windowMemory",
+                final_window_size.clone().as_str(),
+            ])
             .execute(temp_repo)
             .and_then(|_| async {
                 let mut c = CommandBuilder::new("git").arg("gc");
