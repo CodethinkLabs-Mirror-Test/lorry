@@ -1,3 +1,6 @@
 lorry:
   type: git
   url: https://github.com/rsc/hello
+  refspecs:
+    - 'refs/heads/m*'
+    - 'refs/tags/v1.0.0'
