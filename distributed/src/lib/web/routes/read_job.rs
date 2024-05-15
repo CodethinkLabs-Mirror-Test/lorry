@@ -9,7 +9,7 @@ use crate::ControllerState;
 pub struct Job {
     title: String,
     output: Vec<String>,
-    exit_code: i64,
+    exit_code: Option<i64>,
     started: i64,
     ended: Option<i64>,
     path: String,
@@ -37,7 +37,7 @@ pub(crate) async fn route(
     Ok(Job {
         title: format!("Job Status: {}", job.id),
         output,
-        exit_code: job.exit_code.unwrap(),
+        exit_code: job.exit_code,
         started: job.started,
         ended: job.ended,
         success: job.ended.is_some() && job.exit_code.is_some_and(|code| code == 0),

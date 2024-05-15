@@ -19,7 +19,11 @@
 <pre>
 started = {{ started|timestamp }}
 path = {{ path }}
-exit_code = {{ exit_code }}
+{%- if let Some(code) = exit_code %}
+exit_code = {{ code }}
+{%- else %}
+Exit code not set (job may still be running)
+{%- endif -%}
 </pre>
 <pre>
 {%- for line in output %}
