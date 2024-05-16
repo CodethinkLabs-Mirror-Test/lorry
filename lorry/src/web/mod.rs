@@ -81,40 +81,36 @@ pub async fn app(
     let successful_lorries: Gauge = Gauge::default();
     let successful_jobs: Gauge = Gauge::default();
 
-    let mut metrics_registry: Registry = Registry::default();
+    let mut metrics_registry: Registry = Registry::with_prefix("lorry2");
+
+    metrics_registry.register("total_jobs", "The total amount of jobs", total_jobs.clone());
 
     metrics_registry.register(
-        "lorry2_total_jobs",
-        "The total amount of jobs",
-        total_jobs.clone(),
-    );
-
-    metrics_registry.register(
-        "lorry2_total_lorries",
+        "total_lorries",
         "The total amount of lorries",
         total_lorries.clone(),
     );
 
     metrics_registry.register(
-        "lorry2_total_jobs_errors",
+        "total_jobs_errors",
         "The total amount of failed jobs",
         total_jobs_errors.clone(),
     );
 
     metrics_registry.register(
-        "lorry2_total_lorries_errors",
+        "total_lorries_errors",
         "The total amount of lorries in a failed state",
         total_lorries_errors.clone(),
     );
 
     metrics_registry.register(
-        "lorry2_successful_lorries",
+        "successful_lorries",
         "The total amount of successful mirrors",
         successful_lorries.clone(),
     );
 
     metrics_registry.register(
-        "lorry2_successful_jobs",
+        "successful_jobs",
         "The total amount of successful jobs",
         successful_jobs.clone(),
     );
