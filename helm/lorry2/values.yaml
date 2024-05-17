@@ -44,29 +44,14 @@ ingress:
   enabled: false
   className: ""
   annotations: {}
-    # kubernetes.io/ingress.class: nginx
-    # kubernetes.io/tls-acme: "true"
   hosts:
     - host: chart-example.local
       paths:
         - path: /
           pathType: ImplementationSpecific
   tls: []
-  #  - secretName: chart-example-tls
-  #    hosts:
-  #      - chart-example.local
 
 resources: {}
-  # We usually recommend not to specify default resources and to leave this as a conscious
-  # choice for the user. This also increases chances charts run on environments with little
-  # resources, such as Minikube. If you do want to specify resources, uncomment the following
-  # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
 
 nodeSelector: {}
 
@@ -77,23 +62,30 @@ affinity: {}
 lorry2:
   confgitUrl: https://gitlab.com/path/to/my/config-repo
   confgitBranch: main
-  hostname: gitlab.com
-  gitlabPrivateToken: some-gitlab-PAT-token
-  downstreamUsername: {}
-  downstreamPrivateToken: {}
-  workerHostName: {}
-  workerPort: {}
-  workerSshKnownHosts: gitlab.com
-  gitlabInsecureHttp: false
-  visibility: internal
-  enableMetrics: true
-  # redirects are not permitted by default
-  maximumRedirects: 0
-  volumes:
-    worker:
-      class: standard
-      capacity: 3Gi
-    controller:
-      class: standard
-      capacity: 3Gi
+  confgitUpdatePeriod: {}
   logLevel: debug
+  hostname: gitlab.com
+  visibility: internal
+  gitlabPrivateToken: {}
+  gitlabInsecureHttp: false
+  downstreamUsername: {}
+  repack: true
+  repackWindowSize: {}
+  keepMultipleBackups: false
+  pushOptions: {}
+  checkCerts: true
+  maximumRedirects: 0
+  nThreads: {}
+  ###
+  enableMetrics: true
+  disableColor: false
+  ###
+  volumes:
+    db:
+      name: database-pv-claim
+      class: standard
+      capacity: 3Gi
+    workd:
+      name: workd-pv-claim
+      class: standard
+      capacity: 3Gi

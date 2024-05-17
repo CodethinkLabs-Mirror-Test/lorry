@@ -207,7 +207,7 @@ Delete Lorry Helm
 Add SSH Key
     Log    Adding SSH Key
 
-    ${ssh_private_secret}    List Namespaced Secret By Pattern    lorry2-worker-ssh-key    lorry2
+    ${ssh_private_secret}    List Namespaced Secret By Pattern    lorry2-ssh-key    lorry2
 
     ${ssh_private_key}    Evaluate
     ...    base64.b64decode('${ssh_private_secret[0].data['ssh-privatekey']}').decode('utf-8')

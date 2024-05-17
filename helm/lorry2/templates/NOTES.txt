@@ -23,4 +23,4 @@
 
 2. Get the generated worker ssh key by running these commands:
 
-  kubectl --namespace {{ .Release.Namespace }} get secrets {{ include "lorry2.fullname" . }}-worker-ssh-key -o jsonpath={.data.ssh-privatekey} | base64 --decode | ssh-keygen -f /dev/stdin -y
+  kubectl --namespace {{ .Release.Namespace }} get secrets {{ include "lorry2.fullname" . }}-ssh-key -o jsonpath={.data.ssh-privatekey} | base64 --decode | ssh-keygen -f /dev/stdin -y
