@@ -186,7 +186,7 @@ pub async fn schedule_all(
     });
 
     let tracker = Tracker::new(RwLock::new(HashMap::from_iter(
-        (1..app_settings.n_threads).map(|n| (ThreadId(n), State::Idle)),
+        (0..app_settings.n_threads).map(|n| (ThreadId(n), State::Idle)),
     )));
 
     let tracker_2 = Arc::clone(&tracker);
