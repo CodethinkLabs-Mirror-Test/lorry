@@ -48,7 +48,7 @@ impl GitLabDownstream {
             .report(format!("querying project {repo_path}"))
         {
             Ok::<gitlab::types::Project, _>(project) => {
-                tracing::info!("Project {repo_path} exists in local GitLab already.");
+                tracing::debug!("Project {repo_path} exists in local GitLab already.");
 
                 //Update the description to match that from the upstream repo, if necessary
                 if metadata.description != project.description {

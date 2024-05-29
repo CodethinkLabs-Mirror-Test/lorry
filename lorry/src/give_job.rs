@@ -4,66 +4,22 @@ use crate::state_db;
 use crate::web::ControllerSettings;
 use workerlib::lorry_specs::SingleLorry;
 
-pub async fn get_job(
-    db: &state_db::StateDatabase,
-    app_settings: &ControllerSettings,
-    job_request: &comms::JobRequest,
-) -> Result<Option<(state_db::LorryEntry, comms::Job)>, JobGivingError> {
-    if db
-        .get_running_queue()
-        .await
-        .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?
-    {
-        let lorry_infos = db
-            .get_all_lorries_info()
-            .await
-            .map_err(JobGivingError::DBOperationErrorBeforeFindingALorry)?;
-        let now = db.get_current_time().await;
-        for lorry_row in lorry_infos {
-            if lorry_row.priority && lorry_row.running_job.is_none()
-                || ready_to_run(&lorry_row, now)
-            {
-                let path = lorry_row.path.clone();
-                if lorry_row.priority {
-                    // toggle off priority since the job will already run
-                    db.toggle_priority_run(&lorry_row.path, false)
-                        .await
-                        .map_err(|e| {
-                            JobGivingError::DBOperationErrorDuringIssue(e, path.clone())
-                        })?;
-                }
-                db.set_last_attempted_time(&path, now)
-                    .await
-                    .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
-                match issue_job(db, lorry_row.clone(), app_settings, job_request, now).await {
-                    Ok(j) => return Ok(Some((lorry_row, j))),
-                    Err(e) => {
-                        tracing::warn!(
-                            lorry = %path,
-                            endpoint =%<comms::JobRequest as comms::Communication>::PATH,
-                            "Failed to issue job {}. Error was: {}",
-                            &path,
-                            e
-                        );
-                        return Err(e);
-                    }
-                }
-            }
-        }
-    }
-
-    tracing::debug!("No job to give to worker");
-
-    Ok(None)
-}
-
-async fn issue_job(
+/// issue a job for the given lorry
+/// FIXME: this operation needs to be moved into a transaction
+pub async fn issue_job(
     db: &state_db::StateDatabase,
     lorry_row: state_db::LorryEntry,
     app_settings: &ControllerSettings,
-    job_request: &comms::JobRequest,
-    now: comms::TimeStamp,
+    // job_request: &comms::JobRequest,
+    // now: comms::TimeStamp,
 ) -> Result<comms::Job, JobGivingError> {
+    // FIXME
+    let now = comms::TimeStamp::new(chrono::Utc::now().timestamp());
+    let job_request = comms::JobRequest {
+        host: "localhost".to_string(),
+        pid: 0,
+    };
+
     let metadata = get_repo_metadata(&lorry_row)
         .await
         .map_err(|e| JobGivingError::FailedToGetUpstreamMetadata(e, lorry_row.path.clone()))?;
@@ -84,13 +40,6 @@ async fn issue_job(
     db.add_new_job(new_job_id, &job_request.host, job_request.pid, &path, now)
         .await
         .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
-    tracing::info!(
-        "Giving job {} to lorry {} to worker {}:{}",
-        new_job_id,
-        path,
-        &job_request.host,
-        job_request.pid
-    );
     Ok(comms::Job {
         lorry_name: lorry_row.lorry_name,
         lorry_spec: lorry_row.lorry_spec,
@@ -216,26 +165,8 @@ async fn get_single_repo_metadata(
     Ok((host_name, metadata))
 }
 
-fn ready_to_run(lorry_row: &state_db::LorryEntry, now: super::comms::TimeStamp) -> bool {
-    let last = std::cmp::max(lorry_row.last_run, lorry_row.last_attempted);
-    let due = last + lorry_row.interval;
-    tracing::debug!(
-        "Lorry {} time comparision: ({} + {})  {} < {} ",
-        lorry_row.path,
-        last,
-        lorry_row.interval,
-        due,
-        now
-    );
-    due <= now && lorry_row.running_job.is_none()
-}
-
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum JobGivingError {
-    //TODO include actual DB request that failed?
-    #[error("Error occurred during some database operation")]
-    DBOperationErrorBeforeFindingALorry(sqlx::Error),
-
     #[error("Error occurred during some database operation while issuing a job")]
     DBOperationErrorDuringIssue(sqlx::Error, comms::LorryPath),
 

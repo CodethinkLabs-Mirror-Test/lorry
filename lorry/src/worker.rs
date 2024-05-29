@@ -1,12 +1,13 @@
 use std::time::Duration;
 
-use tokio::sync::mpsc::Sender;
+use tokio::sync::mpsc::{channel, Receiver, Sender};
 use tokio::task::spawn;
 use tokio::time::{sleep, Instant};
 use work_queue::LocalQueue;
 
 use crate::comms::{Job, JobId};
 use crate::runner::{Params as RunnerParams, Runner};
+use crate::scheduler::CHANNEL_TIMEOUT_MS;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
 use workerlib::MirroringError;
@@ -23,24 +24,14 @@ pub enum State {
 #[derive(Clone, Debug, Hash, Copy, Eq, PartialEq, Default)]
 pub struct ThreadId(pub usize);
 
+/// Work stealing local job queue
+pub type LocalJobQueue = LocalQueue<JobReady>;
+
+pub struct JobReady(pub LorryEntry, pub Sender<JobAccepted>);
+pub struct JobAccepted(pub ThreadId, pub LorryEntry, pub Sender<Job>);
 /// A message to indicate the status of a particular job as returned from a
 /// worker thread.
-#[derive(Debug)]
 pub struct JobResult(pub ThreadId, pub Job, pub Option<MirroringError>);
-
-/// Used to signal that the worker is changing states stopping or starting a
-/// new job.
-#[derive(Debug)]
-pub struct JobStatus(pub ThreadId, pub State);
-
-/// Work stealing local job queue
-pub type LocalJobQueue = LocalQueue<(LorryEntry, Job)>;
-
-pub struct WorkerParams {
-    pub status_ch: Sender<JobStatus>,
-    pub result_ch: Sender<JobResult>,
-    pub job_queue: LocalJobQueue,
-}
 
 /// Worker is a thread bound to a channel that is responsible for running
 /// Lorry operations. All operations have a timeout and when that timeout is
@@ -59,45 +50,48 @@ pub struct Worker {
     pub url_builder: UrlBuilder,
     /// interval used to poll for jobs from the queue within the worker thread
     pub polling_interval: Duration,
+    /// channel to send results from the worker back to the scheduler
+    pub result_ch: Sender<JobResult>,
 }
 
 impl Worker {
-    pub async fn work(self, mut params: WorkerParams) {
+    pub async fn work(self, mut queue: LocalJobQueue) {
         loop {
-            if let Some(job) = params.job_queue.pop() {
+            if let Some(message) = queue.pop() {
                 // global timeout where if it is exceeded we will kill the
                 // underlying job.
                 // TODO: individual mirrors should be able to specify this too.
-                let timeout = Duration::from_secs(job.0.lorry_timeout.0 as u64);
+                let timeout = Duration::from_secs(message.0.lorry_timeout.0 as u64);
                 let now = Instant::now();
+                let (tx, mut rx) = channel::<Job>(1);
+                message
+                    .1
+                    .send(JobAccepted(self.thread_id, message.0.clone(), tx))
+                    .await
+                    .unwrap();
 
-                let job_2 = job.clone();
+                let job = rx.recv().await.unwrap();
 
                 let thread_id = self.thread_id;
-                let result_ch = params.result_ch.clone();
-                let status_ch = params.status_ch.clone();
 
                 let working_area = self.mirror_settings.working_area.clone();
+
                 let target_url = self
                     .url_builder
-                    .build(&job.1.mirror_server_base_url, job.1.insecure);
+                    .build(&job.mirror_server_base_url, job.insecure);
+
                 let mirror_settings = self.mirror_settings.clone();
 
-                let handle = spawn(async move {
-                    // toggle the job as started
-                    status_ch
-                        .send(JobStatus(
-                            thread_id,
-                            State::Busy((job.1.lorry_name.clone(), job.1.id)),
-                        ))
-                        .await
-                        .unwrap();
+                let worker_job = job.clone();
 
+                let result_ch = self.result_ch.clone();
+
+                let handle = spawn(async move {
                     if let Err(err) = self
                         .runner
                         .run(&RunnerParams {
                             working_area: working_area.as_path(),
-                            job: &job.1,
+                            job: &worker_job,
                             target_url: &target_url,
                             mirror_settings: &mirror_settings,
                         })
@@ -105,19 +99,17 @@ impl Worker {
                     {
                         tracing::error!("mirroring operation has failed: {:?}", err);
                         result_ch
-                            .send(JobResult(thread_id, job.1.clone(), Some(err)))
+                            .send(JobResult(thread_id, worker_job, Some(err)))
                             .await
                             .unwrap();
                     } else {
                         tracing::info!("mirroring operation completed");
                         result_ch
-                            .send(JobResult(thread_id, job.1.clone(), None))
+                            .send(JobResult(thread_id, worker_job, None))
                             .await
                             .unwrap();
                     };
                 });
-
-                let result_ch = params.result_ch.clone();
 
                 while !handle.is_finished() {
                     if now.elapsed() >= timeout {
@@ -126,10 +118,10 @@ impl Worker {
                             timeout
                         );
                         handle.abort();
-                        result_ch
+                        self.result_ch
                             .send(JobResult(
                                 thread_id,
-                                job_2.1.clone(),
+                                job,
                                 Some(MirroringError::TimeoutExceeded {
                                     seconds: now.elapsed().as_secs(),
                                 }),
@@ -174,9 +166,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_worker_single_op() {
-        let queue = Queue::<(LorryEntry, Job)>::new(1, 1);
-        let (results_tx, mut results_rx) = channel::<JobResult>(1);
-        let (status_tx, mut status_rx) = channel::<JobStatus>(1);
+        let queue = Queue::<JobReady>::new(1, 1);
+
+        let (tx, mut rx) = channel::<JobAccepted>(1);
+        let (result_tx, mut result_rx) = channel::<JobResult>(32);
 
         let worker = Worker {
             thread_id: ThreadId(0),
@@ -184,22 +177,17 @@ mod tests {
             polling_interval: Duration::from_millis(300),
             url_builder: UrlBuilder::default(),
             mirror_settings: workerlib::Arguments::base(),
+            result_ch: result_tx,
         };
 
         let local_job_queue = queue.local_queues().next().unwrap();
 
-        let worker_params = WorkerParams {
-            status_ch: status_tx,
-            result_ch: results_tx,
-            job_queue: local_job_queue,
-        };
-
         spawn(async move {
-            worker.work(worker_params).await;
+            worker.work(local_job_queue).await;
         });
 
         // TODO: implement defaults
-        queue.push((
+        queue.push(JobReady(
             LorryEntry {
                 path: LorryPath::new(String::new()),
                 lorry_name: String::new(),
@@ -214,7 +202,7 @@ mod tests {
                 last_run: TimeStamp::new(0),
                 last_attempted: TimeStamp::new(0),
                 interval: Interval(0),
-                lorry_timeout: Interval(0),
+                lorry_timeout: Interval(10), // 10s timeout
                 last_run_results: JobExitStatus::Finished(JobFinishedResults {
                     exit_code: -1,
                     disk_usage: DiskUsage::new(0),
@@ -223,7 +211,14 @@ mod tests {
                 purge_before: TimeStamp::new(0),
                 priority: false,
             },
-            Job {
+            tx,
+        ));
+
+        let accepted = rx.recv().await.unwrap();
+        assert!(accepted.0 .0 == 0);
+        let start_ch = accepted.2;
+        start_ch
+            .send(Job {
                 lorry_name: String::from("test lorry"),
                 lorry_spec: LorrySpec::Git(SingleLorry {
                     url: String::new(),
@@ -237,25 +232,13 @@ mod tests {
                 purge_cutoff: TimeStamp::new(0),
                 insecure: None,
                 mirror_server_base_url: Url::parse("http://localhost:8080").unwrap(),
-            },
-        ));
-        let job_res = spawn(async move {
-            loop {
-                tokio::select! {
-                    job_res = results_rx.recv() => {
-                        let job_res = job_res.unwrap();
-                        return job_res
-                    }
-                    Some(status) = status_rx.recv() => {
-                        assert!(status.0.0 == 0);
-                        assert!(matches!(status.1, State::Busy{..}))
-                    }
-                };
-            }
-        })
-        .await
-        .unwrap();
-        assert!(job_res.0 .0 == 0);
-        assert!(job_res.1.lorry_name == "test lorry");
+            })
+            .await
+            .unwrap();
+
+        let result = result_rx.recv().await.unwrap();
+        assert!(result.0 .0 == 0);
+        assert!(result.1.lorry_name == "test lorry");
+        assert!(result.2.is_none());
     }
 }

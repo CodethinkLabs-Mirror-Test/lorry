@@ -1,3 +1,4 @@
+use std::panic::{set_hook, take_hook};
 use std::sync::Arc;
 use std::{net::SocketAddr, path::PathBuf};
 
@@ -23,6 +24,10 @@ mod worker;
 use crate::config::load;
 use crate::downstream::DownstreamSetup;
 use crate::state_db::StateDatabase;
+
+/// The default behavior of Lorry is to immediately shutdown anytime a thread
+/// panics for any reason.
+const FAIL_FAST: bool = true;
 
 #[derive(Parser)]
 /// Lorry Controller
@@ -63,6 +68,14 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
 #[tokio::main]
 async fn main() {
     let args = ControllerCommandLineArguments::parse();
+
+    if FAIL_FAST {
+        let default_handler = std::panic::take_hook();
+        set_hook(Box::new(move |info| {
+            default_handler(info);
+            std::process::exit(1);
+        }));
+    }
 
     let config_path = args.config_file.unwrap_or("controller.conf".into());
     let config = match load(config_path.as_path()) {

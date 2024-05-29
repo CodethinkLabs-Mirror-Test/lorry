@@ -45,12 +45,13 @@ pub mod models {
         /// that function call will be ran at a later time
         pub fn new(running: bool, last_run: UnixTime, interval: UnixTime) -> Self {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+            let ready = (now.as_secs() as i64 - last_run.0) >= interval.0;
             if running {
                 Status::Running
-            } else if last_run.0 + interval.0 <= now.as_secs() as i64 {
-                Status::Idle
-            } else {
+            } else if ready {
                 Status::Ready
+            } else {
+                Status::Idle
             }
         }
     }
@@ -183,7 +184,7 @@ impl StateDatabase {
                 last_run: l.last_run,
                 status: models::Status::new(
                     l.running_job.is_some_and(|running| running > 0),
-                    models::UnixTime(l.last_run),
+                    models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
                     models::UnixTime(l.interval),
                 ),
                 last_successful_run: l.last_successful_run,
@@ -252,6 +253,7 @@ impl StateDatabase {
         })
     }
 
+    // FIXME: Delete
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_current_time(&self) -> comms::TimeStamp {
         //TODO consider removing this table, I don't see a purpose for it, like max_jobs; when would I *ever* want to set this? I want the real time!
@@ -277,6 +279,39 @@ impl StateDatabase {
                 tracing::error!("DB transaction failed:{}", e);
                 e
             })
+    }
+
+    #[tracing::instrument(skip_all)]
+    /// return any available job for running or None if there is nothing to do
+    pub(crate) async fn next(&self) -> Result<Option<LorryEntry>, sqlx::Error> {
+        let row = sqlx::query!("SELECT * FROM lorries WHERE (priority = 1 AND running_job IS NULL) OR (strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval AND running_job IS NULL) LIMIT 1")
+            .fetch_optional(&self.0)
+            .await?;
+        if let Some(l) = row {
+            let (name, spec): (String, workerlib::LorrySpec) =
+                workerlib::extract_lorry_specs(l.text)
+                    .unwrap()
+                    .into_iter()
+                    .next()
+                    .unwrap(); // Lorry entry should only ever hold ONE lorry spec
+            let ret = LorriesRow {
+                path: comms::LorryPath::new(l.path),
+                name,
+                spec,
+                running_job: l.running_job,
+                last_run: comms::TimeStamp::new(l.last_run),
+                last_attempted: comms::TimeStamp::new(l.last_attempted),
+                interval: comms::Interval::new(l.interval),
+                lorry_timeout: comms::Interval::new(l.lorry_timeout),
+                disk_usage: l.disk_usage.map(comms::DiskUsage::new),
+                last_run_exit: l.last_run_exit,
+                last_run_error: l.last_run_error,
+                purge_from_before: comms::TimeStamp::new(l.purge_from_before),
+                priority: l.priority,
+            };
+            return Ok(Some(ret.into()));
+        };
+        Ok(None)
     }
 
     #[tracing::instrument(skip_all)]
@@ -539,6 +574,8 @@ impl StateDatabase {
 
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_next_job_id(&self) -> Result<comms::JobId, sqlx::Error> {
+        // FIXME: There is literally no purpose for this all databases have
+        // built-in incrementing IDs
         let r = sqlx::query!("SELECT job_id FROM next_job_id",)
             .fetch_one(&self.0)
             .await
