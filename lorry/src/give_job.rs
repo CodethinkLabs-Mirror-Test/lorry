@@ -30,6 +30,7 @@ pub async fn issue_job(
         .prepare_repo(&path, metadata)
         .await
         .map_err(|e| JobGivingError::PreparingDownstreamError(e, path.clone()))?;
+    // FIXME: replace with primary key or rowid
     let new_job_id = db
         .get_next_job_id()
         .await

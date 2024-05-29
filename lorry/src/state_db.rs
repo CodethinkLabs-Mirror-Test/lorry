@@ -284,9 +284,27 @@ impl StateDatabase {
     #[tracing::instrument(skip_all)]
     /// return any available job for running or None if there is nothing to do
     pub(crate) async fn next(&self) -> Result<Option<LorryEntry>, sqlx::Error> {
-        let row = sqlx::query!("SELECT * FROM lorries WHERE (priority = 1 AND running_job IS NULL) OR (strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval AND running_job IS NULL) LIMIT 1")
-            .fetch_optional(&self.0)
-            .await?;
+        let row = sqlx::query!(
+            r#"
+SELECT * FROM lorries 
+WHERE 
+    (priority = 1 AND running_job = NULL)
+    OR (strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval AND running_job IS NULL)
+ORDER BY
+    CASE
+        -- priority runs happen asap
+        WHEN priority = 1 THEN 10
+        -- followed by jobs which have never been ran
+        WHEN last_run IS NULL THEN 5
+        ELSE 0
+    END DESC,
+    -- finally jobs that are ready are ran based on order of previous runs
+    last_run ASC
+    LIMIT 1
+"#
+        )
+        .fetch_optional(&self.0)
+        .await?;
         if let Some(l) = row {
             let (name, spec): (String, workerlib::LorrySpec) =
                 workerlib::extract_lorry_specs(l.text)
@@ -312,6 +330,34 @@ impl StateDatabase {
             return Ok(Some(ret.into()));
         };
         Ok(None)
+    }
+
+    #[tracing::instrument(skip_all)]
+    /// reset any jobs which were recorded as running the last time lorry shutdown
+    pub(crate) async fn reset(&self) -> Result<u64, sqlx::Error> {
+        let result = sqlx::query!(
+            r#"
+BEGIN TRANSACTION;
+WITH running_jobs AS (
+    SELECT running_job FROM lorries WHERE running_job IS NOT NULL
+)
+UPDATE jobs
+SET
+    exit = -1,
+    disk_usage = 0,
+    output = 'job was was not completed due to an internal error'
+WHERE job_id IN running_jobs;
+
+UPDATE lorries
+SET
+    running_job = NULL
+WHERE running_job IS NOT NULL;
+COMMIT;
+"#
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(result.rows_affected())
     }
 
     #[tracing::instrument(skip_all)]

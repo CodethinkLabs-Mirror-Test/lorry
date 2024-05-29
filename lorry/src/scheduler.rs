@@ -174,26 +174,9 @@ pub async fn schedule_all(
 
     // purge all jobs recorded as running since the scheduler is only now
     // initializing and no jobs can be running.
-    let running_jobs = db.get_running_jobs().await?;
-
-    for job_id in running_jobs {
-        tracing::info!("cleaning up old job: {}", job_id);
-        if let Some(job) = db.get_job_by_id(job_id.0).await? {
-            let _ = db
-                .set_job_exit(
-                    job_id,
-                    crate::comms::JobFinishedResults {
-                        exit_code: -1,
-                        disk_usage: crate::comms::DiskUsage::new(0),
-                    },
-                    crate::comms::TimeStamp::new(0),
-                )
-                .await?;
-            db.set_running_job(&crate::comms::LorryPath::new(job.path), None)
-                .await?;
-        } else {
-            continue;
-        };
+    let n_rows = db.reset().await?;
+    if n_rows > 0 {
+        tracing::info!("reset {} lorries", n_rows);
     }
 
     // work stealing queue passed to each thread bound worker
