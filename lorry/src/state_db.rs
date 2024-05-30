@@ -176,7 +176,17 @@ impl StateDatabase {
 
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info_simple(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
+        sqlx::query!(r#"
+SELECT * FROM lorries 
+ORDER BY 
+    CASE
+        -- show running jobs first
+        WHEN running_job IS NOT NULL THEN 10
+        ELSE 0
+    END DESC,
+    -- then order by last run
+    max(last_run, last_attempted)
+"#)
             .map(|l| models::Lorry {
                 path: l.path,
                 interval: l.interval,
