@@ -1,6 +1,8 @@
-use crate::{Arguments, InternalGitDirectory};
+use git2::{FetchOptions, FetchPrune, Repository, Error as GitError};
 use thiserror::Error;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
+
+use crate::{Arguments, InternalGitDirectory};
 
 #[derive(Error, Debug)]
 pub enum GitMirrorError {
@@ -12,6 +14,8 @@ pub enum GitMirrorError {
     },
     #[error(transparent)]
     Command(#[from] CommandExecutionError),
+    #[error("libgit2 error")]
+    Git(#[from] GitError),
 }
 
 /// mirrors a git repo by pulling down the upstream.
@@ -22,26 +26,18 @@ pub(crate) async fn fetch_git_repo(
     check_certificates: bool,
     lfs: Option<bool>,
 ) -> Result<(), GitMirrorError> {
-    let mut c = CommandBuilder::new("git").args(&[
-        "-c",
-        "gc.autodetach=false",
-        "fetch",
-        "--prune",
-        upstream_url,
-        "+refs/heads/*:refs/heads/*",
-        "+refs/tags/*:refs/tags/*",
-    ]);
+    let result = tokio::task::block_in_place(move || {
+        let repository = Repository::open(git_repo.to_string()).unwrap();
+        let mut remote = repository.remote_anonymous(upstream_url).unwrap();
+        remote
+            .fetch(
+                &["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
+                Some(FetchOptions::new().prune(FetchPrune::On)),
+                None,
+            )
+    });
 
-    if !check_certificates {
-        c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
-    }
-
-    c.execute(git_repo)
-        .await
-        .map_err(|e| GitMirrorError::CouldNotFetch {
-            source: e,
-            upstream: upstream_url.to_owned(),
-        })?;
+    result.map_err(GitMirrorError::Git)?;
 
     if lfs.is_some_and(|lfs| lfs) {
         if let Err(err) = fetch_lfs_objects(git_repo, upstream_url, check_certificates).await {
