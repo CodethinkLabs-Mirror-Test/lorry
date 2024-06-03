@@ -176,7 +176,8 @@ impl StateDatabase {
 
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info_simple(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
-        sqlx::query!(r#"
+        sqlx::query!(
+            r#"
 SELECT * FROM lorries 
 ORDER BY 
     CASE
@@ -186,26 +187,27 @@ ORDER BY
     END DESC,
     -- then order by last run
     max(last_run, last_attempted)
-"#)
-            .map(|l| models::Lorry {
-                path: l.path,
-                interval: l.interval,
-                timeout: l.lorry_timeout,
-                last_run: l.last_run,
-                status: models::Status::new(
-                    l.running_job.is_some_and(|running| running > 0),
-                    models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
-                    models::UnixTime(l.interval),
-                ),
-                last_successful_run: l.last_successful_run,
-                last_exit_code: l.last_run_exit,
-            })
-            .fetch_all(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
+"#
+        )
+        .map(|l| models::Lorry {
+            path: l.path,
+            interval: l.interval,
+            timeout: l.lorry_timeout,
+            last_run: l.last_run,
+            status: models::Status::new(
+                l.running_job.is_some_and(|running| running > 0),
+                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
+                models::UnixTime(l.interval),
+            ),
+            last_successful_run: l.last_successful_run,
+            last_exit_code: l.last_run_exit,
+        })
+        .fetch_all(&self.0)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })
     }
 
     #[tracing::instrument(skip_all)]

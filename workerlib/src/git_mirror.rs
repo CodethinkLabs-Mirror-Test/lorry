@@ -1,4 +1,4 @@
-use git2::{FetchOptions, FetchPrune, Repository, Error as GitError};
+use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
 use thiserror::Error;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
@@ -29,12 +29,11 @@ pub(crate) async fn fetch_git_repo(
     let result = tokio::task::block_in_place(move || {
         let repository = Repository::open(git_repo.to_string()).unwrap();
         let mut remote = repository.remote_anonymous(upstream_url).unwrap();
-        remote
-            .fetch(
-                &["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
-                Some(FetchOptions::new().prune(FetchPrune::On)),
-                None,
-            )
+        remote.fetch(
+            &["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
+            Some(FetchOptions::new().prune(FetchPrune::On)),
+            None,
+        )
     });
 
     result.map_err(GitMirrorError::Git)?;

@@ -1,3 +1,5 @@
+use git2::PushOptions;
+use git2::RemoteCallbacks;
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
 use lorry_specs::GCOptions;
 use std::path::{Path, PathBuf};
@@ -163,6 +165,26 @@ pub enum MirroringError {
     LorryTypeNotImplemented,
 }
 
+/// push the reference into the remote, intended to be run from within a
+/// tokio::task::block_in_place
+/// TODO: return a data structure with errors for each failed ref and make it
+/// visible from the UI so users can inspect individual ref failures.
+fn blocking_push_ref(
+    repository_path: &str,
+    remote_url: &str,
+    ref_spec: &str,
+) -> Result<bool, Libgit2Error> {
+    let repository = Repository::open(repository_path)?;
+    let mut remote = repository.remote_anonymous(remote_url)?;
+    if let Some(err) = remote.push(&[ref_spec], None).err() {
+        tracing::warn!("refspec [{}] failed: {}", ref_spec, err.to_string());
+        Ok(false)
+    } else {
+        tracing::debug!("refspec [{}] successfully pushed", ref_spec);
+        Ok(true)
+    }
+}
+
 /// Mirrors a single lorry specification.
 ///
 /// This pulls the upstream down to the local working area and pushes to the downstream, if required.
@@ -266,12 +288,15 @@ async fn push_to_mirror_server(
         }
     }
 
+    let mut lfs_enabled = false;
+
     let mut glob_patterns: Vec<Pattern> = Vec::new();
 
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
     if let LorrySpec::Git(git_spec) = lorry_details {
         if git_spec.lfs.is_some_and(|lfs| lfs) {
+            lfs_enabled = true;
             if let Err(err) = CommandBuilder::new("git")
                 .args(&["lfs", "install", "--local"])
                 .execute(active_repo)
@@ -295,10 +320,6 @@ async fn push_to_mirror_server(
             }
         }
     };
-
-    // NOTE: It is possible to handle pushing with libgit2 and I would like to
-    // leverage it whenever possible in Lorry going forward. Due to our use of
-    // LFS however we must rely on the git binary to push mirrors at this point.
 
     let mut refs: Vec<String> = Vec::new();
     let repository = Repository::open(active_repo)?;
@@ -336,18 +357,37 @@ async fn push_to_mirror_server(
             eprintln!("push_options are not supported and will be removed in a future version");
         }
 
-        let result = CommandBuilder::new("git")
-            .arg("push")
-            .arg(&url_to_push_to.to_string())
-            .arg(ref_name.clone())
-            .execute(active_repo)
-            .await;
+        // if LFS is disabled we can use libgit2 directly which has better
+        // performance properties when running across multiple threads.
 
-        if let Some(err) = result.err() {
-            tracing::warn!("push failed: {}", err);
-            rejected_refs.push(ref_name);
+        let remote_url = url_to_push_to.to_string();
+
+        if lfs_enabled {
+            tracing::debug!("Using git binary to push remote: {}", remote_url);
+            let result = CommandBuilder::new("git")
+                .arg("push")
+                .arg(&url_to_push_to.to_string())
+                .arg(ref_name.clone())
+                .execute(active_repo)
+                .await;
+
+            if let Some(err) = result.err() {
+                tracing::warn!("push failed: {}", err);
+                rejected_refs.push(ref_name);
+            } else {
+                n_succeeded += 1;
+            }
         } else {
-            n_succeeded += 1;
+            tracing::debug!("Using libgit2 to push remote: {}", remote_url);
+            let ref_name_thread = ref_name.clone();
+            let successful = tokio::task::block_in_place(move || {
+                blocking_push_ref(&active_repo.to_string(), &remote_url, &ref_name_thread)
+            })?;
+            if successful {
+                n_succeeded += 1;
+            } else {
+                rejected_refs.push(ref_name.clone());
+            }
         }
     }
 
