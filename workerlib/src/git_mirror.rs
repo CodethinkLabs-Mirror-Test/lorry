@@ -1,3 +1,4 @@
+use futures::Future;
 use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
 use thiserror::Error;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
