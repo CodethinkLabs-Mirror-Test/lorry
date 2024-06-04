@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use tokio::sync::mpsc::{channel, Receiver, Sender};
+use tokio::sync::mpsc::{channel, Sender};
 use tokio::task::spawn;
 use tokio::time::{sleep, Instant};
 use work_queue::LocalQueue;
@@ -66,7 +66,10 @@ impl Worker {
                 let (tx, mut rx) = channel::<Job>(1);
                 message
                     .1
-                    .send(JobAccepted(self.thread_id, message.0.clone(), tx))
+                    .send_timeout(
+                        JobAccepted(self.thread_id, message.0.clone(), tx),
+                        Duration::from_millis(CHANNEL_TIMEOUT_MS),
+                    )
                     .await
                     .unwrap();
 

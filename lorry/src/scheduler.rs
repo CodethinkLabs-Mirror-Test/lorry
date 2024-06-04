@@ -20,7 +20,8 @@ use crate::worker::{JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
 use crate::StateDatabase;
 use workerlib::Arguments;
 
-/// Maximum amount of time
+/// Maximum amount of time sending a message on a channel can wait until it
+/// causes a panic and the scheduler shuts down.
 pub const CHANNEL_TIMEOUT_MS: u64 = 900;
 
 /// Globally readable object that records the status of each running thread for
