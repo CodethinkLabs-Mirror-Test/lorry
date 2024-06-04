@@ -4,7 +4,10 @@ hostname = "localhost:9999"
 working-area = "./workd"
 maximum-redirects = 1
 configuration-directory = "./examples/controller"
-remove-ghost-period = "PT20S"
-log-level = "INFO"
+log-level = "DEBUG"
 port = 3000
 gitlab-insecure-http = true
+
+[clone]
+engine = "GitBinary"
+n-threads = 1

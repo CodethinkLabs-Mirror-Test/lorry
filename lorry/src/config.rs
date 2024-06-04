@@ -24,6 +24,36 @@ pub enum Error {
     RequiredValue(String),
 }
 
+/// mechanism to use for cloing repositories
+#[derive(Default, Debug, Deserialize, Clone)]
+pub enum CloneEngine {
+    #[default]
+    GitBinary,
+    Libgit2,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+/// clone options
+pub struct Clone {
+    /// tool to use to accomplish mirroring the remote, can be libgit2 or
+    /// the native git binary. Each option has different performance and
+    /// security implications.
+    pub engine: CloneEngine,
+    /// number of threads to use for cloning, this setting only effects
+    /// the operation when using the git binary
+    pub n_threads: usize,
+}
+
+impl Default for Clone {
+    fn default() -> Self {
+        Clone {
+            engine: CloneEngine::Libgit2,
+            n_threads: 1,
+        }
+    }
+}
+
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -109,6 +139,10 @@ pub struct Configuration {
 
     #[serde(default = "self::default_working_area")]
     pub working_area: PathBuf,
+
+    /// clone/fetch related options
+    #[serde(default = "Clone::default")]
+    pub clone: Clone,
 }
 
 // default configuration values

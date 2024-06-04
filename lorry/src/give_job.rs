@@ -1,7 +1,17 @@
+use std::error::Error as StdError;
+
 use crate::comms;
+use crate::comms::Job;
+use crate::comms::TimeStamp;
 use crate::downstream;
+use crate::scheduler::JobPoller;
+use crate::scheduler::Recorder;
 use crate::state_db;
+use crate::state_db::LorryEntry;
+use crate::state_db::StateDatabase;
 use crate::web::ControllerSettings;
+use crate::worker::JobResult;
+use async_trait::async_trait;
 use workerlib::lorry_specs::SingleLorry;
 
 /// issue a job for the given lorry
@@ -176,4 +186,71 @@ pub(crate) enum JobGivingError {
 
     #[error("Failed to prepare downstream repo")]
     PreparingDownstreamError(Box<dyn std::error::Error + Send>, comms::LorryPath),
+}
+
+/// Adapter for recording jobs into the Lorry state database
+pub struct DBRecorder(pub StateDatabase);
+
+#[async_trait]
+impl Recorder for DBRecorder {
+    async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
+        // TODO: fixup this API now that the design has changed
+        // TODO: These should happen in a transaction
+        let mut exit_code: i64 = 0;
+        let mut output: Option<String> = None;
+        if let Some(err) = &result.2 {
+            output = Some(err.to_string());
+            self.0
+                .append_to_job_output(result.1.id, &err.to_string())
+                .await?;
+            exit_code = -1;
+        }
+        let now = crate::comms::TimeStamp::new(chrono::Utc::now().timestamp());
+        self.0.set_job_updated(result.1.id, now).await?;
+        self.0.set_running_job(&result.1.path, None).await?;
+        let results = crate::comms::JobFinishedResults {
+            exit_code,
+            // FIXME: There isn't any reason to record disk usage on a per-job
+            // basis so I'm manually setting this to zero for now.
+            disk_usage: crate::comms::DiskUsage::new(0),
+        };
+        self.0.set_job_exit(result.1.id, results, now).await?;
+        self.0
+            .set_lorry_last_run_status(
+                &result.1.path,
+                &results,
+                &output.unwrap_or("".to_string()),
+                crate::comms::DiskUsage::new(0),
+                now,
+            )
+            .await?;
+        Ok(())
+    }
+}
+
+/// Adapter to request jobs from the lorry state database
+pub struct DBPoller(pub StateDatabase, pub ControllerSettings);
+
+#[async_trait]
+impl JobPoller for DBPoller {
+    async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>> {
+        if let Some(lorry) = self.0.next().await? {
+            let lorry_path = lorry.path.clone();
+            if lorry.priority {
+                // toggle off priority if it was set to prevent the job
+                // from running immediately after it was issued.
+                self.0.toggle_priority_run(&lorry_path, false).await?;
+            };
+            return Ok(Some(lorry));
+        };
+        Ok(None)
+    }
+
+    async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>> {
+        let now = TimeStamp::new(chrono::Utc::now().timestamp());
+        let lorry_path = entry.path.clone();
+        self.0.set_last_attempted_time(&lorry_path, now).await?;
+        let job = issue_job(&self.0, entry.clone(), &self.1).await?;
+        Ok(job)
+    }
 }

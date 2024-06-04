@@ -1,5 +1,3 @@
-use git2::PushOptions;
-use git2::RemoteCallbacks;
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
 use lorry_specs::GCOptions;
 use std::path::{Path, PathBuf};
@@ -69,10 +67,13 @@ pub struct Arguments {
 
     /// Log Level
     pub log_level: Option<Level>,
+
+    pub use_git_binary: Option<bool>,
+    pub pack_threads: Option<usize>,
 }
 
-impl Arguments {
-    pub fn base() -> Self {
+impl Default for Arguments {
+    fn default() -> Self {
         Self {
             working_area: PathBuf::from("workd"),
             pull_only: false,
@@ -84,6 +85,8 @@ impl Arguments {
             check_ssl_certificates: true,
             maximum_redirects: 0,
             log_level: Some(Level::INFO),
+            use_git_binary: None,
+            pack_threads: None,
         }
     }
 }
@@ -165,26 +168,6 @@ pub enum MirroringError {
     LorryTypeNotImplemented,
 }
 
-/// push the reference into the remote, intended to be run from within a
-/// tokio::task::block_in_place
-/// TODO: return a data structure with errors for each failed ref and make it
-/// visible from the UI so users can inspect individual ref failures.
-fn blocking_push_ref(
-    repository_path: &str,
-    remote_url: &str,
-    ref_spec: &str,
-) -> Result<bool, Libgit2Error> {
-    let repository = Repository::open(repository_path)?;
-    let mut remote = repository.remote_anonymous(remote_url)?;
-    if let Some(err) = remote.push(&[ref_spec], None).err() {
-        tracing::warn!("refspec [{}] failed: {}", ref_spec, err.to_string());
-        Ok(false)
-    } else {
-        tracing::debug!("refspec [{}] successfully pushed", ref_spec);
-        Ok(true)
-    }
-}
-
 /// Mirrors a single lorry specification.
 ///
 /// This pulls the upstream down to the local working area and pushes to the downstream, if required.
@@ -211,7 +194,7 @@ pub async fn mirror(
         .map_err(MirroringError::CouldNotPrepareRepos)?;
 
     //TODO break the closure out
-    workspace.run_and_swap(lorry_details, arguments).await?; //I think the lifetime error that arises if we try to pass in a closure is because the error can be passed out of the function...
+    workspace.run_and_swap(lorry_details, arguments).await?;
 
     if !arguments.pull_only {
         //we should push to the mirror server
@@ -288,38 +271,39 @@ async fn push_to_mirror_server(
         }
     }
 
-    let mut lfs_enabled = false;
-
     let mut glob_patterns: Vec<Pattern> = Vec::new();
 
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
-    if let LorrySpec::Git(git_spec) = lorry_details {
-        if git_spec.lfs.is_some_and(|lfs| lfs) {
-            lfs_enabled = true;
-            if let Err(err) = CommandBuilder::new("git")
-                .args(&["lfs", "install", "--local"])
-                .execute(active_repo)
-                .await
-            {
-                tracing::debug!("worker unable to push lfs objects: {:?}", err);
-            }
-        };
+    match lorry_details {
+        LorrySpec::Git(git_spec) => {
+            if git_spec.lfs.is_some_and(|lfs| lfs) {
+                if let Err(err) = CommandBuilder::new("git")
+                    .args(&["lfs", "install", "--local"])
+                    .execute(active_repo)
+                    .await
+                {
+                    tracing::debug!("worker unable to push lfs objects: {:?}", err);
+                }
+            };
 
-        if let Some(patterns) = &git_spec.refspecs {
-            for pattern in patterns {
-                tracing::debug!("compiling glob pattern: {}", pattern);
-                let glob_pattern = Pattern::new(pattern).map_err(|e| {
-                    tracing::warn!("lorry spec contains an invalid pattern: {}", e.to_string());
-                    PushToMirrorError::InvalidRefspec {
-                        pattern: pattern.to_string(),
-                        error: e.to_string(),
-                    }
-                })?;
-                glob_patterns.push(glob_pattern);
+            if let Some(patterns) = &git_spec.refspecs {
+                for pattern in patterns {
+                    tracing::debug!("compiling glob pattern: {}", pattern);
+                    let glob_pattern = Pattern::new(pattern).map_err(|e| {
+                        tracing::warn!("lorry spec contains an invalid pattern: {}", e.to_string());
+                        PushToMirrorError::InvalidRefspec {
+                            pattern: pattern.to_string(),
+                            error: e.to_string(),
+                        }
+                    })?;
+                    glob_patterns.push(glob_pattern);
+                }
             }
         }
-    };
+        LorrySpec::RawFiles(_) => {}
+        LorrySpec::Tarball(_) => todo!(),
+    }
 
     let mut refs: Vec<String> = Vec::new();
     let repository = Repository::open(active_repo)?;
@@ -357,37 +341,30 @@ async fn push_to_mirror_server(
             eprintln!("push_options are not supported and will be removed in a future version");
         }
 
-        // if LFS is disabled we can use libgit2 directly which has better
-        // performance properties when running across multiple threads.
-
         let remote_url = url_to_push_to.to_string();
+        tracing::info!(
+            "Using git binary to push remote: {}",
+            utils::redact::redact(&remote_url)
+        );
 
-        if lfs_enabled {
-            tracing::debug!("Using git binary to push remote: {}", remote_url);
-            let result = CommandBuilder::new("git")
-                .arg("push")
-                .arg(&url_to_push_to.to_string())
-                .arg(ref_name.clone())
-                .execute(active_repo)
-                .await;
+        let result = CommandBuilder::new("git")
+            .arg("-c")
+            .arg(format!(
+                "pack.threads={}",
+                arguments.pack_threads.unwrap_or(1)
+            ))
+            .arg("push")
+            .arg("--tags")
+            .arg(&url_to_push_to.to_string())
+            .arg(ref_name.clone())
+            .execute(active_repo)
+            .await;
 
-            if let Some(err) = result.err() {
-                tracing::warn!("push failed: {}", err);
-                rejected_refs.push(ref_name);
-            } else {
-                n_succeeded += 1;
-            }
+        if let Some(err) = result.err() {
+            tracing::warn!("push failed: {}", err);
+            rejected_refs.push(ref_name);
         } else {
-            tracing::debug!("Using libgit2 to push remote: {}", remote_url);
-            let ref_name_thread = ref_name.clone();
-            let successful = tokio::task::block_in_place(move || {
-                blocking_push_ref(&active_repo.to_string(), &remote_url, &ref_name_thread)
-            })?;
-            if successful {
-                n_succeeded += 1;
-            } else {
-                rejected_refs.push(ref_name.clone());
-            }
+            n_succeeded += 1;
         }
     }
 
@@ -445,16 +422,18 @@ async fn try_mirror(
             refspecs: _,
             lfs,
             gc: _,
-        }) => git_mirror::fetch_git_repo(
-            temp_repo,
-            url,
-            arguments,
-            common::should_check_certificates(
+        }) => git_mirror::Fetch {
+            git_repo: temp_repo,
+            upstream_url: url,
+            check_certificates: common::should_check_certificates(
                 arguments.check_ssl_certificates,
                 *check_ssl_certificates,
             ),
-            *lfs,
-        )
+            lfs: *lfs,
+            use_git_binary: arguments.use_git_binary,
+            n_pack_threads: arguments.pack_threads,
+        }
+        .fetch()
         .await
         .map_err(MirroringError::GitMirrorFailed)
         .map(|_| false),
@@ -476,7 +455,7 @@ async fn try_mirror(
     }?;
 
     if gc_options.enabled {
-        tracing::debug!("repacking git repository: {}", lorry_name);
+        tracing::info!("repacking git repository: {}", lorry_name);
 
         let final_window_size = gc_options
             .window_size

@@ -1,5 +1,4 @@
-use std::panic::{set_hook, take_hook};
-use std::sync::Arc;
+use std::panic::set_hook;
 use std::{net::SocketAddr, path::PathBuf};
 
 use axum::serve;
@@ -11,10 +10,10 @@ use url::Url;
 mod comms;
 mod config;
 mod downstream;
+mod executor;
 mod give_job;
 mod hosts;
 mod read_config;
-mod runner;
 mod scheduler;
 mod state_db;
 mod url_builder;
@@ -23,6 +22,9 @@ mod worker;
 
 use crate::config::load;
 use crate::downstream::DownstreamSetup;
+use crate::executor::DefaultExecutor;
+use crate::give_job::{DBPoller, DBRecorder};
+use crate::read_config::DBConfigReader;
 use crate::state_db::StateDatabase;
 
 /// The default behavior of Lorry is to immediately shutdown anytime a thread
@@ -101,8 +103,6 @@ async fn main() {
         .await
         .unwrap();
 
-    let db = Arc::new(db);
-
     tracing::info!("database initialized");
 
     let hostname = match parse_hostname(&config.hostname, config.insecure) {
@@ -136,25 +136,57 @@ async fn main() {
         n_threads: config.n_threads,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
-    let db_thread_1 = db.clone();
-    let settings_thread_1 = settings.clone();
-    let mut url_builder = url_builder::UrlBuilder::default();
-    url_builder.username.clone_from(&config.username);
-    url_builder.hostname = Some(config.hostname);
-    url_builder
-        .private_token
-        .clone_from(&config.gitlab_private_token);
-    let mut workerlib_args = workerlib::Arguments::base();
+    let mut workerlib_args = workerlib::Arguments {
+        repack: config.repack.is_some_and(|repack| repack),
+        pack_threads: Some(config.clone.n_threads),
+        use_git_binary: matches!(config.clone.engine, config::CloneEngine::GitBinary).into(),
+        ..Default::default()
+    };
+    workerlib_args
+        .repack_window_size
+        .clone_from(&config.repack_window_size);
     workerlib_args.working_area.clone_from(&config.working_area);
-    let tracker = scheduler::schedule_all(
-        db_thread_1,
-        &settings_thread_1,
-        &workerlib_args,
-        &url_builder,
-    )
-    .await
-    .unwrap();
-    let app = web::app(db, settings.clone(), tracker).await;
+    if let Some(maximum_redirects) = config.maximum_redirects {
+        workerlib_args.maximum_redirects = maximum_redirects
+    };
+    if let Some(keep_multiple_backups) = config.keep_multiple_backups {
+        workerlib_args.keep_multiple_backups = keep_multiple_backups;
+    }
+    workerlib_args.check_ssl_certificates = !config.insecure;
+    // initialize the configuration at start, if the configuration is not
+    // available it will crash the server immediately. Subsequent updates are
+    // handled by the ConfigPoller.
+    read_config::read_config(&db, &settings).await.unwrap();
+    // purge all jobs recorded as running since the scheduler is only now
+    // initializing and no jobs can be running.
+    let n_rows = db.reset().await.unwrap();
+    if n_rows > 0 {
+        tracing::info!("reset {} lorries", n_rows);
+    }
+
+    let scheduler = scheduler::Builder::default()
+        .username(&config.username.unwrap())
+        .hostname(&config.hostname)
+        .private_token(&config.gitlab_private_token.unwrap())
+        .threads(config.n_threads)
+        .config_reader_interval(config.confgit_update_period.into())
+        .build(
+            &workerlib_args,
+            DBPoller(db.clone(), settings.clone()),
+            DBRecorder(db.clone()),
+            DBConfigReader(db.clone(), settings.clone()),
+            DefaultExecutor {},
+        );
+    let (_, tracker) = scheduler.schedule_all().await.unwrap();
+    /*
+    let mut stream = signal(SignalKind::interrupt()).unwrap();
+    tokio::spawn(async move {
+        stream.recv().await;
+        eprintln!("caught interrupt, shutting down lorry, peacefully.");
+        shutdown();
+    });
+    */
+    let app = web::app(db.into(), settings.clone(), tracker).await;
     let listener = TcpListener::bind(addr).await.unwrap();
     let server_future = serve(listener, app.router);
     server_future.await.expect("Failed to run server..");

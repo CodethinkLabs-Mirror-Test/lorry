@@ -1,79 +1,74 @@
 use std::collections::HashMap;
+use std::error::Error as StdError;
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::thread::available_parallelism;
 
-use sqlx::Error as SqlxError;
+use async_trait::async_trait;
 use thiserror::Error;
 use tokio::sync::mpsc::error::SendTimeoutError;
 use tokio::sync::mpsc::{channel, Receiver};
-use tokio::task::spawn;
-use tokio::time::{sleep, sleep_until, Instant};
-use work_queue::Queue;
+use tokio::sync::Mutex;
+use tokio::task::{spawn, AbortHandle};
+use tokio::time::{self, Duration};
+use work_queue::{LocalQueue, Queue};
 
 use crate::comms::Job;
-use crate::give_job::{issue_job, JobGivingError};
-use crate::read_config::{read_config, ReadConfigError};
-use crate::runner::DefaultRunner;
+use crate::executor::Executor;
+use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
-use crate::web::ControllerSettings;
-use crate::worker::{JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
-use crate::StateDatabase;
+use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
 use workerlib::Arguments;
 
-/// Maximum amount of time sending a message on a channel can wait until it
-/// causes a panic and the scheduler shuts down.
-pub const CHANNEL_TIMEOUT_MS: u64 = 900;
+/// scheduler component that runs in a separate thread
+type Component<T> = Arc<Mutex<Box<T>>>;
 
-/// Globally readable object that records the status of each running thread for
-/// display in the Lorry web UI.
-pub type Tracker = Arc<RwLock<HashMap<ThreadId, State>>>;
-
-#[derive(Error, Debug)]
-pub enum SchedulerError {
-    #[error("database error: {0}")]
-    Database(#[from] SqlxError),
-    #[error("error issuing job: {0}")]
-    Internal(#[from] JobGivingError),
-    #[error("configuration error: {0}")]
-    Config(#[from] ReadConfigError),
-    #[error("channel timeout: {0}")]
-    Timeout(#[from] Box<SendTimeoutError<Job>>),
+/// create a new component that can be accessed across threads
+fn component<T>(t: T) -> Component<T> {
+    Arc::new(Mutex::new(Box::new(t)))
 }
 
-/// JobPoller continuously polls the database looking for new jobs to schedule.
-/// When the poller finds a job to pushes it onto the end of the queue where it
-/// can be picked up by worker threads.
-struct Scheduler {
-    pub db: Arc<StateDatabase>,
-    pub settings: ControllerSettings,
-    pub queue: Queue<JobReady>,
+/// responsible for checking for new lorries to run as jobs
+#[async_trait]
+pub trait JobPoller: Send + 'static {
+    /// return the next available lorry to run from the database
+    async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>>;
+    /// allocate a job to be ran by an available worker
+    async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>>;
+}
+
+/// job poller that runs at a set interval
+struct IntervalJobPoller<T>
+where
+    T: JobPoller + Send + 'static,
+{
+    pub poller: Component<T>,
+    pub interval: Duration,
     pub tracker: Tracker,
+    pub queue: Queue<JobReady>,
 }
 
-impl Scheduler {
-    async fn poll_jobs(self) -> Result<(), SchedulerError> {
+impl<T> IntervalJobPoller<T>
+where
+    T: JobPoller + Send + 'static,
+{
+    async fn poll(&self) -> Result<(), SchedulerError> {
+        let mut interval = time::interval(self.interval);
+        let poller = self.poller.lock().await;
+        tracing::info!("Initializing job poller");
         loop {
-            if let Some(lorry) = self.db.next().await.map_err(SchedulerError::Database)? {
+            if let Some(lorry) = poller
+                .next()
+                .await
+                .map_err(|e| SchedulerError::Polling(e.to_string()))?
+            {
                 let lorry_path = lorry.path.clone();
-                if lorry.priority {
-                    // toggle off priority if it was set to prevent the job
-                    // from running immediately after it was issued.
-                    self.db
-                        .toggle_priority_run(&lorry_path, false)
-                        .await
-                        .map_err(SchedulerError::Database)?;
-                }
                 let (tx, mut rx) = channel::<JobAccepted>(1);
                 self.queue.push(JobReady(lorry.clone(), tx));
                 let result = rx.recv().await.unwrap();
-                let now = crate::comms::TimeStamp::new(chrono::Utc::now().timestamp());
-                self.db
-                    .set_last_attempted_time(&lorry_path, now)
+                let job = poller
+                    .issue(&lorry)
                     .await
-                    .map_err(SchedulerError::Database)?;
-                let job = issue_job(&self.db, lorry, &self.settings)
-                    .await
-                    .map_err(SchedulerError::Internal)?;
+                    .map_err(|e| SchedulerError::Polling(e.to_string()))?;
                 let job_id = job.id;
                 result
                     .2
@@ -86,157 +81,553 @@ impl Scheduler {
                     .unwrap()
                     .insert(result.0, State::Busy((lorry_path.to_string(), job_id)));
             } else {
-                sleep(Duration::from_millis(900)).await;
+                interval.tick().await;
             }
         }
     }
 }
 
-struct ResultPoller {
-    pub db: Arc<StateDatabase>,
-    pub results_ch: Receiver<JobResult>,
+/// responsible for saving job results into a persistent store like a database
+#[async_trait]
+pub trait Recorder: Send + 'static {
+    async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>>;
+}
+
+/// wraps around a recorder and updates it as soon as it receives a result
+struct FixedRecorder<T>
+where
+    T: Recorder + Send + 'static,
+{
+    pub results: Receiver<JobResult>,
+    pub recorder: Component<T>,
     pub tracker: Tracker,
 }
 
-impl ResultPoller {
-    async fn update_job(&mut self, op: JobResult) -> Result<(), SchedulerError> {
-        // TODO: fixup this API now that the design has changed
-        // TODO: These should happen in a transaction
-        let mut exit_code: i64 = 0;
-        let mut output: Option<String> = None;
-        if let Some(err) = op.2 {
-            output = Some(err.to_string());
-            self.db
-                .append_to_job_output(op.1.id, &err.to_string())
-                .await?;
-            exit_code = -1;
-        }
-        let now = crate::comms::TimeStamp::new(chrono::Utc::now().timestamp());
-        self.db.set_job_updated(op.1.id, now).await?;
-        self.db.set_running_job(&op.1.path, None).await?;
-        let results = crate::comms::JobFinishedResults {
-            exit_code,
-            // FIXME: There isn't any reason to record disk usage on a per-job
-            // basis so I'm manually setting this to zero for now.
-            disk_usage: crate::comms::DiskUsage::new(0),
-        };
-        self.db.set_job_exit(op.1.id, results, now).await?;
-        self.db
-            .set_lorry_last_run_status(
-                &op.1.path,
-                &results,
-                &output.unwrap_or("".to_string()),
-                crate::comms::DiskUsage::new(0),
-                now,
-            )
-            .await?;
-        Ok(())
-    }
+impl<T> FixedRecorder<T>
+where
+    T: Recorder + Send + 'static,
+{
+    async fn record(&mut self) -> Result<(), SchedulerError> {
+        let recorder = self.recorder.lock().await;
 
-    async fn poll_results(&mut self) -> Result<(), SchedulerError> {
+        tracing::info!("Initializing job recorder");
         loop {
-            let result = self.results_ch.recv().await.unwrap();
+            let result = self.results.recv().await.unwrap();
             let thread_id = result.0;
-            self.update_job(result).await?;
+            recorder
+                .record(&result)
+                .await
+                .map_err(|e| SchedulerError::Recorder(e.to_string()))?;
             self.tracker.write().unwrap().insert(thread_id, State::Idle);
         }
     }
 }
 
-/// ConfigPoller waits for new configuration to be loaded from the remote source
-/// and then populates the database accordingly.
-struct ConfigPoller((Arc<StateDatabase>, ControllerSettings));
+/// responsble for periodically polling lorry configuration and updating the
+/// database
+#[async_trait]
+pub trait ConfigReader: Send + 'static {
+    /// read the configuration from the file system or remote git repository
+    /// and update the database to reflect the most recent config
+    async fn read(&self) -> Result<(), Box<dyn StdError>>;
+}
 
-impl ConfigPoller {
-    async fn poll_config(self) -> Result<(), ReadConfigError> {
+/// read the configuration at a specified interval
+pub struct IntervalConfigReader<T>
+where
+    T: ConfigReader + Send + 'static,
+{
+    pub config_reader: Component<T>,
+    pub interval: Duration,
+}
+
+impl<T> IntervalConfigReader<T>
+where
+    T: ConfigReader + Send + 'static,
+{
+    async fn read(&self) -> Result<(), SchedulerError> {
+        let config_reader = self.config_reader.lock().await;
+        let mut interval = time::interval(self.interval);
+        tracing::info!("Initializing config reader");
         loop {
-            // TODO: When not using a remote git repository for configuration inotify
-            // style file watching should be used instead of polling.
-            let start = Instant::now();
-            read_config(self.0 .0.as_ref(), &self.0 .1).await?;
-            sleep_until(start + self.0 .1.confgit_update_period).await;
+            config_reader
+                .read()
+                .await
+                .map_err(|e| SchedulerError::Configuration(e.to_string()))?;
+            interval.tick().await;
         }
     }
 }
 
-/// Launch a job scheduler thread and return a tracker to view the status of
-/// each thread in a the Lorry web ui. Any database errors that happen here are
-/// fatal.
-pub async fn schedule_all(
-    db: Arc<StateDatabase>,
-    app_settings: &ControllerSettings,
-    worker_settings: &Arguments,
-    url_builder: &UrlBuilder,
-) -> Result<Tracker, SchedulerError> {
-    // initialize the configuration at start, if the configuration is not
-    // available it will crash the server immediately. Subsequent updates are
-    // handled by the ConfigPoller.
-    read_config(&db, app_settings).await?;
+/// Maximum amount of time sending a message on a channel can wait until it
+/// causes a panic and the scheduler shuts down.
+pub const CHANNEL_TIMEOUT_MS: u64 = 900;
 
-    // purge all jobs recorded as running since the scheduler is only now
-    // initializing and no jobs can be running.
-    let n_rows = db.reset().await?;
-    if n_rows > 0 {
-        tracing::info!("reset {} lorries", n_rows);
+/// Globally readable object that records the status of each running thread for
+/// display in the Lorry web UI.
+pub type Tracker = Arc<RwLock<HashMap<ThreadId, State>>>;
+
+#[derive(Error, Debug)]
+pub enum SchedulerError {
+    #[error("job recorder error: {0}")]
+    Recorder(String),
+    #[error("job polling error: {0}")]
+    Polling(String),
+    #[error("config polling error: {0}")]
+    Configuration(String),
+    #[error("channel timeout: {0}")]
+    Timeout(#[from] Box<SendTimeoutError<Job>>),
+}
+
+struct Timing {
+    poller_interval: Duration,
+    config_reader_interval: Duration,
+    worker_interval: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            poller_interval: Duration::from_millis(800),
+            config_reader_interval: Duration::from_millis(5000),
+            worker_interval: Duration::from_millis(1500),
+        }
+    }
+}
+
+struct Settings {
+    threads: usize,
+    local_queue_size: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let n_cpus = available_parallelism().unwrap();
+        let threads = if usize::from(n_cpus) == 1 {
+            1
+        } else {
+            usize::from(n_cpus) - 1
+        };
+        Settings {
+            threads,
+            local_queue_size: 32,
+        }
+    }
+}
+
+/// Configure the job scheduler
+#[derive(Default)]
+pub struct Builder {
+    settings: Settings,
+    timing: Timing,
+    url_builder: UrlBuilder,
+}
+
+#[allow(dead_code)]
+impl Builder {
+    /// username of the downstream git forge
+    pub fn username(mut self, username: &str) -> Self {
+        self.url_builder.username = Some(username.to_string());
+        self
     }
 
-    // work stealing queue passed to each thread bound worker
-    let queue = Queue::<JobReady>::new(app_settings.n_threads, 4);
-
-    let (result_tx, result_rx) = channel::<JobResult>(32);
-
-    for (i, local_queue) in queue.local_queues().enumerate() {
-        let worker = Worker {
-            thread_id: ThreadId(i),
-            runner: &DefaultRunner {},
-            mirror_settings: worker_settings.clone(),
-            url_builder: url_builder.clone(),
-            polling_interval: Duration::from_millis(850),
-            result_ch: result_tx.clone(),
-        };
-        tracing::info!("spawning new worker thread [{}]", i);
-        spawn(async move { worker.work(local_queue).await });
+    /// hostname of the downstream git forge
+    pub fn hostname(mut self, hostname: &str) -> Self {
+        self.url_builder.hostname = Some(hostname.to_string());
+        self
     }
 
-    let tracker = Tracker::new(RwLock::new(HashMap::from_iter(
-        (0..app_settings.n_threads).map(|n| (ThreadId(n), State::Idle)),
-    )));
+    /// private access token for downstream git forge
+    pub fn private_token(mut self, token: &str) -> Self {
+        self.url_builder.private_token = Some(token.to_string());
+        self
+    }
 
-    let scheduler_db = db.clone();
-    let scheduler_config = app_settings.clone();
-    let scheduler_tracker = Arc::clone(&tracker);
-    spawn(async move {
-        let scheduler = Scheduler {
-            db: scheduler_db,
-            settings: scheduler_config,
-            queue,
-            tracker: scheduler_tracker,
-        };
-        scheduler.poll_jobs().await.expect("job poller shutdown");
-    });
+    /// number of worker threads to spawn
+    pub fn threads(mut self, n_threads: usize) -> Self {
+        self.settings.threads = n_threads;
+        self
+    }
 
-    let results_poller_db = db.clone();
-    let results_tracker = Arc::clone(&tracker);
-    spawn(async move {
-        let mut result_poller = ResultPoller {
-            db: results_poller_db,
-            results_ch: result_rx,
-            tracker: results_tracker,
-        };
-        result_poller
-            .poll_results()
+    /// queue size for each underlying worker thread
+    pub fn local_queue_size(mut self, size: u16) -> Self {
+        self.settings.local_queue_size = size;
+        self
+    }
+
+    /// time between checking for new jobs in the database
+    pub fn poller_interval(mut self, duration: Duration) -> Self {
+        self.timing.poller_interval = duration;
+        self
+    }
+
+    /// interval between attempts to refresh the remote (or local) configuration
+    pub fn config_reader_interval(mut self, duration: Duration) -> Self {
+        self.timing.config_reader_interval = duration;
+        self
+    }
+
+    pub fn build<P, R, C, E>(
+        self,
+        arguments: &Arguments,
+        poller: P,
+        recorder: R,
+        config_reader: C,
+        executor: E,
+    ) -> Scheduler<P, R, C, E>
+    where
+        P: JobPoller + Send + 'static,
+        R: Recorder + Send + 'static,
+        C: ConfigReader + Send + 'static,
+        E: Executor + Clone + Send + Sync + 'static,
+    {
+        // work stealing queue passed to each thread bound worker
+        let queue = Queue::<JobReady>::new(self.settings.threads, self.settings.local_queue_size);
+        let (result_tx, result_rx) = channel::<JobResult>(self.settings.threads * 4);
+
+        let tracker = Tracker::new(RwLock::new(HashMap::from_iter(
+            (0..self.settings.threads).map(|n| (ThreadId(n), State::Idle)),
+        )));
+
+        let workers: Vec<(LocalQueue<JobReady>, DefaultWorker<E>)> = queue
+            .local_queues()
+            .enumerate()
+            .map(|(i, q)| {
+                (
+                    q,
+                    DefaultWorker {
+                        thread_id: ThreadId(i),
+                        runner: component(executor.clone()),
+                        mirror_settings: arguments.clone(),
+                        url_builder: self.url_builder.clone(),
+                        polling_interval: self.timing.worker_interval,
+                        result_ch: result_tx.clone(),
+                    },
+                )
+            })
+            .collect();
+
+        Scheduler {
+            tracker: tracker.clone(),
+            poller: IntervalJobPoller {
+                poller: Arc::new(Mutex::new(Box::new(poller))),
+                interval: self.timing.poller_interval,
+                tracker: tracker.clone(),
+                queue,
+            },
+            recorder: FixedRecorder {
+                recorder: Arc::new(Mutex::new(Box::new(recorder))),
+                results: result_rx,
+                tracker: tracker.clone(),
+            },
+            config_reader: IntervalConfigReader {
+                config_reader: Arc::new(Mutex::new(Box::new(config_reader))),
+                interval: self.timing.config_reader_interval,
+            },
+            workers,
+        }
+    }
+}
+
+/// JobPoller continuously polls the database looking for new jobs to schedule.
+/// When the poller finds a job to pushes it onto the end of the queue where it
+/// can be picked up by worker threads.
+pub struct Scheduler<P, R, C, E>
+where
+    P: JobPoller + Send + 'static,
+    R: Recorder + Send + 'static,
+    C: ConfigReader + Send + 'static,
+    E: Executor + Clone + Send + Sync + 'static,
+{
+    poller: IntervalJobPoller<P>,
+    recorder: FixedRecorder<R>,
+    config_reader: IntervalConfigReader<C>,
+    tracker: Tracker,
+    workers: Vec<(LocalQueue<JobReady>, DefaultWorker<E>)>,
+}
+
+impl<P, R, C, E> Scheduler<P, R, C, E>
+where
+    P: JobPoller + Send + 'static,
+    R: Recorder + Send + 'static,
+    C: ConfigReader + Send + 'static,
+    E: Executor + Clone + Send + Sync + 'static,
+{
+    pub async fn schedule_all(mut self) -> Result<(impl FnOnce(), Tracker), SchedulerError> {
+        let mut handles: Vec<AbortHandle> = Vec::new();
+
+        // spawn job poller
+
+        handles.push(
+            spawn(async move { self.poller.poll().await.expect("job poller shut down") })
+                .abort_handle(),
+        );
+
+        // spawn n workers for each thread
+
+        for (q, worker) in self.workers.into_iter() {
+            handles.push(
+                spawn(async move { worker.work(q).await.expect("worker shut down") })
+                    .abort_handle(),
+            );
+        }
+
+        // spawn db recorder
+
+        handles.push(
+            spawn(async move { self.recorder.record().await.expect("recorder shut down") })
+                .abort_handle(),
+        );
+
+        // spawn config reader
+
+        handles.push(
+            spawn(async move {
+                self.config_reader
+                    .read()
+                    .await
+                    .expect("config reader shut down")
+            })
+            .abort_handle(),
+        );
+
+        // FIXME: write shutdown handler
+        Ok((
+            move || {
+                tracing::warn!("shutting down scheduler threads");
+                // TODO
+                // handles.iter().for_each(|handle| handle.abort());
+            },
+            self.tracker.clone(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    use async_trait::async_trait;
+
+    use tokio::sync::mpsc::{channel, Sender};
+    use tokio::time::sleep;
+    use url::Url;
+    use workerlib::{lorry_specs::SingleLorry, LorrySpec};
+
+    use crate::comms::{Interval, JobExitStatus, JobId, LorryPath, TimeStamp};
+
+    use crate::executor::{Executor, Params};
+    use workerlib::MirroringError;
+
+    #[derive(Clone, Default)]
+    struct NoopExecutor {
+        pub error: bool,
+        pub panic: bool,
+        pub runtime: Option<Duration>,
+    }
+
+    #[async_trait]
+    impl Executor for NoopExecutor {
+        async fn run(&self, _params: &Params) -> Result<(), MirroringError> {
+            if let Some(runtime) = self.runtime {
+                sleep(runtime).await;
+                return Ok(());
+            }
+            if self.panic {
+                panic!("runner has paniced");
+            }
+            if self.error {
+                return Err(MirroringError::TimeoutExceeded { seconds: 999 });
+            }
+            Ok(())
+        }
+    }
+
+    struct NoopPoller;
+
+    #[async_trait]
+    impl JobPoller for NoopPoller {
+        async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>> {
+            Ok(Some(LorryEntry {
+                path: LorryPath::new(String::new()),
+                lorry_name: String::new(),
+                lorry_spec: LorrySpec::Git(SingleLorry {
+                    url: String::new(),
+                    check_ssl_certificates: false,
+                    refspecs: None,
+                    lfs: None,
+                    gc: None,
+                }),
+                running_job: None,
+                last_run: TimeStamp::new(0),
+                last_attempted: TimeStamp::new(0),
+                interval: Interval::new(0),
+                // 1s timeout for lorry jobs
+                lorry_timeout: Interval::new(1),
+                last_run_results: JobExitStatus::Running,
+                last_run_error: None,
+                purge_before: TimeStamp::new(0),
+                priority: false,
+            }))
+        }
+
+        async fn issue(&self, _entry: &LorryEntry) -> Result<Job, Box<dyn StdError>> {
+            Ok(Job {
+                lorry_name: String::new(),
+                lorry_spec: LorrySpec::Git(SingleLorry {
+                    url: String::new(),
+                    check_ssl_certificates: false,
+                    refspecs: None,
+                    lfs: None,
+                    gc: None,
+                }),
+                id: JobId::new(0),
+                path: LorryPath::new(String::new()),
+                purge_cutoff: TimeStamp::new(0),
+                insecure: None,
+                mirror_server_base_url: Url::parse("http://localhost").unwrap(),
+            })
+        }
+    }
+
+    struct NoopRecorder(Sender<(ThreadId, bool)>);
+
+    #[async_trait]
+    impl Recorder for NoopRecorder {
+        async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
+            self.0.send((result.0, result.2.is_some())).await.unwrap();
+            Ok(())
+        }
+    }
+
+    struct NoopConfigReader;
+
+    #[async_trait]
+    impl ConfigReader for NoopConfigReader {
+        async fn read(&self) -> Result<(), Box<dyn StdError>> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn scheduler_run_1x_thread() -> Result<(), Box<dyn std::error::Error>> {
+        let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+
+        let scheduler = Builder::default().threads(1).build(
+            &Arguments::default(),
+            NoopPoller {},
+            NoopRecorder(tx),
+            NoopConfigReader {},
+            NoopExecutor::default(),
+        );
+
+        let (shutdown, _) = scheduler.schedule_all().await?;
+        let result = rx.recv().await.unwrap();
+
+        assert!(result.0 == ThreadId(0));
+        assert!(!result.1);
+
+        shutdown();
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn scheduler_run_3x_thread() -> Result<(), Box<dyn std::error::Error>> {
+        let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+
+        let scheduler = Builder::default().threads(3).build(
+            &Arguments::default(),
+            NoopPoller {},
+            NoopRecorder(tx),
+            NoopConfigReader {},
+            NoopExecutor::default(),
+        );
+
+        let (shutdown, _) = scheduler.schedule_all().await?;
+        let result = rx.recv().await.unwrap();
+
+        assert!(result.0 == ThreadId(0));
+        assert!(!result.1);
+
+        shutdown();
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn scheduler_run_exceeds_runtime() -> Result<(), Box<dyn std::error::Error>> {
+        let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+
+        let scheduler = Builder::default().threads(3).build(
+            &Arguments::default(),
+            NoopPoller {},
+            NoopRecorder(tx),
+            NoopConfigReader {},
+            NoopExecutor {
+                runtime: Some(Duration::from_secs(3)),
+                ..Default::default()
+            },
+        );
+
+        let (shutdown, _) = scheduler.schedule_all().await?;
+        let result = rx.recv().await.unwrap();
+
+        assert!(result.0 == ThreadId(0));
+        // job fails
+        assert!(result.1);
+
+        shutdown();
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn scheduler_run_job_fails() -> Result<(), Box<dyn std::error::Error>> {
+        let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+
+        let scheduler = Builder::default().threads(3).build(
+            &Arguments::default(),
+            NoopPoller {},
+            NoopRecorder(tx),
+            NoopConfigReader {},
+            NoopExecutor {
+                error: true,
+                ..Default::default()
+            },
+        );
+
+        let (shutdown, _) = scheduler.schedule_all().await?;
+        let result = rx.recv().await.unwrap();
+
+        assert!(result.0 == ThreadId(0));
+        assert!(result.1);
+
+        shutdown();
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[should_panic]
+    async fn scheduler_run_job_panics() {
+        let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+
+        let scheduler = Builder::default().threads(3).build(
+            &Arguments::default(),
+            NoopPoller {},
+            NoopRecorder(tx),
+            NoopConfigReader {},
+            NoopExecutor {
+                panic: true,
+                ..Default::default()
+            },
+        );
+
+        let _ = scheduler.schedule_all().await.unwrap();
+        tokio::time::timeout(Duration::from_millis(500), rx.recv())
             .await
-            .expect("result poller shutdown");
-    });
-
-    let config_poller_db = db.clone();
-    let config_poller_config = app_settings.clone();
-    spawn(async move {
-        ConfigPoller((config_poller_db, config_poller_config))
-            .poll_config()
-            .await
-            .expect("config poller shutdown");
-    });
-
-    Ok(tracker)
+            .unwrap();
+    }
 }

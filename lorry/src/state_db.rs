@@ -300,7 +300,7 @@ ORDER BY
             r#"
 SELECT * FROM lorries 
 WHERE 
-    (priority = 1 AND running_job = NULL)
+    (priority = 1 AND running_job IS NULL)
     OR (strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval AND running_job IS NULL)
 ORDER BY
     CASE
@@ -312,7 +312,7 @@ ORDER BY
     END DESC,
     -- finally jobs that are ready are ran based on order of previous runs
     last_run ASC
-    LIMIT 1
+LIMIT 1
 "#
         )
         .fetch_optional(&self.0)
@@ -907,6 +907,7 @@ struct LorriesRow {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub(crate) struct LorryEntry {
     pub path: comms::LorryPath,
     pub lorry_name: String,

@@ -15,19 +15,20 @@ pub struct Params<'a> {
 }
 
 #[async_trait::async_trait]
-/// Runner is responsible for executing mirroring operations from within a
+/// Executor is responsible for executing mirroring operations from within a
 /// worker thread.
-pub trait Runner: Send + Sync {
+pub trait Executor {
     /// Run the Lorry job returning any failure that happened during the
     /// mirroring operation.
     async fn run(&self, params: &Params) -> Result<(), MirroringError>;
 }
 
-/// Default mirror runner used for normal operation
-pub struct DefaultRunner;
+/// Default mirror executor used for normal operation
+#[derive(Clone)]
+pub struct DefaultExecutor;
 
 #[async_trait]
-impl Runner for DefaultRunner {
+impl Executor for DefaultExecutor {
     async fn run(&self, params: &Params) -> Result<(), MirroringError> {
         let lorry_working_area = params
             .working_area
