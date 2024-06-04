@@ -26,9 +26,11 @@ pub(crate) async fn fetch_git_repo(
     check_certificates: bool,
     lfs: Option<bool>,
 ) -> Result<(), GitMirrorError> {
-    let result = tokio::task::block_in_place(move || {
-        let repository = Repository::open(git_repo.to_string()).unwrap();
-        let mut remote = repository.remote_anonymous(upstream_url).unwrap();
+    let git_repo_thread = git_repo.to_string();
+    let upstream_url_thread = upstream_url.to_string();
+    let handle = tokio::task::spawn_blocking(move || {
+        let repository = Repository::open(git_repo_thread).unwrap();
+        let mut remote = repository.remote_anonymous(&upstream_url_thread).unwrap();
         remote.fetch(
             &["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
             Some(FetchOptions::new().prune(FetchPrune::On)),
@@ -36,7 +38,7 @@ pub(crate) async fn fetch_git_repo(
         )
     });
 
-    result.map_err(GitMirrorError::Git)?;
+    handle.await.unwrap().map_err(GitMirrorError::Git)?;
 
     if lfs.is_some_and(|lfs| lfs) {
         if let Err(err) = fetch_lfs_objects(git_repo, upstream_url, check_certificates).await {

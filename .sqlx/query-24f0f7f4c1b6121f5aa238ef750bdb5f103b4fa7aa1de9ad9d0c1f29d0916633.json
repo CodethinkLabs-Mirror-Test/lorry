@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\nSELECT * FROM lorries \nWHERE \n    (priority = 1 AND running_job = NULL)\n    OR (strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval AND running_job IS NULL)\nORDER BY\n    CASE\n        -- priority runs happen asap\n        WHEN priority = 1 THEN 10\n        -- followed by jobs which have never been ran\n        WHEN last_run IS NULL THEN 5\n        ELSE 0\n    END DESC,\n    -- finally jobs that are ready are ran based on order of previous runs\n    last_run ASC\n    LIMIT 1\n",
+  "query": "\nSELECT * FROM lorries \nWHERE \n    (priority = 1 AND running_job IS NULL)\n    OR (strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval AND running_job IS NULL)\nORDER BY\n    CASE\n        -- priority runs happen asap\n        WHEN priority = 1 THEN 10\n        -- followed by jobs which have never been ran\n        WHEN last_run IS NULL THEN 5\n        ELSE 0\n    END DESC,\n    -- finally jobs that are ready are ran based on order of previous runs\n    last_run ASC\nLIMIT 1\n",
   "describe": {
     "columns": [
       {
@@ -88,5 +88,5 @@
       false
     ]
   },
-  "hash": "4b817719d2aedcc0ba4b3943379b5c6bb0d9b86c95152fe43dbfc598f7345acb"
+  "hash": "24f0f7f4c1b6121f5aa238ef750bdb5f103b4fa7aa1de9ad9d0c1f29d0916633"
 }

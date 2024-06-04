@@ -3,16 +3,6 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// Represents a request made by the minion of the controller. Is a `serde` type so that it can be encoded and sent over a network,
-/// and requires the same of the response type. This gives guarantees as to the layout and type of the messages sent between the
-/// two components.
-pub trait Communication: serde::de::DeserializeOwned + serde::Serialize + std::fmt::Debug {
-    /// The structure of the message that should be sent by the controller as a response to the request.
-    type Response: serde::de::DeserializeOwned + serde::Serialize;
-    /// The name of the endpoint on the controller that accepts this Communication as its input.
-    const PATH: &'static str;
-}
-
 #[derive(Serialize, Deserialize, Debug)]
 /// Sent by the worker to the controller to inform on the status of its current job
 pub struct StatusUpdate {
@@ -22,13 +12,6 @@ pub struct StatusUpdate {
     pub exit_status: JobExitStatus,
     /// Any error message encountered by the worker
     pub error_message: Option<String>,
-}
-
-impl Communication for StatusUpdate {
-    type Response = JobInfo;
-
-    /// Path for the endpoint for the minion to update the controller as to the status of the job it is running.
-    const PATH: &'static str = "/1.0/job-update";
 }
 
 /// The status of a given job; either it is running (or has never been completed before), or it is completed,
@@ -66,14 +49,6 @@ impl DiskUsage {
 pub struct JobRequest {
     pub host: String, //TODO not sure if this should be OsString or what...
     pub pid: u32,
-}
-
-//TODO this does not account for an error response. What does the original do if it receives an error response... It throws an error, lovely. Could we maybe integrate the error type into the Response type?
-impl Communication for JobRequest {
-    type Response = Option<Job>;
-
-    /// Path for the endpoint for the minion to request a job from the controller.
-    const PATH: &'static str = "/1.0/give-me-job";
 }
 
 /// Sent by the controller to the worker to specify the job the worker should work on

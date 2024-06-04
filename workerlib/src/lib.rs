@@ -1,5 +1,3 @@
-use git2::PushOptions;
-use git2::RemoteCallbacks;
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
 use lorry_specs::GCOptions;
 use std::path::{Path, PathBuf};
@@ -379,10 +377,14 @@ async fn push_to_mirror_server(
             }
         } else {
             tracing::debug!("Using libgit2 to push remote: {}", remote_url);
+            let active_repo_thread = active_repo.to_string();
+            let remote_url_thread = remote_url.to_string();
             let ref_name_thread = ref_name.clone();
-            let successful = tokio::task::block_in_place(move || {
-                blocking_push_ref(&active_repo.to_string(), &remote_url, &ref_name_thread)
-            })?;
+            let successful = tokio::task::spawn_blocking(move || {
+                blocking_push_ref(&active_repo_thread, &remote_url_thread, &ref_name_thread)
+            })
+            .await
+            .unwrap()?;
             if successful {
                 n_succeeded += 1;
             } else {

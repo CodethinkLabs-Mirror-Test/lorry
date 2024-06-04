@@ -1,4 +1,6 @@
+use async_trait::async_trait;
 use std::collections::BTreeMap;
+use std::error::Error as StdError;
 use std::{
     fmt::Write,
     fs::read_to_string,
@@ -9,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tracing::error;
 use utils::command_wrapper::CommandBuilder;
 
+use crate::scheduler::ConfigReader;
 use crate::{state_db::StateDatabase, web::ControllerSettings};
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 
@@ -348,6 +351,20 @@ async fn git_clone_confgit(
         .execute(std::env::current_dir()?)
         .await?;
     Ok(())
+}
+
+/// ConfigPoller waits for new configuration to be loaded from the remote source
+/// and then populates the database accordingly.
+pub struct DBConfigReader(pub StateDatabase, pub ControllerSettings);
+
+#[async_trait]
+impl ConfigReader for DBConfigReader {
+    async fn read(&self) -> Result<(), Box<dyn StdError>> {
+        // TODO: When not using a remote git repository for configuration inotify
+        // style file watching should be used instead of polling.
+        read_config(&self.0, &self.1).await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

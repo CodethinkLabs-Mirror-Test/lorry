@@ -1,12 +1,15 @@
+use std::error::Error as StdError;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::{channel, Sender};
+use tokio::sync::Mutex;
 use tokio::task::spawn;
 use tokio::time::{sleep, Instant};
 use work_queue::LocalQueue;
 
 use crate::comms::{Job, JobId};
-use crate::runner::{Params as RunnerParams, Runner};
+use crate::executor::{Executor, Params as ExecutorParams};
 use crate::scheduler::CHANNEL_TIMEOUT_MS;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
@@ -33,17 +36,29 @@ pub struct JobAccepted(pub ThreadId, pub LorryEntry, pub Sender<Job>);
 /// worker thread.
 pub struct JobResult(pub ThreadId, pub Job, pub Option<MirroringError>);
 
+#[async_trait::async_trait]
+/// Runner is responsible for executing mirroring operations from within a
+/// worker thread.
+pub trait Worker: Send + Sync {
+    /// Run the Lorry job returning any failure that happened during the
+    /// mirroring operation.
+    async fn work(self, queue: LocalJobQueue) -> Result<(), Box<dyn StdError>>;
+}
+
 /// Worker is a thread bound to a channel that is responsible for running
 /// Lorry operations. All operations have a timeout and when that timeout is
 /// exceeded the underlying operations are killed. When all threads are busy
 /// jobs are added to queue and scheduled when a thread becomes available.
 /// Workers only communicate by passing messages and have no access to the
 /// underlying data store.
-pub struct Worker {
+pub struct DefaultWorker<E>
+where
+    E: Executor + Clone + Send + Sync + 'static,
+{
     /// unique thread id
     pub thread_id: ThreadId,
     /// static runner implementation, typically just DefaultRunner
-    pub runner: &'static dyn Runner,
+    pub runner: Arc<Mutex<Box<E>>>,
     /// settings passed into workerlib
     pub mirror_settings: workerlib::Arguments,
     /// used to construct URLs that pass into workerlib
@@ -54,8 +69,12 @@ pub struct Worker {
     pub result_ch: Sender<JobResult>,
 }
 
-impl Worker {
-    pub async fn work(self, mut queue: LocalJobQueue) {
+#[async_trait::async_trait]
+impl<E> Worker for DefaultWorker<E>
+where
+    E: Executor + Clone + Send + Sync + 'static,
+{
+    async fn work(self, mut queue: LocalJobQueue) -> Result<(), Box<dyn StdError>> {
         loop {
             if let Some(message) = queue.pop() {
                 // global timeout where if it is exceeded we will kill the
@@ -89,10 +108,12 @@ impl Worker {
 
                 let result_ch = self.result_ch.clone();
 
+                let runner = self.runner.clone();
+
                 let handle = spawn(async move {
-                    if let Err(err) = self
-                        .runner
-                        .run(&RunnerParams {
+                    let runner = runner.lock().await;
+                    if let Err(err) = runner
+                        .run(&ExecutorParams {
                             working_area: working_area.as_path(),
                             job: &worker_job,
                             target_url: &target_url,
@@ -102,13 +123,19 @@ impl Worker {
                     {
                         tracing::error!("mirroring operation has failed: {:?}", err);
                         result_ch
-                            .send(JobResult(thread_id, worker_job, Some(err)))
+                            .send_timeout(
+                                JobResult(thread_id, worker_job, Some(err)),
+                                Duration::from_secs(CHANNEL_TIMEOUT_MS),
+                            )
                             .await
                             .unwrap();
                     } else {
                         tracing::info!("mirroring operation completed");
                         result_ch
-                            .send(JobResult(thread_id, worker_job, None))
+                            .send_timeout(
+                                JobResult(thread_id, worker_job, None),
+                                Duration::from_secs(CHANNEL_TIMEOUT_MS),
+                            )
                             .await
                             .unwrap();
                     };
@@ -122,16 +149,19 @@ impl Worker {
                         );
                         handle.abort();
                         self.result_ch
-                            .send(JobResult(
-                                thread_id,
-                                job,
-                                Some(MirroringError::TimeoutExceeded {
-                                    seconds: now.elapsed().as_secs(),
-                                }),
-                            ))
+                            .send_timeout(
+                                JobResult(
+                                    thread_id,
+                                    job,
+                                    Some(MirroringError::TimeoutExceeded {
+                                        seconds: now.elapsed().as_secs(),
+                                    }),
+                                ),
+                                Duration::from_secs(CHANNEL_TIMEOUT_MS),
+                            )
                             .await
                             .unwrap();
-                        return;
+                        return Ok(());
                     };
                     sleep(self.polling_interval).await;
                 }
@@ -158,11 +188,12 @@ mod tests {
 
     use super::*;
 
+    #[derive(Clone)]
     struct NoopRunner;
 
     #[async_trait]
-    impl Runner for NoopRunner {
-        async fn run(&self, _params: &RunnerParams) -> Result<(), MirroringError> {
+    impl Executor for NoopRunner {
+        async fn run(&self, _params: &ExecutorParams) -> Result<(), MirroringError> {
             Ok(())
         }
     }
@@ -174,9 +205,9 @@ mod tests {
         let (tx, mut rx) = channel::<JobAccepted>(1);
         let (result_tx, mut result_rx) = channel::<JobResult>(32);
 
-        let worker = Worker {
+        let worker = DefaultWorker {
             thread_id: ThreadId(0),
-            runner: &NoopRunner {},
+            runner: Arc::new(Mutex::new(Box::new(NoopRunner {}))),
             polling_interval: Duration::from_millis(300),
             url_builder: UrlBuilder::default(),
             mirror_settings: workerlib::Arguments::base(),
@@ -186,7 +217,7 @@ mod tests {
         let local_job_queue = queue.local_queues().next().unwrap();
 
         spawn(async move {
-            worker.work(local_job_queue).await;
+            worker.work(local_job_queue).await.unwrap();
         });
 
         // TODO: implement defaults
