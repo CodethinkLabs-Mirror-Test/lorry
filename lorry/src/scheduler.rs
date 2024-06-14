@@ -19,11 +19,24 @@ use crate::url_builder::UrlBuilder;
 use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
 use workerlib::Arguments;
 
+/// Maximum amount of time sending a message on a channel can wait until it
+/// causes a panic and the scheduler shuts down.
+pub const CHANNEL_TIMEOUT_MS: u64 = 900;
+
+/// Globally readable object that records the status of each running thread for
+/// display in the Lorry web UI.
+pub type Tracker = Arc<RwLock<HashMap<ThreadId, State>>>;
+
+/// create a new tracker
+pub fn tracker() -> Tracker {
+    Arc::new(RwLock::new(HashMap::new()))
+}
+
 /// scheduler component that runs in a separate thread
-type Component<T> = Arc<Mutex<Box<T>>>;
+pub type Component<T> = Arc<Mutex<Box<T>>>;
 
 /// create a new component that can be accessed across threads
-fn component<T>(t: T) -> Component<T> {
+pub fn component<T>(t: T) -> Component<T> {
     Arc::new(Mutex::new(Box::new(t)))
 }
 
@@ -145,7 +158,7 @@ impl<T> IntervalConfigReader<T>
 where
     T: ConfigReader + Send + 'static,
 {
-    async fn read(&self) -> Result<(), SchedulerError> {
+    pub async fn read(&self) -> Result<(), SchedulerError> {
         let config_reader = self.config_reader.lock().await;
         let mut interval = time::interval(self.interval);
         tracing::info!("Initializing config reader");
@@ -158,14 +171,6 @@ where
         }
     }
 }
-
-/// Maximum amount of time sending a message on a channel can wait until it
-/// causes a panic and the scheduler shuts down.
-pub const CHANNEL_TIMEOUT_MS: u64 = 900;
-
-/// Globally readable object that records the status of each running thread for
-/// display in the Lorry web UI.
-pub type Tracker = Arc<RwLock<HashMap<ThreadId, State>>>;
 
 #[derive(Error, Debug)]
 pub enum SchedulerError {

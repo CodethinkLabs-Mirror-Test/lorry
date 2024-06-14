@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::panic::set_hook;
 use std::{net::SocketAddr, path::PathBuf};
 
@@ -40,6 +41,15 @@ struct ControllerCommandLineArguments {
     #[arg(long = "level")]
     /// logging level
     pub log_level: Option<Level>,
+    /// poll the configuration and update the database for scheduling
+    #[arg(long = "poll-config", default_value = "true")]
+    pub poll_config: Option<bool>,
+    /// process jobs from the database
+    #[arg(long = "process-jobs", default_value = "true")]
+    pub process_jobs: Option<bool>,
+    /// enable the http interface
+    #[arg(long = "enable-http", default_value = "true")]
+    pub enable_http: Option<bool>,
 }
 
 /// The `hostname` parameter in the config can contain only a name and a port
@@ -68,7 +78,7 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn Error>> {
     let args = ControllerCommandLineArguments::parse();
 
     if FAIL_FAST {
@@ -83,8 +93,7 @@ async fn main() {
     let config = match load(config_path.as_path()) {
         Ok(config) => config,
         Err(err) => {
-            eprintln!("failed to load controller config:\n{err}");
-            return;
+            panic!("failed to load controller config:\n{}", err);
         }
     };
 
@@ -97,17 +106,15 @@ async fn main() {
 
     tracing::info!("logger initialized");
 
-    state_db::init_and_migrate(&config.state_db).await.unwrap();
+    state_db::init_and_migrate(&config.state_db).await?;
 
-    let db = StateDatabase::connect(&config.state_db, false)
-        .await
-        .unwrap();
+    let db = StateDatabase::connect(&config.state_db, false).await?;
 
     tracing::info!("database initialized");
 
     let hostname = match parse_hostname(&config.hostname, config.insecure) {
         Ok(hostname) => hostname,
-        Err(err) => panic!("failed to load controller config:\n{err}",),
+        Err(err) => panic!("failed to load controller config:\n{err}"),
     };
 
     let private_token = config
@@ -123,8 +130,7 @@ async fn main() {
             private_token: private_token.clone(),
             insecure: config.insecure,
         })
-        .await
-        .expect("could not connect to downstream");
+        .await?;
 
     let settings = web::ControllerSettings {
         downstream,
@@ -153,43 +159,74 @@ async fn main() {
         workerlib_args.keep_multiple_backups = keep_multiple_backups;
     }
     workerlib_args.check_ssl_certificates = !config.insecure;
+
+    let mut tracker: Option<scheduler::Tracker> = None;
+
     // initialize the configuration at start, if the configuration is not
     // available it will crash the server immediately. Subsequent updates are
     // handled by the ConfigPoller.
-    read_config::read_config(&db, &settings).await.unwrap();
-    // purge all jobs recorded as running since the scheduler is only now
-    // initializing and no jobs can be running.
-    let n_rows = db.reset().await.unwrap();
-    if n_rows > 0 {
-        tracing::info!("reset {} lorries", n_rows);
-    }
+    if args.poll_config.is_some_and(|poll| poll)
+        && (args.process_jobs.is_none() || args.process_jobs.is_some_and(|process| !process))
+    {
+        read_config::read_config(&db, &settings).await?;
+        // purge all jobs recorded as running since the scheduler is only now
+        // initializing and no jobs can be running.
+        let n_rows = db.reset().await?;
+        if n_rows > 0 {
+            tracing::info!("Reset {} lorries", n_rows);
+        }
+        let db = db.clone();
+        let settings = settings.clone();
+        tokio::task::spawn(async move {
+            let reader = scheduler::IntervalConfigReader {
+                config_reader: scheduler::component(DBConfigReader(db, settings)),
+                interval: config.confgit_update_period.into(),
+            };
+            reader.read().await.expect("Error refreshing configuration");
+        });
+    } else if args.process_jobs.is_some_and(|process| process) {
+        let scheduler = scheduler::Builder::default()
+            .username(&config.username.unwrap())
+            .hostname(&config.hostname)
+            .private_token(&config.gitlab_private_token.unwrap())
+            .threads(config.n_threads)
+            .config_reader_interval(config.confgit_update_period.into())
+            .build(
+                &workerlib_args,
+                DBPoller(db.clone(), settings.clone()),
+                DBRecorder(db.clone()),
+                DBConfigReader(db.clone(), settings.clone()),
+                DefaultExecutor {},
+            );
+        let (_, _tracker) = scheduler.schedule_all().await?;
+        tracker = Some(_tracker);
+    };
 
-    let scheduler = scheduler::Builder::default()
-        .username(&config.username.unwrap())
-        .hostname(&config.hostname)
-        .private_token(&config.gitlab_private_token.unwrap())
-        .threads(config.n_threads)
-        .config_reader_interval(config.confgit_update_period.into())
-        .build(
-            &workerlib_args,
-            DBPoller(db.clone(), settings.clone()),
-            DBRecorder(db.clone()),
-            DBConfigReader(db.clone(), settings.clone()),
-            DefaultExecutor {},
-        );
-    let (_, tracker) = scheduler.schedule_all().await.unwrap();
-    /*
-    let mut stream = signal(SignalKind::interrupt()).unwrap();
-    tokio::spawn(async move {
-        stream.recv().await;
-        eprintln!("caught interrupt, shutting down lorry, peacefully.");
-        shutdown();
-    });
-    */
-    let app = web::app(db.into(), settings.clone(), tracker).await;
-    let listener = TcpListener::bind(addr).await.unwrap();
-    let server_future = serve(listener, app.router);
-    server_future.await.expect("Failed to run server..");
+    if args.enable_http.is_some_and(|http| http) {
+        let app = web::app(
+            db.into(),
+            settings.clone(),
+            tracker.unwrap_or(scheduler::tracker()),
+        )
+        .await;
+        let listener = TcpListener::bind(addr).await?;
+        let server_future = serve(listener, app.router);
+        server_future.await.expect("Failed to run server..");
+        Ok(())
+    } else {
+        /*
+        let mut stream = signal(SignalKind::interrupt()).unwrap();
+        tokio::spawn(async move {
+            stream.recv().await;
+            eprintln!("caught interrupt, shutting down lorry, peacefully.");
+            shutdown();
+        });
+         */
+        loop {
+            // FIXME FIXME FIXME
+            tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+        }
+    }
 }
 
 mod tests {
