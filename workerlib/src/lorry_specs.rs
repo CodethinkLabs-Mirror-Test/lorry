@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Represents the contents of a single `.lorry` file. Is passed to the `mirror` function to specify the upstream, the form it takes, as well as other information like the namepace to place the mirror under.
 //TODO hoist the refspecs field up, given it's shared by all variants?
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(tag = "type")]
 pub enum LorrySpec {
     #[serde(rename = "git")]
@@ -24,7 +24,8 @@ pub struct GCOptions {
     pub window_size: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+
 pub struct SingleLorry {
     pub url: String,
 
@@ -35,7 +36,7 @@ pub struct SingleLorry {
     pub gc: Option<GCOptions>,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct MultipleRawFiles {
     pub urls: Vec<RawFileURLMapping>,
 

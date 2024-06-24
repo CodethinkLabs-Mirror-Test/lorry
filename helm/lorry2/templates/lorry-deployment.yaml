@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "lorry2.fullname" . }}
+  labels:
+    {{- include "lorry2.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "lorry2.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # will restart the deployment if config changes
+        checksum/config: {{ include (print $.Template.BasePath "/lorry-configmap.yaml") . | sha256sum }}
+
+        # add monitoring settings
+        {{- if .Values.lorry2.enableMetrics }}
+        prometheus.io/path: /1.0/metrics
+        prometheus.io/port: {{ .Values.service.port | quote }}
+        prometheus.io/scrape: "true"
+        {{- end }}
+
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "lorry2.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "lorry2.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ .Chart.Name }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- if .Values.lorry2.disableColor }}
+            - name: NO_COLOR
+              value: "1"
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /1.0/health-check
+              port: http
+            periodSeconds: 60
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /1.0/health-check
+              port: http
+            periodSeconds: 60
+            timeoutSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /1.0/health-check
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: db-volume
+              mountPath: /db
+            - name: worker-volume
+              mountPath: /work-area
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "lorry2.fullname" . }}
+        - name: db-volume
+          persistentVolumeClaim:
+            claimName: {{ .Values.lorry2.volumes.db.name }}
+        - name: worker-volume
+          persistentVolumeClaim:
+            claimName: {{ .Values.lorry2.volumes.workd.name }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

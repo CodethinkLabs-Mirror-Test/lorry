@@ -35,7 +35,7 @@ Common labels
 */}}
 {{- define "lorry2.labels" -}}
 helm.sh/chart: {{ include "lorry2.chart" . }}
-{{ include "lorry2.controller.selectorLabels" . }}
+{{ include "lorry2.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
@@ -45,15 +45,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{/*
 Selector labels
 */}}
-{{- define "lorry2.controller.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "lorry2.name" . }}-controller
+{{- define "lorry2.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "lorry2.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
-{{- define "lorry2.worker.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "lorry2.name" . }}-worker
-app.kubernetes.io/instance: {{ .Release.Name }}
-{{- end }}
-
 
 {{/*
 Create the name of the service account to use

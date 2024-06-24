@@ -181,6 +181,8 @@ mod test {
             check_ssl_certificates: false,
             maximum_redirects,
             log_level: None,
+            use_git_binary: None,
+            pack_threads: None,
         }
     }
 

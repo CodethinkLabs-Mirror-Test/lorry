@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\nBEGIN TRANSACTION;\nWITH running_jobs AS (\n    SELECT running_job FROM lorries WHERE running_job IS NOT NULL\n)\nUPDATE jobs\nSET\n    exit = -1,\n    disk_usage = 0,\n    output = 'job was was not completed due to an internal error'\nWHERE job_id IN running_jobs;\n\nUPDATE lorries\nSET\n    running_job = NULL\nWHERE running_job IS NOT NULL;\nCOMMIT;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "fe2e439420137fc6d9aa9663aaea5c336dabef712a04b4d32fd356b68a20a8d7"
+}

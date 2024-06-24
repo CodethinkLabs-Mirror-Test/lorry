@@ -36,7 +36,7 @@ pub const DEFAULT_BRANCH_NAME: &str = "main";
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 
 /// Options specifying how to carry out the mirroring operation
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Arguments {
     /// Directory for holding intermediate git repos and other internal data
     pub working_area: PathBuf,
@@ -67,10 +67,13 @@ pub struct Arguments {
 
     /// Log Level
     pub log_level: Option<Level>,
+
+    pub use_git_binary: Option<bool>,
+    pub pack_threads: Option<usize>,
 }
 
-impl Arguments {
-    pub fn base() -> Self {
+impl Default for Arguments {
+    fn default() -> Self {
         Self {
             working_area: PathBuf::from("workd"),
             pull_only: false,
@@ -82,6 +85,8 @@ impl Arguments {
             check_ssl_certificates: true,
             maximum_redirects: 0,
             log_level: Some(Level::INFO),
+            use_git_binary: None,
+            pack_threads: None,
         }
     }
 }
@@ -154,6 +159,10 @@ pub enum MirroringError {
         file_path: a_b_switching::CountFile,
     },
 
+    /// Indicates that the job exceeded the time it was allocated in the lorry configuration
+    #[error("job exceeded the allocated timeout: {seconds}")]
+    TimeoutExceeded { seconds: u64 },
+
     /// While ths parser can handle this type of lorry specification, the mirroring function does not support it (yet).
     #[error("This lorry type (probably tarball) cannot be handled by the executable.")]
     LorryTypeNotImplemented,
@@ -185,7 +194,7 @@ pub async fn mirror(
         .map_err(MirroringError::CouldNotPrepareRepos)?;
 
     //TODO break the closure out
-    workspace.run_and_swap(lorry_details, arguments).await?; //I think the lifetime error that arises if we try to pass in a closure is because the error can be passed out of the function...
+    workspace.run_and_swap(lorry_details, arguments).await?;
 
     if !arguments.pull_only {
         //we should push to the mirror server
@@ -266,35 +275,35 @@ async fn push_to_mirror_server(
 
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
-    if let LorrySpec::Git(git_spec) = lorry_details {
-        if git_spec.lfs.is_some_and(|lfs| lfs) {
-            if let Err(err) = CommandBuilder::new("git")
-                .args(&["lfs", "install", "--local"])
-                .execute(active_repo)
-                .await
-            {
-                tracing::debug!("worker unable to push lfs objects: {:?}", err);
-            }
-        };
+    match lorry_details {
+        LorrySpec::Git(git_spec) => {
+            if git_spec.lfs.is_some_and(|lfs| lfs) {
+                if let Err(err) = CommandBuilder::new("git")
+                    .args(&["lfs", "install", "--local"])
+                    .execute(active_repo)
+                    .await
+                {
+                    tracing::debug!("worker unable to push lfs objects: {:?}", err);
+                }
+            };
 
-        if let Some(patterns) = &git_spec.refspecs {
-            for pattern in patterns {
-                tracing::debug!("compiling glob pattern: {}", pattern);
-                let glob_pattern = Pattern::new(pattern).map_err(|e| {
-                    tracing::warn!("lorry spec contains an invalid pattern: {}", e.to_string());
-                    PushToMirrorError::InvalidRefspec {
-                        pattern: pattern.to_string(),
-                        error: e.to_string(),
-                    }
-                })?;
-                glob_patterns.push(glob_pattern);
+            if let Some(patterns) = &git_spec.refspecs {
+                for pattern in patterns {
+                    tracing::debug!("compiling glob pattern: {}", pattern);
+                    let glob_pattern = Pattern::new(pattern).map_err(|e| {
+                        tracing::warn!("lorry spec contains an invalid pattern: {}", e.to_string());
+                        PushToMirrorError::InvalidRefspec {
+                            pattern: pattern.to_string(),
+                            error: e.to_string(),
+                        }
+                    })?;
+                    glob_patterns.push(glob_pattern);
+                }
             }
         }
-    };
-
-    // NOTE: It is possible to handle pushing with libgit2 and I would like to
-    // leverage it whenever possible in Lorry going forward. Due to our use of
-    // LFS however we must rely on the git binary to push mirrors at this point.
+        LorrySpec::RawFiles(_) => {}
+        LorrySpec::Tarball(_) => todo!(),
+    }
 
     let mut refs: Vec<String> = Vec::new();
     let repository = Repository::open(active_repo)?;
@@ -332,8 +341,20 @@ async fn push_to_mirror_server(
             eprintln!("push_options are not supported and will be removed in a future version");
         }
 
+        let remote_url = url_to_push_to.to_string();
+        tracing::info!(
+            "Using git binary to push remote: {}",
+            utils::redact::redact(&remote_url)
+        );
+
         let result = CommandBuilder::new("git")
+            .arg("-c")
+            .arg(format!(
+                "pack.threads={}",
+                arguments.pack_threads.unwrap_or(1)
+            ))
             .arg("push")
+            .arg("--tags")
             .arg(&url_to_push_to.to_string())
             .arg(ref_name.clone())
             .execute(active_repo)
@@ -401,16 +422,18 @@ async fn try_mirror(
             refspecs: _,
             lfs,
             gc: _,
-        }) => git_mirror::fetch_git_repo(
-            temp_repo,
-            url,
-            arguments,
-            common::should_check_certificates(
+        }) => git_mirror::Fetch {
+            git_repo: temp_repo,
+            upstream_url: url,
+            check_certificates: common::should_check_certificates(
                 arguments.check_ssl_certificates,
                 *check_ssl_certificates,
             ),
-            *lfs,
-        )
+            lfs: *lfs,
+            use_git_binary: arguments.use_git_binary,
+            n_pack_threads: arguments.pack_threads,
+        }
+        .fetch()
         .await
         .map_err(MirroringError::GitMirrorFailed)
         .map(|_| false),
@@ -432,7 +455,7 @@ async fn try_mirror(
     }?;
 
     if gc_options.enabled {
-        tracing::debug!("repacking git repository: {}", lorry_name);
+        tracing::info!("repacking git repository: {}", lorry_name);
 
         let final_window_size = gc_options
             .window_size

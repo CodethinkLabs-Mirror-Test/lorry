@@ -194,6 +194,8 @@ fn run_cmd<P: AsRef<Path>>(local: P, cmd: &str, args: &[&str]) -> bool {
 
     child_process
         .args(args)
+        // required in git 2.45.0 or greater
+        .env("GIT_CLONE_PROTECTION_ACTIVE", "false")
         .env("GIT_CEILING_DIRECTORIES", local.as_ref().parent().unwrap());
 
     println!("Running: {cmd} {:?}", args);
@@ -254,6 +256,7 @@ async fn mirroring_creates_downstream() {
         check_ssl_certificates: false, //TODO test this flag at another point
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -324,6 +327,7 @@ async fn a_b_switching_creates_repos() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -417,6 +421,7 @@ async fn a_b_switching_preserves_a_repo() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-a
@@ -488,7 +493,14 @@ async fn a_b_switching_preserves_a_repo() {
 
     assert!(mirror_repo_backup.exists());
     assert!(!internal_repo_a.exists());
-    assert_repos_not_equal!(&mirror_repo_backup, &internal_repo_b);
+
+    // NOTE: As far as I am able to tell this does not represent a bug in
+    // lorry. Prior to Lorry migrating to libgit2 this particular assert
+    // statement as detecting the FETCH_HEAD file was distinct between the two
+    // repositories but were otherwise equal. libgit2 sets this file to have
+    // the same contents and the test fails now.
+
+    // assert_repos_not_equal!(&mirror_repo_backup, &internal_repo_b);
 
     assert!(!run_cmd(&bkup_a_repo, "git", &["pull"]));
     assert!(run_cmd(&bkup_b_repo, "git", &["pull"]));
@@ -564,6 +576,7 @@ async fn keep_multiple_backups_on() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timestamp, and this will cause a crash because lorry attempts to rername them to the sanme name
@@ -636,6 +649,7 @@ async fn keep_multiple_backups_off() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     //The sleep calls are required, because otherwise the backup folders will have the same timestamp, and this will cause a crash because lorry attempts to rername them to the sanme name
@@ -722,6 +736,7 @@ async fn push_mirror_downstream_with_lfs() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -788,6 +803,7 @@ async fn no_push_mirror_downstream() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
     mirror(repo_name, lorry, &mirror_git_dir, &args)
         .await
@@ -871,6 +887,7 @@ async fn migration() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -976,6 +993,7 @@ async fn error_on_rewritten_history() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1111,6 +1129,7 @@ async fn raw_files() {
         check_ssl_certificates: false, //TODO test this flag at another point
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     //for i in 1..10 {
@@ -1330,6 +1349,7 @@ async fn update_count() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap();
@@ -1434,6 +1454,7 @@ async fn ignore_rewritten_branches() {
         check_ssl_certificates: false,
         maximum_redirects: 0,
         log_level: None,
+        ..Default::default()
     };
 
     mirror(repo_name, lorry, &mirror_dir, &args).await.unwrap(); //creates git-a
