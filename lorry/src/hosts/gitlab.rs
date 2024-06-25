@@ -6,6 +6,30 @@ use url::Url;
 use crate::comms;
 use crate::downstream;
 
+/// implements minimal structs needed to construct projects and group
+/// namespaces in downstream gitlab.
+mod types {
+    use serde::Deserialize;
+
+    pub struct GroupId(pub u64);
+
+    #[derive(Deserialize)]
+    pub struct Group {
+        pub id: u64,
+        pub full_path: String,
+    }
+
+    #[derive(Deserialize)]
+    pub struct Project {
+        pub id: u64,
+        pub description: Option<String>,
+        pub default_branch: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct RepoBranch {}
+}
+
 #[derive(Clone, Debug)]
 pub struct GitLabDownstream {
     pub downstream_visibility: gitlab::api::common::VisibilityLevel,
@@ -25,6 +49,8 @@ where
     fn report(self, why: impl Into<String>) -> Self {
         if let Err(e) = &self {
             let why = why.into();
+            println!("ERROR:");
+            println!("{why} - {e} - {e:?}");
             tracing::warn!("{why} - {e} - {e:?}");
         }
         self
@@ -47,7 +73,7 @@ impl GitLabDownstream {
             .await
             .report(format!("querying project {repo_path}"))
         {
-            Ok::<gitlab::types::Project, _>(project) => {
+            Ok::<types::Project, _>(project) => {
                 tracing::debug!("Project {repo_path} exists in local GitLab already.");
 
                 //Update the description to match that from the upstream repo, if necessary
@@ -75,7 +101,7 @@ impl GitLabDownstream {
                                                 repo_path
                                             )
                                         },
-                                        |_: gitlab::Project| (),
+                                        |_: types::Project| (),
                                     );
                             }
                             Err(e) => tracing::warn!(
@@ -98,7 +124,7 @@ impl GitLabDownstream {
                             .report(format!("building createbranch {repo_path}:{new_head}"))
                         {
                             Ok(q) => {
-                                let _branch: Option<gitlab::RepoBranch> = q
+                                let _branch: Option<types::RepoBranch> = q
                                     .query_async(&self.gitlab_instance)
                                     .await
                                     .report(format!("running createbranch {repo_path}:{new_head}"))
@@ -117,7 +143,7 @@ impl GitLabDownstream {
                             .report(format!("building editproject {repo_path}:{new_head}"))
                         {
                             Ok(q) => {
-                                let _proj: Option<gitlab::Project> = q
+                                let _proj: Option<types::Project> = q
                                     .query_async(&self.gitlab_instance)
                                     .await
                                     .report(format!("running editproject {repo_path}:{new_head}"))
@@ -153,8 +179,8 @@ impl GitLabDownstream {
                 }
 
                 let namespace_id = self.create_parent_groups(&path_components).await?;
-                let created_project: gitlab::Project = {
-                    let existing_project: Result<gitlab::Project, _> =
+                let created_project: types::Project = {
+                    let existing_project: Result<types::Project, _> =
                         gitlab::api::projects::Project::builder()
                             .project(repo_path)
                             .build()
@@ -169,7 +195,7 @@ impl GitLabDownstream {
                             let mut b = gitlab::api::projects::CreateProject::builder();
                             b.name(*(path_components.last().unwrap()))
                                 .visibility(self.downstream_visibility)
-                                .namespace_id(namespace_id.value());
+                                .namespace_id(namespace_id.0);
                             b.path(*(path_components.last().unwrap()));
 
                             //TODO perhaps supply worker::DEFAULT_BRANCH_NAME if metadata.head is None? But that would not line up with the upstream...
@@ -177,7 +203,7 @@ impl GitLabDownstream {
 
                             if let Some(head) = metadata.head {
                                 //create the branch before we set it as default, or we'll get an error
-                                let _: Option<gitlab::RepoBranch> =
+                                let _: Option<types::RepoBranch> =
                                 gitlab::api::projects::repository::branches::CreateBranch::builder()
                                     .project(repo_path)
                                     .branch(&head)
@@ -216,8 +242,8 @@ impl GitLabDownstream {
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
                 tracing::info!("Created {} project in local Gitlab.", repo_path);
-                let _: gitlab::Project = gitlab::api::projects::EditProject::builder()
-                    .project(created_project.id.value())
+                let _: types::Project = gitlab::api::projects::EditProject::builder()
+                    .project(created_project.id)
                     .issues_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .merge_requests_access_level(
                         gitlab::api::projects::FeatureAccessLevel::Disabled,
@@ -244,21 +270,21 @@ impl GitLabDownstream {
     async fn create_parent_groups(
         &self,
         path_components: &[&str],
-    ) -> Result<gitlab::GroupId, Box<dyn std::error::Error + Send>> {
-        struct Group {
+    ) -> Result<types::GroupId, Box<dyn std::error::Error + Send>> {
+        struct InnerGroup {
             full_path: String,
-            id: gitlab::GroupId,
+            id: types::GroupId,
         }
 
         let r = futures::stream::iter(path_components[0..(path_components.len() - 1)].iter())
             .map(Ok::<_, Box<dyn std::error::Error + Send>>)
             .try_fold(
-                Group {
+                InnerGroup {
                     full_path: "".to_string(),
-                    id: gitlab::GroupId::new(0),
+                    id: types::GroupId(0),
                 }, //These are dummy placeholder values that will be replaced in the first iteration of the fold.
                 //TODO THIS IS STILL A GUARD VALUE THOUGH FIX IT UP TO BE CLEARER
-                |parent_group: Group, &group_name| async move {
+                |parent_group: InnerGroup, &group_name| async move {
                     let group_path = if parent_group.full_path.is_empty() {
                         group_name.to_string()
                     } else {
@@ -267,7 +293,7 @@ impl GitLabDownstream {
 
                     tracing::debug!("Creating group {group_path} if necessary");
 
-                    let group: Group = match gitlab::api::groups::Group::builder()
+                    let group: InnerGroup = match gitlab::api::groups::Group::builder()
                         .group(group_path.as_str())
                         .build()
                         .report(format!("building group get for {group_path}"))
@@ -276,11 +302,11 @@ impl GitLabDownstream {
                         .await
                         .report(format!("running group get for {group_path}"))
                     {
-                        Ok::<gitlab::Group, _>(g) => {
+                        Ok::<types::Group, _>(g) => {
                             tracing::debug!("Group {} was found!", &g.full_path);
-                            Ok(Group {
+                            Ok(InnerGroup {
                                 full_path: g.full_path,
-                                id: g.id,
+                                id: types::GroupId(g.id),
                             })
                         }
 
@@ -291,12 +317,12 @@ impl GitLabDownstream {
                             // so in conclusion TODO Make sure that we cover all the possible ways Gitlab can tell us we need to create this group
                             gitlab::api::ApiError::Gitlab { msg: _ } => {
                                 tracing::debug!("trying to create group {group_path}...");
-                                let r: gitlab::Group = {
+                                let r: types::Group = {
                                     let mut b = gitlab::api::groups::CreateGroup::builder();
                                     b.name(group_name);
                                     b.path(group_name);
                                     if !parent_group.full_path.is_empty() {
-                                        b.parent_id(parent_group.id.value()); //There is a real parent group so make the new group a subgroup of it
+                                        b.parent_id(parent_group.id.0); //There is a real parent group so make the new group a subgroup of it
                                     }
                                     b.visibility(self.downstream_visibility);
 
@@ -311,9 +337,9 @@ impl GitLabDownstream {
                                 }
                                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
 
-                                Ok(Group {
+                                Ok(InnerGroup {
                                     full_path: r.full_path,
-                                    id: r.id,
+                                    id: types::GroupId(r.id),
                                 })
                             }
 
@@ -342,4 +368,55 @@ impl GitLabDownstream {
 enum PrepareRepoError {
     #[error("Project path contains less than two components: This would attempt to create a project outside a group.")]
     ProjectPathTooShort,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mockito::Server;
+
+    #[tokio::test]
+    pub async fn prepare_repo_exists() {
+        let mut server = Server::new_async().await;
+
+        // gitlab login
+        let login = server
+            .mock("GET", "/api/v4/user?")
+            .with_status(200)
+            .create_async()
+            .await;
+
+        let project = server
+            .mock("GET", "/api/v4/projects/%2Ffuu%2Fbar?")
+            .with_status(200)
+            .with_body(r#"{"id": 1, "full_path": "/fuu/bar"}"#)
+            .create_async()
+            .await;
+
+        let downstream = GitLabDownstream {
+            downstream_visibility: gitlab::api::common::VisibilityLevel::Public,
+            gitlab_instance: gitlab::GitlabBuilder::new(server.host_with_port(), "gplat-FAKE")
+                .insecure()
+                .build_async()
+                .await
+                .unwrap(),
+            git_url: Url::parse(&server.url()).unwrap(),
+            insecure: true,
+        };
+
+        login.assert();
+
+        downstream
+            .prepare_repo(
+                &comms::LorryPath::new(String::from("/fuu/bar")),
+                downstream::RepoMetadata {
+                    head: Some(String::from("main")),
+                    description: Some(String::from("some really great repo")),
+                },
+            )
+            .await
+            .unwrap();
+
+        project.assert()
+    }
 }
