@@ -18,6 +18,15 @@ stages:
   - "production"
   - "packaging"
 
+helm-lint:
+  stage: lint
+  image:
+    name: registry.gitlab.com/codethinklabs/lorry/lorry2/alpine/helm:3.13.3
+    entrypoint:
+      - /usr/bin/env
+  script:
+    - helm lint ./helm/lorry2
+
 "test (rust-ci)":
   before_script:
     - !reference [.rust-ci, default, before_script]
@@ -107,6 +116,8 @@ mr:container:
   artifacts:
     reports:
       dotenv: package.env
+  needs:
+    - "helm-lint"
 
 mr:helm:
   extends: .package-helm
@@ -122,6 +133,7 @@ mr:helm:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   needs:
     - mr:container
+    - !reference [.package-helm, needs]
 
 main:helm:
   extends: .package-helm
@@ -136,6 +148,7 @@ main:helm:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   needs:
     - main:container
+    - !reference [.package-helm, needs]
 
 release:helm:
   extends: .package-helm
@@ -149,6 +162,7 @@ release:helm:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
   needs:
     - release-build:container
+    - !reference [.package-helm, needs]
 
 .package-testing:
   stage: packaging
