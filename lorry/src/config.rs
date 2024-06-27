@@ -39,10 +39,22 @@ pub struct Clone {
     /// tool to use to accomplish mirroring the remote, can be libgit2 or
     /// the native git binary. Each option has different performance and
     /// security implications.
+    #[serde(default = "Clone::default_clone_engine")]
     pub engine: CloneEngine,
     /// number of threads to use for cloning, this setting only effects
     /// the operation when using the git binary
+    #[serde(default = "Clone::default_n_threads")]
     pub n_threads: usize,
+}
+
+impl Clone {
+    pub fn default_clone_engine() -> CloneEngine {
+        CloneEngine::GitBinary
+    }
+
+    pub fn default_n_threads() -> usize {
+        1
+    }
 }
 
 impl Default for Clone {
@@ -212,6 +224,8 @@ pub fn load(path: &Path) -> Result<Configuration, Error> {
 mod tests {
     use super::*;
 
+    pub const EXAMPLE_CONFIG: &str = include_str!("../../lorry.example.toml");
+
     #[test]
     fn config_controller_parse() {
         let config = r#"
@@ -242,5 +256,12 @@ mod tests {
         assert_eq!(config.confgit_branch, "hi/im/a/branch".to_string());
         assert_eq!(config.port, 20);
         assert_eq!(config.log_level, Level::DEBUG);
+    }
+
+    #[test]
+    fn test_example_config() {
+        // ensure that the example configuration shipped with Lorry is valid
+        std::env::set_var("LORRY_GITLAB_PRIVATE_TOKEN", "supersecuretoken");
+        load_str(EXAMPLE_CONFIG).unwrap();
     }
 }
