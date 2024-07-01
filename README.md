@@ -222,6 +222,44 @@ Example Output:
 ]
 ```
 
+#### Metrics
+
+`GET /1.0/metrics`
+
+Returns information of jobs and lorries:
+
+- Total jobs number: how many mirroring jobs have been run from starting of lorry, this can only go up
+  - successful jobs number: how many mirroring jobs have been successfully run from starting of lorry, this can only go up
+  - failed jobs number: how many mirroring jobs have been failed from starting of lorry, this can only go up
+
+- Total lorries number: how many mirroring jobs are running right now, this can go up and down
+  - successful lorries number: how many mirroring jobs are succeeding right now, this can go up and down
+  - failed lorries number: how many mirroring jobs are failing right now, this can go up and down
+
+Example Output:
+
+```text
+# HELP lorry2_total_jobs The total amount of jobs.
+# TYPE lorry2_total_jobs gauge
+lorry2_total_jobs 404596
+# HELP lorry2_total_lorries The total amount of lorries.
+# TYPE lorry2_total_lorries gauge
+lorry2_total_lorries 523
+# HELP lorry2_total_jobs_errors The total amount of failed jobs.
+# TYPE lorry2_total_jobs_errors gauge
+lorry2_total_jobs_errors 36100
+# HELP lorry2_total_lorries_errors The total amount of lorries in a failed state.
+# TYPE lorry2_total_lorries_errors gauge
+lorry2_total_lorries_errors 9
+# HELP lorry2_successful_lorries The total amount of successful mirrors.
+# TYPE lorry2_successful_lorries gauge
+lorry2_successful_lorries 514
+# HELP lorry2_successful_jobs The total amount of successful jobs.
+# TYPE lorry2_successful_jobs gauge
+lorry2_successful_jobs 368494
+# EOF
+```
+
 #### Purge
 
 `POST /1.0/purge`
@@ -232,25 +270,6 @@ Example Output:
 
 ```text
 Repo has been marked for deletion from local systems
-```
-
-#### Report Errors
-
-`GET /1.0/errors`
-
-Returns a json array of all errors from workers and the controller.
-
-Example Output:
-
-```json
-[
-  {
-    "error_message": "Some Error Message",
-    "endpoint": "",
-    "timestamp": 1696513195,
-    "for_lorry": "lorry-mirrors/github/octocat/hello-world"
-  }
-]
 ```
 
 ## Worker Configuration
