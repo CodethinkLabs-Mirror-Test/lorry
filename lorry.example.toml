@@ -7,7 +7,3 @@ configuration-directory = "./examples/controller"
 log-level = "DEBUG"
 port = 3000
 gitlab-insecure-http = true
-
-[clone]
-engine = "GitBinary"
-n-threads = 1
