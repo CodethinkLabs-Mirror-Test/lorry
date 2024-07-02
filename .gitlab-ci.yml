@@ -107,8 +107,7 @@ mr:container:
       ./lorry2/
     # helm chart publishing is done through the api request as described in the docs
     # https://docs.gitlab.com/ee/user/packages/helm_repository/
-    - curl --fail
-      --silent
+    - curl --fail-with-body
       --request POST
       --user gitlab-ci-token:$CI_JOB_TOKEN
       --form "chart=@lorry2-$CHART_VERSION.tgz"
