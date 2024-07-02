@@ -49,8 +49,6 @@ where
     fn report(self, why: impl Into<String>) -> Self {
         if let Err(e) = &self {
             let why = why.into();
-            println!("ERROR:");
-            println!("{why} - {e} - {e:?}");
             tracing::warn!("{why} - {e} - {e:?}");
         }
         self

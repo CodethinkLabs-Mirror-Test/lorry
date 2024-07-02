@@ -93,22 +93,18 @@ where
                     .unwrap();
 
                 let job = rx.recv().await.unwrap();
-
                 let thread_id = self.thread_id;
-
                 let working_area = self.mirror_settings.working_area.clone();
-
                 let target_url = self
                     .url_builder
                     .build(&job.mirror_server_base_url, job.insecure);
 
                 let mirror_settings = self.mirror_settings.clone();
-
                 let worker_job = job.clone();
-
                 let result_ch = self.result_ch.clone();
-
                 let runner = self.runner.clone();
+
+                let mirror_path = worker_job.path.to_string();
 
                 let handle = spawn(async move {
                     let runner = runner.lock().await;
@@ -121,7 +117,11 @@ where
                         })
                         .await
                     {
-                        tracing::error!("mirroring operation has failed: {:?}", err);
+                        tracing::error!(
+                            "mirroring operation for {:?} has failed: {:?}",
+                            mirror_path,
+                            err
+                        );
                         result_ch
                             .send_timeout(
                                 JobResult(thread_id, worker_job, Some(err)),
@@ -130,7 +130,7 @@ where
                             .await
                             .unwrap();
                     } else {
-                        tracing::info!("mirroring operation completed");
+                        tracing::info!("mirroring operation for {:?}, completed", mirror_path);
                         result_ch
                             .send_timeout(
                                 JobResult(thread_id, worker_job, None),
