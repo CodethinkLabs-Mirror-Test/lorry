@@ -2,7 +2,6 @@ use std::error::Error as StdError;
 
 use crate::comms;
 use crate::comms::Job;
-use crate::comms::TimeStamp;
 use crate::downstream;
 use crate::scheduler::JobPoller;
 use crate::scheduler::Recorder;
@@ -20,41 +19,28 @@ pub async fn issue_job(
     db: &state_db::StateDatabase,
     lorry_row: state_db::LorryEntry,
     app_settings: &ControllerSettings,
-    // job_request: &comms::JobRequest,
-    // now: comms::TimeStamp,
 ) -> Result<comms::Job, JobGivingError> {
-    // FIXME
-    let now = comms::TimeStamp::new(chrono::Utc::now().timestamp());
-    let job_request = comms::JobRequest {
-        host: "localhost".to_string(),
-        pid: 0,
-    };
-
     let metadata = get_repo_metadata(&lorry_row)
         .await
         .map_err(|e| JobGivingError::FailedToGetUpstreamMetadata(e, lorry_row.path.clone()))?;
-
     let path = lorry_row.path;
     app_settings
         .downstream
         .prepare_repo(&path, metadata)
         .await
         .map_err(|e| JobGivingError::PreparingDownstreamError(e, path.clone()))?;
-    // FIXME: replace with primary key or rowid
     let new_job_id = db
-        .get_next_job_id()
-        .await
-        .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
-    db.set_running_job(&path, Some(new_job_id))
-        .await
-        .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
-    db.add_new_job(new_job_id, &job_request.host, job_request.pid, &path, now)
+        .issue(
+            &path.to_string(),
+            &app_settings.hostname,
+            app_settings.current_pid,
+        )
         .await
         .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
     Ok(comms::Job {
         lorry_name: lorry_row.lorry_name,
         lorry_spec: lorry_row.lorry_spec,
-        id: new_job_id,
+        id: comms::JobId(new_job_id),
         path,
         purge_cutoff: lorry_row.purge_before,
         insecure: app_settings.downstream.insecure(),
@@ -178,7 +164,7 @@ async fn get_single_repo_metadata(
 
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum JobGivingError {
-    #[error("Error occurred during some database operation while issuing a job")]
+    #[error("Database error occured for lorry {1} while issuing a job: {0}")]
     DBOperationErrorDuringIssue(sqlx::Error, comms::LorryPath),
 
     #[error("Error occurred when trying to get metadata about the repo from upstream")]
@@ -194,35 +180,18 @@ pub struct DBRecorder(pub StateDatabase);
 #[async_trait]
 impl Recorder for DBRecorder {
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
-        // TODO: fixup this API now that the design has changed
-        // TODO: These should happen in a transaction
-        let mut exit_code: i64 = 0;
+        let mut exit_code: i32 = 0;
         let mut output: Option<String> = None;
         if let Some(err) = &result.2 {
             output = Some(err.to_string());
-            self.0
-                .append_to_job_output(result.1.id, &err.to_string())
-                .await?;
-            exit_code = -1;
+            if let Some(code) = err.status() {
+                exit_code = code;
+            } else {
+                exit_code = -1;
+            };
         }
-        let now = crate::comms::TimeStamp::new(chrono::Utc::now().timestamp());
-        self.0.set_job_updated(result.1.id, now).await?;
-        self.0.set_running_job(&result.1.path, None).await?;
-        let results = crate::comms::JobFinishedResults {
-            exit_code,
-            // FIXME: There isn't any reason to record disk usage on a per-job
-            // basis so I'm manually setting this to zero for now.
-            disk_usage: crate::comms::DiskUsage::new(0),
-        };
-        self.0.set_job_exit(result.1.id, results, now).await?;
         self.0
-            .set_lorry_last_run_status(
-                &result.1.path,
-                &results,
-                &output.unwrap_or("".to_string()),
-                crate::comms::DiskUsage::new(0),
-                now,
-            )
+            .record(output, exit_code, result.1.id.0, &result.1.path.to_string())
             .await?;
         Ok(())
     }
@@ -247,9 +216,6 @@ impl JobPoller for DBPoller {
     }
 
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>> {
-        let now = TimeStamp::new(chrono::Utc::now().timestamp());
-        let lorry_path = entry.path.clone();
-        self.0.set_last_attempted_time(&lorry_path, now).await?;
         let job = issue_job(&self.0, entry.clone(), &self.1).await?;
         Ok(job)
     }

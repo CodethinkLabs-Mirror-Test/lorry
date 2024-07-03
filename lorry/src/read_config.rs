@@ -475,6 +475,8 @@ mod tests {
             confgit_update_period: Duration::new(0, 0),
             log_level: None,
             n_threads: 5,
+            hostname: String::new(),
+            current_pid: 1,
         };
 
         let resolved_config = resolve(&settings).unwrap();

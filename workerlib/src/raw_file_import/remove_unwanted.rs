@@ -52,6 +52,31 @@ pub enum RemoveUnwantedFilesFailure {
     },
 }
 
+impl RemoveUnwantedFilesFailure {
+    pub fn status(&self) -> Option<i32> {
+        match self {
+            RemoveUnwantedFilesFailure::CleanUpOldWorktree {
+                source,
+                worktree: _,
+            } => source.status(),
+            RemoveUnwantedFilesFailure::CleanUpNewWorktree {
+                source,
+                worktree: _,
+            } => source.status(),
+            RemoveUnwantedFilesFailure::CreateNewWorktree {
+                source,
+                worktree: _,
+            } => source.status(),
+            RemoveUnwantedFilesFailure::RemoveFromRepo {
+                source,
+                file: _,
+                repo: _,
+            } => source.status(),
+            _ => None,
+        }
+    }
+}
+
 /// Remove files from the repo that are no longer needed in the `lorry` config, and then commit the resulting worktree to the git repo `local-git-repo` at branch `raw_file_branch`
 /// "no longer needed" is defined as those files in `old-files` that are not present in`desired-files`; i.e files that were present in the previous commit but not specified in the currently used `lorry` file
 pub(crate) async fn remove_unwanted_files<T: AsRef<RelativePath>>(

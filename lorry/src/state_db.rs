@@ -247,53 +247,6 @@ ORDER BY
     }
 
     #[tracing::instrument(skip_all)]
-    pub(crate) async fn append_to_job_output(
-        &self,
-        job_id: comms::JobId,
-        stderr: &str,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!(
-            "UPDATE jobs SET output= (output || ?) WHERE job_id = ?",
-            stderr,
-            job_id
-        )
-        .execute(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB transaction failed:{}", e);
-            e
-        })
-    }
-
-    // FIXME: Delete
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_current_time(&self) -> comms::TimeStamp {
-        //TODO consider removing this table, I don't see a purpose for it, like max_jobs; when would I *ever* want to set this? I want the real time!
-        let r = sqlx::query!("SELECT * FROM time").fetch_one(&self.0).await;
-        match r {
-            // Unwrap is OK; if row.now was uninitialized, then something went wrong in the first place
-            // TODO on the other hand, don't we want the controller to be resilient?
-            Ok(row) => comms::TimeStamp::new(row.now.unwrap()),
-            Err(_) => comms::TimeStamp::new(chrono::Utc::now().timestamp()),
-        }
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn set_job_updated(
-        &self,
-        job_id: comms::JobId,
-        now: comms::TimeStamp,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!("UPDATE jobs SET updated=? where job_id IS ?", now, job_id,)
-            .execute(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB transaction failed:{}", e);
-                e
-            })
-    }
-
-    #[tracing::instrument(skip_all)]
     /// return any available job for running or None if there is nothing to do
     pub(crate) async fn next(&self) -> Result<Option<LorryEntry>, sqlx::Error> {
         let row = sqlx::query!(
@@ -347,9 +300,9 @@ LIMIT 1
     #[tracing::instrument(skip_all)]
     /// reset any jobs which were recorded as running the last time lorry shutdown
     pub(crate) async fn reset(&self) -> Result<u64, sqlx::Error> {
+        let mut tx = self.0.begin().await?;
         let result = sqlx::query!(
             r#"
-BEGIN TRANSACTION;
 WITH running_jobs AS (
     SELECT running_job FROM lorries WHERE running_job IS NOT NULL
 )
@@ -364,11 +317,11 @@ UPDATE lorries
 SET
     running_job = NULL
 WHERE running_job IS NOT NULL;
-COMMIT;
 "#
         )
-        .execute(&self.0)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         Ok(result.rows_affected())
     }
 
@@ -406,154 +359,6 @@ COMMIT;
         Ok(ret.into())
     }
 
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_job_info(&self, job_id: comms::JobId) -> Result<JobRow, sqlx::Error> {
-        let r = sqlx::query!("SELECT * FROM jobs WHERE job_id = ?", job_id)
-            .fetch_one(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB transaction failed:{}", e);
-                e
-            })?;
-        // These unwraps should be OK; if the values are unset in the DB then we are initializing wrong
-        //TODO I'm sure we can remove this near-identity code
-        let ret = JobRow {
-            job_id: comms::JobId::new(r.job_id),
-            host: r.host,
-            pid: r.pid,
-            started: comms::TimeStamp::new(r.started),
-            ended: r.ended.map(comms::TimeStamp::new),
-            updated: comms::TimeStamp::new(r.updated),
-            kill: match r.kill {
-                1 => true,
-                0 => false,
-                _ => panic!("bad value for kill placed in DB"),
-            },
-            path: comms::LorryPath::new(r.path),
-            exit: r.exit,
-            disk_usage: r.disk_usage,
-            //output: "dummy value do not keep".to_string(), // TODO getting output is going to be a bit more complex than this, so we're passing some dummy values r.output.unwrap(),
-        };
-        Ok(ret)
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_job_start_and_end_times(
-        &self,
-        job_id: comms::JobId,
-    ) -> Result<(comms::TimeStamp, Option<comms::TimeStamp>), sqlx::Error> {
-        let r = sqlx::query!("SELECT started, ended FROM jobs WHERE job_id IS ?", job_id)
-            .fetch_one(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB transaction failed:{}", e);
-                e
-            })?;
-        Ok((
-            comms::TimeStamp::new(r.started),
-            r.ended.map(comms::TimeStamp::new),
-        ))
-    }
-
-    //TODO is kill_status *ever* passed false? may as well drop it then, to make clear thisfn is for making the job to be killed
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn set_kill_job(
-        &self,
-        job_id: comms::JobId,
-        kill_status: bool,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        //TODO logging
-
-        let kill_status_as_int: i32 = kill_status.into();
-
-        sqlx::query!(
-            "UPDATE jobs SET kill=? WHERE job_id=?",
-            kill_status_as_int,
-            job_id,
-        )
-        .execute(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_job_output(&self, job_id: comms::JobId) -> Result<String, sqlx::Error> {
-        //we're not doing the linked-list model in the end and instead allowing the DB to handle the concatanation, which should be a little less slow than doing it on the application end
-        let last_output = sqlx::query!("SELECT output FROM jobs WHERE job_id IS ?", job_id)
-            .fetch_one(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB transaction failed:{}", e);
-                e
-            })?;
-
-        Ok(last_output.output)
-    }
-
-    //TODO wouldn't ot make more sense to place the output in the jobs table and instead have lorry rows forign key link into jobs?
-    // We already place the output there so it would only reduce the duplication of data
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn set_lorry_last_run_status(
-        &self,
-        path: &comms::LorryPath,
-        exit_status: &comms::JobFinishedResults,
-        job_output: &str,
-        disk_usage: comms::DiskUsage,
-        last_run_time: comms::TimeStamp,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!(
-            "UPDATE lorries SET
-                   last_run=?,
-                   last_run_exit=?,
-                   last_successful_run=CASE WHEN
-                     ? = 0 THEN ?
-                     else last_successful_run
-                   END,
-                   last_run_error=?,
-                   disk_usage=?
-                 WHERE path=?",
-            last_run_time,
-            exit_status.exit_code,
-            exit_status.exit_code,
-            last_run_time,
-            job_output,
-            disk_usage,
-            path
-        )
-        .execute(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
-    }
-
-    /// Tell the DB that the job with id `job_id` has exited, with the exit code and disk usage info in the `exit_status` struct
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn set_job_exit(
-        &self,
-        job_id: comms::JobId,
-        exit_status: comms::JobFinishedResults,
-        exit_time: comms::TimeStamp,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!(
-            "UPDATE jobs SET exit=?, ended=?, disk_usage=? WHERE job_id IS ?",
-            exit_status.exit_code,
-            exit_time,
-            exit_status.disk_usage,
-            job_id
-        )
-        .execute(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
-    }
-
     //TODO maybe these args could be combined into one LorryRow or something?
     #[tracing::instrument(skip_all)]
     pub(crate) async fn add_to_lorries(
@@ -566,7 +371,7 @@ COMMIT;
         let text = serde_yaml::to_string(text).unwrap(); //TODO pass up an error instead
                                                          //TODO
 
-        let now = self.get_current_time().await;
+        let now = comms::TimeStamp::new(chrono::Utc::now().timestamp());
         match self.get_lorry_info(path).await {
             Err(_)=>sqlx::query!(
                 "INSERT INTO lorries    (path, text, last_run, last_attempted, interval, lorry_timeout, running_job, purge_from_before)
@@ -581,97 +386,6 @@ COMMIT;
             tracing::error!("DB operation failed:{}", e);
             e
         })
-    }
-
-    /// Set the running job ID for the lorry at `path`. If None, this means the job it was running has finished and it has no job.
-    /// TODO maybe this should be two seperate functions, one for clearing the field and one for se4tting it to a real value?
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn set_running_job(
-        &self,
-        path: &comms::LorryPath,
-        job_id: Option<comms::JobId>,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        //TODO debug
-
-        //TODO if job_id is None, then we're.. clearing the entry for the lorry at the given path
-        //I don't think that is easy to reason about, so this function needs to be reworked a bit
-
-        sqlx::query!(
-            "UPDATE lorries SET running_job=? WHERE path=?",
-            job_id,
-            path
-        )
-        .execute(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_running_jobs(&self) -> Result<Vec<super::comms::JobId>, sqlx::Error> {
-        sqlx::query!("SELECT running_job FROM lorries WHERE running_job IS NOT NULL")
-            .map(|r| super::comms::JobId::new(r.running_job.unwrap())) //the SQL query verifies that running_job is not-none so this unwrap is OK
-            .fetch_all(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB transaction failed:{}", e);
-                e
-            })
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_running_queue(&self) -> Result<bool, sqlx::Error> {
-        Ok(sqlx::query!("SELECT running FROM running_queue")
-            .fetch_one(&self.0)
-            .await?
-            .running.unwrap() //TODO set running field to NOT NULL? We init it from the beginning anyways
-            != 0)
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_next_job_id(&self) -> Result<comms::JobId, sqlx::Error> {
-        // FIXME: There is literally no purpose for this all databases have
-        // built-in incrementing IDs
-        let r = sqlx::query!("SELECT job_id FROM next_job_id",)
-            .fetch_one(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })?
-            .job_id
-            .expect("job_id field is not in next_job_id db!"); //TODO this should be made explicitly NOT NULL
-
-        let n = r + 1;
-        sqlx::query!("UPDATE next_job_id SET job_id=?", n)
-            .execute(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })?;
-
-        Ok(comms::JobId::new(r))
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn add_new_job(
-        &self,
-        job_id: comms::JobId,
-        host: &str,
-        pid: u32,
-        path: &comms::LorryPath,
-        started: comms::TimeStamp,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!("INSERT INTO jobs (job_id, host, pid, path, started, updated, kill, output) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", job_id, host, pid, path, started, started, 0, "")
-            .execute(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
     }
 
     #[tracing::instrument(skip_all)]
@@ -704,7 +418,7 @@ COMMIT;
 
     #[tracing::instrument(skip_all)]
     pub(crate) async fn set_repo_to_purge(&self) -> Result<SqliteQueryResult, sqlx::Error> {
-        let now = self.get_current_time().await;
+        let now = comms::TimeStamp::new(chrono::Utc::now().timestamp());
 
         sqlx::query!("UPDATE lorries SET purge_from_before = ?", now)
             .execute(&self.0)
@@ -814,25 +528,6 @@ COMMIT;
         })
     }
 
-    pub(crate) async fn set_last_attempted_time(
-        &self,
-        path: &comms::LorryPath,
-        now: comms::TimeStamp,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            "UPDATE lorries SET last_attempted = ? WHERE path = ?",
-            now,
-            path
-        )
-        .execute(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
-        .map(|_| ())
-    }
-
     /// toggle the priority column on the given lorry so that it will
     pub(crate) async fn toggle_priority_run(
         &self,
@@ -851,6 +546,117 @@ COMMIT;
             e
         })
         .map(|_| ())
+    }
+
+    /// allocate a job for the given lorry using the next available job id,
+    /// the hostname should coorespond to the current hostname of the OS and
+    /// the process_id should reflect the currently running lorry scheduler
+    /// process.
+    pub(crate) async fn issue(
+        &self,
+        path: &str,
+        hostname: &str,
+        process_id: u32,
+    ) -> Result<i64, sqlx::Error> {
+        let mut tx = self.0.begin().await?;
+        // FIXME: Eliminiate the kill column
+        let result = sqlx::query!(
+            r#"
+
+    UPDATE lorries SET
+        running_job = (SELECT job_id FROM next_job_id)
+    WHERE
+        path = ?;
+
+    INSERT INTO jobs (
+        job_id,
+        host,
+        pid,
+        started,
+        updated,
+        kill,
+        path,
+        output
+    ) VALUES (
+        (SELECT job_id FROM next_job_id), 
+        ?,
+        ?,
+        STRFTIME('%s', 'NOW'), 
+        STRFTIME('%s', 'NOW'),
+        0,
+        ?,
+        ''
+    );
+
+    SELECT job_id FROM next_job_id;
+
+    UPDATE next_job_id SET
+        job_id = (SELECT job_id FROM next_job_id) + 1;
+
+            "#,
+            path,
+            hostname,
+            process_id,
+            path
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(result.job_id.unwrap())
+    }
+
+    /// Record a job's result status within a transaction after issuing a job
+    /// from the function call issue above.
+    pub(crate) async fn record(
+        &self,
+        error_message: Option<String>,
+        code: i32,
+        job_id: i64,
+        path: &str,
+    ) -> Result<(), sqlx::Error> {
+        let output = error_message.clone().unwrap_or_default();
+        let last_error = error_message.clone();
+        let is_successful = error_message.is_none();
+        let mut tx = self.0.begin().await?;
+        sqlx::query!(
+            r#"
+    UPDATE jobs
+        SET 
+            output = ?,
+            updated = STRFTIME('%s', 'NOW'),
+            exit = ?,
+            ended = STRFTIME('%s', 'NOW'),
+            disk_usage = 0
+    WHERE
+        job_id = ?;
+
+    UPDATE lorries
+        SET
+            running_job = NULL,
+            last_run = STRFTIME('%s', 'NOW'),
+            last_run_exit = ?,
+            last_successful_run = CASE 
+                WHEN ? = true THEN
+                    STRFTIME('%s', 'NOW') 
+                    ELSE last_successful_run
+                END,
+            last_run_error = ?,
+            disk_usage = 0
+        WHERE
+            path = ?;
+"#,
+            output,
+            code,
+            job_id,
+            code,
+            is_successful,
+            last_error,
+            path
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     #[tracing::instrument(skip_all)]

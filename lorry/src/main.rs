@@ -150,6 +150,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         })
         .await?;
 
+    // lookup the hostname of this system
+    let resolved_hostname = hostname::get()?.into_string().unwrap();
+    tracing::info!("Initializing Lorry controller {}", resolved_hostname);
+
     let settings = web::ControllerSettings {
         downstream,
         configuration_directory: config.configuration_directory,
@@ -158,6 +162,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         confgit_update_period: config.confgit_update_period.into(),
         log_level: Some(config.log_level),
         n_threads: config.n_threads,
+        hostname: resolved_hostname,
+        current_pid: std::process::id(),
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let mut workerlib_args = workerlib::Arguments {

@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "\n\n    UPDATE lorries SET\n        running_job = (SELECT job_id FROM next_job_id)\n    WHERE\n        path = ?;\n\n    INSERT INTO jobs (\n        job_id,\n        host,\n        pid,\n        started,\n        updated,\n        kill,\n        path,\n        output\n    ) VALUES (\n        (SELECT job_id FROM next_job_id), \n        ?,\n        ?,\n        STRFTIME('%s', 'NOW'), \n        STRFTIME('%s', 'NOW'),\n        0,\n        ?,\n        ''\n    );\n\n    SELECT job_id FROM next_job_id;\n\n    UPDATE next_job_id SET\n        job_id = (SELECT job_id FROM next_job_id) + 1;\n\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "job_id",
+        "ordinal": 0,
+        "type_info": "Int64"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "49cdf555fd310889e3c16961dc7f315798d0705f539e8b02a66cdf47b7b4e068"
+}

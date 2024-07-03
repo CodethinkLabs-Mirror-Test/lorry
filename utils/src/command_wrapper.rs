@@ -22,6 +22,22 @@ pub enum CommandExecutionError {
     },
 }
 
+impl CommandExecutionError {
+    /// return the underlying process status code if applicable
+    pub fn status(&self) -> Option<i32> {
+        if let CommandExecutionError::CommandError {
+            command: _,
+            status,
+            stderr: _,
+        } = self
+        {
+            status.code()
+        } else {
+            None
+        }
+    }
+}
+
 ///This is a wrapper around the std::Command struct that just allows us to write commands less verbosely by supplying the defaults implicitly (i.e setting up the STDOUT/ERR)
 /// as well as debug information and handing out and err in a more convenient tuple.
 pub struct CommandBuilder {
