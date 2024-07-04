@@ -277,7 +277,7 @@ impl Builder {
         arguments: &Arguments,
         poller: P,
         recorder: R,
-        config_reader: C,
+        config_reader: Option<C>,
         executor: E,
     ) -> Scheduler<P, R, C, E>
     where
@@ -325,10 +325,10 @@ impl Builder {
                 results: result_rx,
                 tracker: tracker.clone(),
             },
-            config_reader: IntervalConfigReader {
+            config_reader: config_reader.map(|config_reader| IntervalConfigReader {
                 config_reader: Arc::new(Mutex::new(Box::new(config_reader))),
                 interval: self.timing.config_reader_interval,
-            },
+            }),
             workers,
         }
     }
@@ -346,7 +346,7 @@ where
 {
     poller: IntervalJobPoller<P>,
     recorder: FixedRecorder<R>,
-    config_reader: IntervalConfigReader<C>,
+    config_reader: Option<IntervalConfigReader<C>>,
     tracker: Tracker,
     workers: Vec<(LocalQueue<JobReady>, DefaultWorker<E>)>,
 }
@@ -386,15 +386,12 @@ where
 
         // spawn config reader
 
-        handles.push(
-            spawn(async move {
-                self.config_reader
-                    .read()
-                    .await
-                    .expect("config reader shut down")
-            })
-            .abort_handle(),
-        );
+        if let Some(config_reader) = self.config_reader {
+            handles.push(
+                spawn(async move { config_reader.read().await.expect("config reader shut down") })
+                    .abort_handle(),
+            );
+        };
 
         // FIXME: write shutdown handler
         Ok((
@@ -523,7 +520,7 @@ mod tests {
             &Arguments::default(),
             NoopPoller {},
             NoopRecorder(tx),
-            NoopConfigReader {},
+            Some(NoopConfigReader {}),
             NoopExecutor::default(),
         );
 
@@ -546,7 +543,7 @@ mod tests {
             &Arguments::default(),
             NoopPoller {},
             NoopRecorder(tx),
-            NoopConfigReader {},
+            Some(NoopConfigReader {}),
             NoopExecutor::default(),
         );
 
@@ -569,7 +566,7 @@ mod tests {
             &Arguments::default(),
             NoopPoller {},
             NoopRecorder(tx),
-            NoopConfigReader {},
+            Some(NoopConfigReader {}),
             NoopExecutor {
                 runtime: Some(Duration::from_secs(3)),
                 ..Default::default()
@@ -596,7 +593,7 @@ mod tests {
             &Arguments::default(),
             NoopPoller {},
             NoopRecorder(tx),
-            NoopConfigReader {},
+            Some(NoopConfigReader {}),
             NoopExecutor {
                 error: true,
                 ..Default::default()
@@ -623,7 +620,7 @@ mod tests {
             &Arguments::default(),
             NoopPoller {},
             NoopRecorder(tx),
-            NoopConfigReader {},
+            Some(NoopConfigReader {}),
             NoopExecutor {
                 panic: true,
                 ..Default::default()
