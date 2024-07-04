@@ -7,6 +7,7 @@ use clap::{arg, Parser};
 use tokio::net::TcpListener;
 use tracing::Level;
 use url::Url;
+use web::ControllerSettings;
 
 mod comms;
 mod config;
@@ -75,6 +76,23 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
         Url::parse(&format!("https:{}", hostname))
             .map_err(|e| format!("failed to parse hostname {hostname}: {e}"))
     }
+}
+
+/// initialize the configuration at start, if the configuration is not
+/// available it will crash the server immediately. Subsequent updates are
+/// handled by the ConfigPoller.
+async fn init_config(
+    db: &StateDatabase,
+    settings: &ControllerSettings,
+) -> Result<(), Box<dyn Error>> {
+    read_config::read_config(db, settings).await?;
+    // purge all jobs recorded as running since the scheduler is only now
+    // initializing and no jobs can be running.
+    let n_rows = db.reset().await?;
+    if n_rows > 0 {
+        tracing::info!("Reset {} lorries", n_rows);
+    }
+    Ok(())
 }
 
 #[tokio::main]
@@ -162,19 +180,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let mut tracker: Option<scheduler::Tracker> = None;
 
-    // initialize the configuration at start, if the configuration is not
-    // available it will crash the server immediately. Subsequent updates are
-    // handled by the ConfigPoller.
     if args.poll_config.is_some_and(|poll| poll)
         && (args.process_jobs.is_none() || args.process_jobs.is_some_and(|process| !process))
     {
-        read_config::read_config(&db, &settings).await?;
-        // purge all jobs recorded as running since the scheduler is only now
-        // initializing and no jobs can be running.
-        let n_rows = db.reset().await?;
-        if n_rows > 0 {
-            tracing::info!("Reset {} lorries", n_rows);
-        }
+        tracing::info!("Running standalone config poller");
+        init_config(&db, &settings).await?;
         let db = db.clone();
         let settings = settings.clone();
         tokio::task::spawn(async move {
@@ -185,6 +195,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
             reader.read().await.expect("Error refreshing configuration");
         });
     } else if args.process_jobs.is_some_and(|process| process) {
+        let mut config_reader: Option<DBConfigReader> = None;
+        if args.poll_config.is_some_and(|poll| poll) {
+            tracing::info!("Launching config poller with multi-threaded worker");
+            init_config(&db, &settings).await?;
+            config_reader = Some(DBConfigReader(db.clone(), settings.clone()));
+        } else {
+            tracing::info!("Launching standalone multi-threaded worker");
+        };
         let scheduler = scheduler::Builder::default()
             .username(&config.username.unwrap())
             .hostname(&config.hostname)
@@ -195,7 +213,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 &workerlib_args,
                 DBPoller(db.clone(), settings.clone()),
                 DBRecorder(db.clone()),
-                DBConfigReader(db.clone(), settings.clone()),
+                config_reader,
                 DefaultExecutor {},
             );
         let (_, _tracker) = scheduler.schedule_all().await?;
@@ -203,6 +221,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     if args.enable_http.is_some_and(|http| http) {
+        tracing::info!("Launching http server listening on port {}", config.port);
         let app = web::app(
             db.into(),
             settings.clone(),
