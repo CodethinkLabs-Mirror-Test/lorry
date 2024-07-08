@@ -158,7 +158,6 @@ impl StateDatabase {
                     last_attempted: comms::TimeStamp::new(l.last_attempted),
                     interval: comms::Interval::new(l.interval),
                     lorry_timeout: comms::Interval::new(l.lorry_timeout),
-                    disk_usage: l.disk_usage.map(comms::DiskUsage::new),
                     last_run_exit: l.last_run_exit,
                     last_run_error: l.last_run_error,
                     purge_from_before: comms::TimeStamp::new(l.purge_from_before), //TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
@@ -286,7 +285,6 @@ LIMIT 1
                 last_attempted: comms::TimeStamp::new(l.last_attempted),
                 interval: comms::Interval::new(l.interval),
                 lorry_timeout: comms::Interval::new(l.lorry_timeout),
-                disk_usage: l.disk_usage.map(comms::DiskUsage::new),
                 last_run_exit: l.last_run_exit,
                 last_run_error: l.last_run_error,
                 purge_from_before: comms::TimeStamp::new(l.purge_from_before),
@@ -309,9 +307,8 @@ WITH running_jobs AS (
 UPDATE jobs
 SET
     exit = -1,
-    disk_usage = 0,
     output = 'job was was not completed due to an internal error'
-WHERE job_id IN running_jobs;
+WHERE id IN running_jobs;
 
 UPDATE lorries
 SET
@@ -350,7 +347,6 @@ WHERE running_job IS NOT NULL;
             last_attempted: comms::TimeStamp::new(l.last_attempted),
             interval: comms::Interval::new(l.interval),
             lorry_timeout: comms::Interval::new(l.lorry_timeout),
-            disk_usage: l.disk_usage.map(comms::DiskUsage::new),
             last_run_exit: l.last_run_exit,
             last_run_error: l.last_run_error,
             purge_from_before: comms::TimeStamp::new(l.purge_from_before),
@@ -433,15 +429,12 @@ WHERE running_job IS NOT NULL;
     pub(crate) async fn get_individual_job_records(
         &self,
     ) -> Result<Vec<list_jobs::JobResult>, sqlx::Error> {
-        sqlx::query!("SELECT job_id, path, exit,host ,disk_usage FROM jobs ORDER BY started DESC")
+        sqlx::query!("SELECT id, path, exit, host FROM jobs ORDER BY started DESC")
             .map(|r| list_jobs::JobResult {
-                id: comms::JobId::new(r.job_id),
+                id: comms::JobId::new(r.id),
                 path: r.path,
                 exit_status: r.exit.map_or(comms::JobExitStatus::Running, |c| {
-                    comms::JobExitStatus::Finished(comms::JobFinishedResults {
-                        exit_code: c,
-                        disk_usage: comms::DiskUsage::new(r.disk_usage.unwrap_or(0)),
-                    })
+                    comms::JobExitStatus::Finished(comms::JobFinishedResults { exit_code: c })
                 }),
                 host: r.host,
             })
@@ -491,9 +484,9 @@ WHERE running_job IS NOT NULL;
         mirror_path: &str,
     ) -> Result<Vec<models::Job>, sqlx::Error> {
         // FIXME: Add support for pagination
-        sqlx::query!("SELECT job_id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY started DESC LIMIT 500 ", mirror_path)
+        sqlx::query!("SELECT id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY started DESC LIMIT 500 ", mirror_path)
             .map(|r| models::Job {
-                id: r.job_id,
+                id: r.id,
                 path: r.path,
                 started: r.started,
                 ended: r.ended,
@@ -511,19 +504,19 @@ WHERE running_job IS NOT NULL;
     ) -> Result<Option<models::Job>, sqlx::Error> {
         // FIXME: Add support for pagination
         sqlx::query!(
-            "SELECT job_id, path, started, ended, exit, output FROM jobs WHERE job_id = ?",
+            "SELECT id, path, started, ended, exit, output FROM jobs WHERE id = ?",
             job_id
         )
         .fetch_one(&self.0)
         .await
         .map(|r| {
             Some(models::Job {
-                id: r.job_id,
+                id: r.id,
                 path: r.path,
                 started: r.started,
                 ended: r.ended,
                 exit_code: r.exit,
-                output: Some(r.output),
+                output: r.output,
             })
         })
     }
@@ -563,46 +556,42 @@ WHERE running_job IS NOT NULL;
         let result = sqlx::query!(
             r#"
 
-    UPDATE lorries SET
-        running_job = (SELECT job_id FROM next_job_id)
-    WHERE
-        path = ?;
-
     INSERT INTO jobs (
-        job_id,
         host,
         pid,
         started,
         updated,
-        kill,
         path,
         output
     ) VALUES (
-        (SELECT job_id FROM next_job_id), 
         ?,
         ?,
         STRFTIME('%s', 'NOW'), 
         STRFTIME('%s', 'NOW'),
-        0,
         ?,
         ''
-    );
-
-    SELECT job_id FROM next_job_id;
-
-    UPDATE next_job_id SET
-        job_id = (SELECT job_id FROM next_job_id) + 1;
-
+    ) RETURNING id;
             "#,
-            path,
             hostname,
             process_id,
-            path
+            path,
         )
         .fetch_one(&mut *tx)
         .await?;
+        sqlx::query!(
+            r#"
+    UPDATE lorries SET
+        running_job = ?
+    WHERE
+        path = ?;
+            "#,
+            result.id,
+            path,
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
-        Ok(result.job_id.unwrap())
+        Ok(result.id)
     }
 
     /// Record a job's result status within a transaction after issuing a job
@@ -625,10 +614,9 @@ WHERE running_job IS NOT NULL;
             output = ?,
             updated = STRFTIME('%s', 'NOW'),
             exit = ?,
-            ended = STRFTIME('%s', 'NOW'),
-            disk_usage = 0
+            ended = STRFTIME('%s', 'NOW')
     WHERE
-        job_id = ?;
+        id = ?;
 
     UPDATE lorries
         SET
@@ -640,8 +628,7 @@ WHERE running_job IS NOT NULL;
                     STRFTIME('%s', 'NOW') 
                     ELSE last_successful_run
                 END,
-            last_run_error = ?,
-            disk_usage = 0
+            last_run_error = ?
         WHERE
             path = ?;
 "#,
@@ -670,7 +657,7 @@ WHERE running_job IS NOT NULL;
 #[derive(sqlx::FromRow)]
 #[allow(dead_code)]
 pub(crate) struct JobRow {
-    job_id: comms::JobId,
+    id: comms::JobId,
     #[allow(unused)]
     host: String,
     #[allow(unused)]
@@ -684,8 +671,6 @@ pub(crate) struct JobRow {
     path: comms::LorryPath,
     #[allow(unused)]
     exit: Option<i64>,
-    #[allow(unused)]
-    disk_usage: Option<i64>,
     //output: todo!()
 }
 
@@ -706,7 +691,6 @@ struct LorriesRow {
     pub interval: comms::Interval,
     pub lorry_timeout: comms::Interval,
     pub last_run_exit: Option<i64>,
-    pub disk_usage: Option<comms::DiskUsage>,
     pub last_run_error: Option<String>, //TODO should probably get its own type
     pub purge_from_before: comms::TimeStamp,
     pub priority: bool,
@@ -744,7 +728,7 @@ impl From<LorriesRow> for LorryEntry {
             interval: value.interval,
             lorry_timeout: value.lorry_timeout,
             last_run_results: if let Some(e) = value.last_run_exit {
-                comms::JobExitStatus::Finished(comms::JobFinishedResults{ exit_code:e, disk_usage: value.disk_usage.expect("If this panics then our DB operatiomns have failed to update these together, which they always should be!") })
+                comms::JobExitStatus::Finished(comms::JobFinishedResults { exit_code: e })
             } else {
                 comms::JobExitStatus::Running //or, technically, has not been run yet
             },

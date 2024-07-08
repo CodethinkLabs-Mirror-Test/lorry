@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT job_id, path, exit,host ,disk_usage FROM jobs ORDER BY started DESC",
+  "query": "SELECT id, path, exit, host FROM jobs ORDER BY started DESC",
   "describe": {
     "columns": [
       {
-        "name": "job_id",
+        "name": "id",
         "ordinal": 0,
         "type_info": "Int64"
       },
@@ -22,11 +22,6 @@
         "name": "host",
         "ordinal": 3,
         "type_info": "Text"
-      },
-      {
-        "name": "disk_usage",
-        "ordinal": 4,
-        "type_info": "Int64"
       }
     ],
     "parameters": {
@@ -36,9 +31,8 @@
       false,
       false,
       true,
-      false,
-      true
+      false
     ]
   },
-  "hash": "9813cad03f6ee48c7ac82ffe741722f555c4f25077191b6f0de74247116f2631"
+  "hash": "fdfd42e2f433795857196f86d7b4a753186a8c0d463eecab5e55e313b8e9c7e7"
 }
