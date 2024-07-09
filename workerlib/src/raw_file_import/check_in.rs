@@ -40,6 +40,16 @@ pub enum CheckInError {
     ImportProcessFailed,
 }
 
+impl CheckInError {
+    /// return the underlying status code if applicable
+    pub fn status(&self) -> Option<i32> {
+        match self {
+            CheckInError::CouldNotGetPointerToFile(e) => e.status(),
+            _ => None,
+        }
+    }
+}
+
 /// Passes the commands to git lfs to import the file specified by `raw-file` into LFS for the repo at `gitdir`.
 /// * `raw_file` - the path to the downloaded file to check in
 ///

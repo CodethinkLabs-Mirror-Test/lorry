@@ -247,10 +247,7 @@ mod tests {
                 last_attempted: TimeStamp::new(0),
                 interval: Interval(0),
                 lorry_timeout: Interval(10), // 10s timeout
-                last_run_results: JobExitStatus::Finished(JobFinishedResults {
-                    exit_code: -1,
-                    disk_usage: DiskUsage::new(0),
-                }),
+                last_run_results: JobExitStatus::Finished(JobFinishedResults { exit_code: -1 }),
                 last_run_error: None,
                 purge_before: TimeStamp::new(0),
                 priority: false,

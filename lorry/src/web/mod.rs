@@ -58,6 +58,10 @@ pub struct ControllerSettings {
 
     pub log_level: Option<Level>,
     pub n_threads: usize,
+    /// hostname of this system as resolved at startup
+    pub hostname: String,
+    /// the currently running process id
+    pub current_pid: u32,
 }
 
 //TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...

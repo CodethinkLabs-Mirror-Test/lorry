@@ -46,6 +46,7 @@ askama_axum = { version = "0.4.0", features = ["serde-json"] }
 work-queue = "0.1.4"
 axum-macros = "0.4.1"
 async-trait = "0.1.80"
+hostname = "0.4.0"
 #opentelemetry = "0.19.0"
 #tracing-opentelemetry = "0.19.0"
 #opentelemetry-jaeger = "0.18.0"

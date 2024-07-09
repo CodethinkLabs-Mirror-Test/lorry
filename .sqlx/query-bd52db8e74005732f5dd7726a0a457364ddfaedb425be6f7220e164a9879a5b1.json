@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "\n\n    INSERT INTO jobs (\n        host,\n        pid,\n        started,\n        updated,\n        path,\n        output\n    ) VALUES (\n        ?,\n        ?,\n        STRFTIME('%s', 'NOW'), \n        STRFTIME('%s', 'NOW'),\n        ?,\n        ''\n    ) RETURNING id;\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Int64"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bd52db8e74005732f5dd7726a0a457364ddfaedb425be6f7220e164a9879a5b1"
+}

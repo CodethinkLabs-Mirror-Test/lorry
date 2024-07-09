@@ -26,8 +26,6 @@ pub enum JobExitStatus {
 pub struct JobFinishedResults {
     /// The exit code the job finished with
     pub exit_code: i64,
-    /// The space on disk the internal repos take up
-    pub disk_usage: DiskUsage,
 }
 
 #[derive(Serialize, Deserialize, Debug)]

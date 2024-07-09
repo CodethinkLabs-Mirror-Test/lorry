@@ -149,6 +149,7 @@ pub enum MirroringError {
         source: std::io::Error,
         from: InternalGitDirectory,
         to: PathBuf,
+        // FIXME: Why is this recursive?
         mirror_error: Box<MirroringError>,
     },
 
@@ -166,6 +167,62 @@ pub enum MirroringError {
     /// While ths parser can handle this type of lorry specification, the mirroring function does not support it (yet).
     #[error("This lorry type (probably tarball) cannot be handled by the executable.")]
     LorryTypeNotImplemented,
+}
+
+impl MirroringError {
+    /// return the underlying status code from the error if the error is the
+    /// result of an command execution failure otherwise return nothing.
+    #[allow(clippy::collapsible_match)]
+    pub fn status(&self) -> Option<i32> {
+        match self {
+            MirroringError::FailedToEnsureRepo(e) => match e {
+                errors::EnsureGitRepoError::CouldNotInitializeRepo {
+                    source,
+                    location: _,
+                } => source.status(),
+                _ => None,
+            },
+            MirroringError::GitMirrorFailed(e) => match e {
+                errors::GitMirrorError::CouldNotFetch {
+                    source,
+                    upstream: _,
+                } => source.status(),
+                errors::GitMirrorError::Command(e) => e.status(),
+                _ => None,
+            },
+            MirroringError::RawFileMirrorFailed(e) => match e {
+                errors::RawFileMirrorError::CouldNotInstallLFS(e) => e.status(),
+                errors::RawFileMirrorError::CouldNotWriteConfig(e) => e.status(),
+                errors::RawFileMirrorError::CouldNotRemoveUnneededFiles { source } => {
+                    source.status()
+                }
+                errors::RawFileMirrorError::CheckInFailed {
+                    source,
+                    repo: _,
+                    file: _,
+                } => source.status(),
+                _ => None,
+            },
+            MirroringError::CouldNotPrepareRepos(e) => match e {
+                errors::WorkspaceSetupError::CouldNotEnsureTempRepo(e) => match e {
+                    errors::EnsureGitRepoError::CouldNotInitializeRepo {
+                        source,
+                        location: _,
+                    } => source.status(),
+                    errors::EnsureGitRepoError::CouldNotCreateRepoFolder { source: _ } => todo!(),
+                },
+                _ => None,
+            },
+            MirroringError::DownstreamPushFailed(e) => match e {
+                PushToMirrorError::CouldNotInitializeRepo { source } => source.status(),
+                PushToMirrorError::CouldNotPush { source } => source.status(),
+                _ => None,
+            },
+            MirroringError::CouldNotRepack { source, repo: _ } => source.status(),
+            MirroringError::CouldNotCreateWorkingArea { source: _, path: _ } => None,
+            _ => None,
+        }
+    }
 }
 
 /// Mirrors a single lorry specification.
