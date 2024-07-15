@@ -16,6 +16,8 @@ pub mod lorry_specs;
 ///Handles mirroring random files from upstream that are not checked into some VCS.
 mod raw_file_import;
 
+mod lfs;
+
 /// The various errors that can be thrown during a mirroring operation
 pub mod errors;
 
