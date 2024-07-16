@@ -17,6 +17,7 @@ pub mod lorry_specs;
 mod raw_file_import;
 
 mod lfs;
+mod workspace;
 
 /// The various errors that can be thrown during a mirroring operation
 pub mod errors;
