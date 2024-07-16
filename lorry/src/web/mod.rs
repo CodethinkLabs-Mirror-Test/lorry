@@ -68,7 +68,7 @@ pub struct ControllerSettings {
 /// Constructs the components of a fully-functioning controller system.
 /// * `db_url` - connect to a database at this location as the backing store. Currently, this can only handle SQLite database files.
 /// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration of the mirrors;
-/// rather, it is the data necessary to fetch the mirroring configuration later.
+///   rather, it is the data necessary to fetch the mirroring configuration later.
 pub async fn app(
     pool: Arc<StateDatabase>,
     app_settings: ControllerSettings,

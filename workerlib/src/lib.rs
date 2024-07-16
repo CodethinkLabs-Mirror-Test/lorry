@@ -412,7 +412,7 @@ async fn push_to_mirror_server(
             ))
             .arg("push")
             .arg("--tags")
-            .arg(&url_to_push_to.to_string())
+            .arg(url_to_push_to.to_string())
             .arg(ref_name.clone())
             .execute(active_repo)
             .await;
