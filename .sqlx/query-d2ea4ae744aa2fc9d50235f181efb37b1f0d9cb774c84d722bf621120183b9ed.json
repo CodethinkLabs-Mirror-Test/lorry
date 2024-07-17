@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY started DESC LIMIT 500 ",
+  "query": "SELECT id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY id DESC LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -40,5 +40,5 @@
       true
     ]
   },
-  "hash": "03ef91bdf6aed94b723f77f48af8147514a7b2f54496d739d7699fef84428d1c"
+  "hash": "d2ea4ae744aa2fc9d50235f181efb37b1f0d9cb774c84d722bf621120183b9ed"
 }
