@@ -477,7 +477,6 @@ where
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
 
     use async_trait::async_trait;
@@ -516,7 +515,7 @@ mod tests {
         }
     }
 
-    struct NoopPoller;
+    struct NoopPoller(Option<Sender<bool>>);
 
     #[async_trait]
     impl JobPoller for NoopPoller {
@@ -563,16 +562,21 @@ mod tests {
         }
 
         async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>> {
+            if let Some(chan) = &self.0 {
+                chan.send(true).await.unwrap();
+            }
             Ok(())
         }
     }
 
-    struct NoopRecorder(Sender<(ThreadId, bool)>);
+    struct NoopRecorder(Option<Sender<(ThreadId, bool)>>);
 
     #[async_trait]
     impl Recorder for NoopRecorder {
         async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
-            self.0.send((result.0, result.2.is_some())).await.unwrap();
+            if let Some(chan) = &self.0 {
+                chan.send((result.0, result.2.is_some())).await.unwrap();
+            }
             Ok(())
         }
     }
@@ -592,8 +596,8 @@ mod tests {
 
         let scheduler = Builder::default().threads(1).build(
             &Arguments::default(),
-            NoopPoller {},
-            NoopRecorder(tx),
+            NoopPoller(None),
+            NoopRecorder(Some(tx)),
             Some(NoopConfigReader {}),
             NoopExecutor::default(),
         );
@@ -615,8 +619,8 @@ mod tests {
 
         let scheduler = Builder::default().threads(3).build(
             &Arguments::default(),
-            NoopPoller {},
-            NoopRecorder(tx),
+            NoopPoller(None),
+            NoopRecorder(Some(tx)),
             Some(NoopConfigReader {}),
             NoopExecutor::default(),
         );
@@ -638,8 +642,8 @@ mod tests {
 
         let scheduler = Builder::default().threads(3).build(
             &Arguments::default(),
-            NoopPoller {},
-            NoopRecorder(tx),
+            NoopPoller(None),
+            NoopRecorder(Some(tx)),
             Some(NoopConfigReader {}),
             NoopExecutor {
                 runtime: Some(Duration::from_secs(3)),
@@ -665,8 +669,8 @@ mod tests {
 
         let scheduler = Builder::default().threads(3).build(
             &Arguments::default(),
-            NoopPoller {},
-            NoopRecorder(tx),
+            NoopPoller(None),
+            NoopRecorder(Some(tx)),
             Some(NoopConfigReader {}),
             NoopExecutor {
                 error: true,
@@ -692,8 +696,8 @@ mod tests {
 
         let scheduler = Builder::default().threads(3).build(
             &Arguments::default(),
-            NoopPoller {},
-            NoopRecorder(tx),
+            NoopPoller(None),
+            NoopRecorder(Some(tx)),
             Some(NoopConfigReader {}),
             NoopExecutor {
                 panic: true,
@@ -705,5 +709,30 @@ mod tests {
         tokio::time::timeout(Duration::from_millis(500), rx.recv())
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn scheduler_graceful_shutdown() -> Result<(), Box<dyn std::error::Error>> {
+        let (tx, mut rx) = channel::<bool>(1);
+        let scheduler = Builder::default()
+            .threads(3)
+            .poller_interval(Duration::from_millis(100))
+            .build(
+                &Arguments::default(),
+                NoopPoller(Some(tx)),
+                NoopRecorder(None),
+                Some(NoopConfigReader {}),
+                NoopExecutor::default(),
+            );
+
+        let (shutdown, _tracker) = scheduler.schedule_all().await?;
+
+        shutdown.shutdown().await;
+
+        let shutdown_val = rx.recv().await.unwrap();
+
+        assert!(shutdown_val == true);
+
+        Ok(())
     }
 }
