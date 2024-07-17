@@ -7,17 +7,6 @@ use thiserror::Error;
 
 use crate::Arguments;
 
-pub(crate) fn should_check_certificates(
-    global_check_certificates: bool,
-    per_lorry_check_certificates: bool,
-) -> bool {
-    global_check_certificates && per_lorry_check_certificates
-}
-
-pub(crate) fn missing_or_empty(file_destination: &Path) -> Result<bool, std::io::Error> {
-    Ok(!file_destination.is_file() || file_destination.metadata()?.len() == 0)
-}
-
 #[derive(Error, Debug)]
 pub enum FileDownloadError {
     #[error("Could not open the file")]
@@ -60,18 +49,8 @@ pub(crate) async fn download_file(
         .and_then(|_| handle.fail_on_error(true))
         .and_then(|_| handle.max_redirections(arguments.maximum_redirects))
         .and_then(|_| handle.follow_location(arguments.maximum_redirects > 0))
-        .and_then(|_| {
-            handle.ssl_verify_peer(should_check_certificates(
-                arguments.check_ssl_certificates,
-                check_certs,
-            ))
-        })
-        .and_then(|_| {
-            handle.ssl_verify_host(should_check_certificates(
-                arguments.check_ssl_certificates,
-                check_certs,
-            ))
-        })
+        .and_then(|_| handle.ssl_verify_peer(arguments.check_ssl_certificates && check_certs))
+        .and_then(|_| handle.ssl_verify_host(arguments.check_ssl_certificates && check_certs))
         .and_then(|_| {
             handle.write_function(
                 // This causes the function to signal an error becuase 0 bytes have been written.

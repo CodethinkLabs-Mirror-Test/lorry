@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::io::Error as IoError;
 use std::path::Path;
 
-use crate::common::FileDownloadError;
+use crate::download::FileDownloadError;
 use crate::Arguments;
 use crate::{
-    common::download_file,
+    download::download_file,
     lorry_specs::{MultipleRawFiles, RawFileURLMapping},
 };
 
@@ -15,11 +15,11 @@ use walkdir::{Error as WalkDirError, WalkDir};
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("Download error: {0}")]
-    DownloadError(#[from] FileDownloadError),
+    Download(#[from] FileDownloadError),
     #[error("FS error: {0}")]
-    FSError(#[from] WalkDirError),
+    FS(#[from] WalkDirError),
     #[error("IO Error: {0}")]
-    IoError(#[from] IoError),
+    Io(#[from] IoError),
 }
 /// Either a remote URL or a local file
 enum FileEntry {

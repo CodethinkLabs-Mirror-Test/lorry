@@ -3,10 +3,7 @@ use lorry_specs::GCOptions;
 use std::path::PathBuf;
 use tracing::Level;
 
-///Handles the internal local repos and carries out A/B switching so that there is always a stable copy
-// mod a_b_switching;
-/// Some common methods that are used in various places but are not tightly bound to any one caller conceptually, like debug.
-mod common;
+mod download;
 ///Handles mirroring upstream git repos
 mod git_mirror;
 
@@ -414,10 +411,7 @@ pub async fn try_mirror(
             git_mirror::Fetch {
                 git_repo: workspace,
                 target_url: downstream_url.as_ref(),
-                check_certificates: common::should_check_certificates(
-                    arguments.check_ssl_certificates,
-                    *check_ssl_certificates,
-                ),
+                check_certificates: arguments.check_ssl_certificates && *check_ssl_certificates,
                 lfs: *lfs,
                 use_git_binary: arguments.use_git_binary,
                 n_pack_threads: arguments.pack_threads,
@@ -430,10 +424,7 @@ pub async fn try_mirror(
             git_mirror::Fetch {
                 git_repo: workspace,
                 target_url: url,
-                check_certificates: common::should_check_certificates(
-                    arguments.check_ssl_certificates,
-                    *check_ssl_certificates,
-                ),
+                check_certificates: arguments.check_ssl_certificates && *check_ssl_certificates,
                 lfs: *lfs,
                 use_git_binary: arguments.use_git_binary,
                 n_pack_threads: arguments.pack_threads,
@@ -499,9 +490,15 @@ pub async fn try_mirror(
         return Ok(());
     }
 
-    push_to_mirror_server(lorry_details, lorry_name, downstream_url, workspace, arguments)
-        .await
-        .map_err(MirroringError::DownstreamPushFailed)?;
+    push_to_mirror_server(
+        lorry_details,
+        lorry_name,
+        downstream_url,
+        workspace,
+        arguments,
+    )
+    .await
+    .map_err(MirroringError::DownstreamPushFailed)?;
 
     Ok(())
 }
