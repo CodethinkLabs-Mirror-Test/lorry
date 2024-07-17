@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
+use std::io::Error as IoError;
 use std::path::Path;
 
+use crate::common::FileDownloadError;
 use crate::Arguments;
 use crate::{
     common::download_file,
@@ -8,10 +10,17 @@ use crate::{
 };
 
 use relative_path::RelativePathBuf;
-use walkdir::WalkDir;
+use walkdir::{Error as WalkDirError, WalkDir};
 
-mod error;
-
+#[derive(thiserror::Error, Debug)]
+pub enum Error {
+    #[error("Download error: {0}")]
+    DownloadError(#[from] FileDownloadError),
+    #[error("FS error: {0}")]
+    FSError(#[from] WalkDirError),
+    #[error("IO Error: {0}")]
+    IoError(#[from] IoError),
+}
 /// Either a remote URL or a local file
 enum FileEntry {
     Metadata(std::fs::Metadata),
@@ -63,7 +72,8 @@ impl FileTree {
     }
 }
 
-/// import raw file definitions
+/// Importer is used to download raw files from various places on the
+/// internet and import them into a directory which is tracked with Git LFS.
 pub struct Importer(MultipleRawFiles);
 
 impl Importer {
@@ -78,7 +88,7 @@ impl Importer {
     /// FIXME: This operation is single threaded and one slow host will cause
     /// the entire operation to hang.
     /// NOTE: Empty directories are ignored since they're ignored in Git.
-    pub async fn ensure(self, work_dir: &Path, args: &Arguments) -> Result<bool, error::Error> {
+    pub async fn ensure(self, work_dir: &Path, args: &Arguments) -> Result<bool, Error> {
         let current_tree = FileTree::from_path(work_dir)?;
         let desired_tree = FileTree::from_urls(self.0.urls.as_slice());
         if current_tree.eq(&desired_tree) {
