@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use tracing::Level;
 
 mod download;
-///Handles mirroring upstream git repos
-mod git_mirror;
+
+/// Fetch git sources into a workspace
+mod fetch;
 
 ///Representation of `.lorry` specification files
 pub mod lorry_specs;
@@ -30,6 +31,8 @@ use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 // use a_b_switching::InternalGitDirectory;
 pub use lorry_specs::extract_lorry_specs;
 pub use lorry_specs::LorrySpec;
+
+use crate::fetch::GitMirrorError;
 
 pub const DEFAULT_BRANCH_NAME: &str = "main";
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
@@ -110,7 +113,7 @@ pub enum WhenToOperate {
 pub enum MirroringError {
     /// The upstream was a git repo. There was an error pulling from the remote.
     #[error("Failed to mirror git repo")]
-    GitMirrorFailed(git_mirror::GitMirrorError),
+    GitMirrorFailed(fetch::GitMirrorError),
 
     /// There was an error when pushing to the downstream mirror git repo.
     #[error("Failed to push to remote")]
@@ -150,11 +153,11 @@ impl MirroringError {
     pub fn status(&self) -> Option<i32> {
         match self {
             MirroringError::GitMirrorFailed(e) => match e {
-                errors::GitMirrorError::CouldNotFetch {
+                GitMirrorError::CouldNotFetch {
                     source,
                     upstream: _,
                 } => source.status(),
-                errors::GitMirrorError::Command(e) => e.status(),
+                GitMirrorError::Command(e) => e.status(),
                 _ => None,
             },
 
@@ -408,7 +411,7 @@ pub async fn try_mirror(
             gc: _,
         }) => {
             tracing::info!("Ensuring local mirror is consistent with downstream");
-            git_mirror::Fetch {
+            fetch::Fetch {
                 git_repo: workspace,
                 target_url: downstream_url.as_ref(),
                 check_certificates: arguments.check_ssl_certificates && *check_ssl_certificates,
@@ -421,7 +424,7 @@ pub async fn try_mirror(
             .map_err(MirroringError::GitMirrorFailed)?;
 
             tracing::info!("Fetching upstream  repository data to local mirror");
-            git_mirror::Fetch {
+            fetch::Fetch {
                 git_repo: workspace,
                 target_url: url,
                 check_certificates: arguments.check_ssl_certificates && *check_ssl_certificates,
