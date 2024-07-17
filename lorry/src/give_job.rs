@@ -14,19 +14,29 @@ use async_trait::async_trait;
 use workerlib::lorry_specs::SingleLorry;
 
 /// issue a job for the given lorry
-/// FIXME: this operation needs to be moved into a transaction
 pub async fn issue_job(
     db: &state_db::StateDatabase,
     lorry_row: state_db::LorryEntry,
     app_settings: &ControllerSettings,
 ) -> Result<comms::Job, JobGivingError> {
-    let metadata = get_repo_metadata(&lorry_row)
-        .await
-        .map_err(|e| JobGivingError::FailedToGetUpstreamMetadata(e, lorry_row.path.clone()))?;
     let path = lorry_row.path;
+    // TODO: Due to the desired statelessness of the Lorry controller there is
+    // no way to infer the default branch of a given mirror because we would
+    // have to reach out either to the mirror on disk or the remote repository.
+    //
+    // Wire up the worker side to detect the HEAD of the mirror and then
+    // configure it here. Although the current use case is that of a single
+    // process with full Gitlab access there are security considerations once
+    // split between controllers and workers.
     app_settings
         .downstream
-        .prepare_repo(&path, metadata)
+        .prepare_repo(
+            &path,
+            downstream::RepoMetadata {
+                head: None,
+                description: Some(format!("Mirror: {}", lorry_row.lorry_name)),
+            },
+        )
         .await
         .map_err(|e| JobGivingError::PreparingDownstreamError(e, path.clone()))?;
     let new_job_id = db

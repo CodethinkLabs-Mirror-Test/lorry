@@ -1,8 +1,7 @@
 use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
 use thiserror::Error;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
-
-use crate::InternalGitDirectory;
+use utils::redact::redact;
 
 #[derive(Error, Debug)]
 pub enum GitMirrorError {
@@ -20,8 +19,9 @@ pub enum GitMirrorError {
 
 /// mirrors a git repo by pulling down the upstream.
 pub struct Fetch<'a> {
-    pub git_repo: &'a InternalGitDirectory,
-    pub upstream_url: &'a str,
+    pub git_repo: &'a crate::workspace::Workspace,
+    // URL of the server being fetched from, must be a git compliant URL
+    pub target_url: &'a str,
     pub check_certificates: bool,
     pub lfs: Option<bool>,
     pub use_git_binary: Option<bool>,
@@ -37,7 +37,7 @@ impl<'a> Fetch<'a> {
             format!("pack.threads={}", self.n_pack_threads.unwrap_or(1)).as_str(),
             "fetch",
             "--prune",
-            self.upstream_url,
+            self.target_url,
             "+refs/heads/*:refs/heads/*",
             "+refs/tags/*:refs/tags/*",
         ]);
@@ -47,11 +47,11 @@ impl<'a> Fetch<'a> {
         }
 
         let output =
-            c.execute(&self.git_repo)
+            c.execute(&self.git_repo.0)
                 .await
                 .map_err(|e| GitMirrorError::CouldNotFetch {
                     source: e,
-                    upstream: self.upstream_url.to_owned(),
+                    upstream: self.target_url.to_owned(),
                 })?;
 
         tracing::debug!("git returned: {} {}", output.0, output.1);
@@ -59,7 +59,7 @@ impl<'a> Fetch<'a> {
         if self.lfs.is_some_and(|lfs| lfs) {
             CommandBuilder::new("git")
                 .args(&["lfs", "install", "--local"])
-                .execute(self.git_repo)
+                .execute(self.git_repo.repository_path().as_path())
                 .await?;
             let mut c = CommandBuilder::new("git").args(&[
                 "-c",
@@ -69,20 +69,24 @@ impl<'a> Fetch<'a> {
                 "lfs",
                 "fetch",
                 "--all",
-                self.upstream_url,
+                self.target_url,
             ]);
             if !self.check_certificates {
                 c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
             }
-            c.execute(self.git_repo).await?;
+            c.execute(self.git_repo.repository_path()).await?;
         }
 
         Ok(())
     }
 
     async fn fetch_with_libgit2(&self) -> Result<(), GitMirrorError> {
-        let git_repo_thread = self.git_repo.to_string();
-        let upstream_url_thread = self.upstream_url.to_string();
+        let git_repo_thread = self
+            .git_repo
+            .repository_path()
+            .to_string_lossy()
+            .to_string();
+        let upstream_url_thread = self.target_url.to_string();
         let handle = tokio::task::spawn_blocking(move || {
             let repository = Repository::open(git_repo_thread).unwrap();
             let mut remote = repository.remote_anonymous(&upstream_url_thread).unwrap();
@@ -104,15 +108,15 @@ impl<'a> Fetch<'a> {
         {
             tracing::info!(
                 "fetching repository {} with the git binary into {}",
-                self.upstream_url,
-                self.git_repo.to_string()
+                redact(&self.target_url),
+                self.git_repo.repository_path().to_string_lossy(),
             );
             self.fetch_with_git().await
         } else {
             tracing::info!(
                 "fetching repository {} with libgit2 into {}",
-                self.upstream_url,
-                self.git_repo.to_string()
+                redact(&self.target_url),
+                self.git_repo.repository_path().to_string_lossy(),
             );
             self.fetch_with_libgit2().await
         }

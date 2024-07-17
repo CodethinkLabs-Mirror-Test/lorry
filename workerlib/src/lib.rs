@@ -1,10 +1,10 @@
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
 use lorry_specs::GCOptions;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tracing::Level;
 
 ///Handles the internal local repos and carries out A/B switching so that there is always a stable copy
-mod a_b_switching;
+// mod a_b_switching;
 /// Some common methods that are used in various places but are not tightly bound to any one caller conceptually, like debug.
 mod common;
 ///Handles mirroring upstream git repos
@@ -14,10 +14,9 @@ mod git_mirror;
 pub mod lorry_specs;
 
 ///Handles mirroring random files from upstream that are not checked into some VCS.
-mod raw_file_import;
-
+// mod raw_file_import;
 mod lfs;
-mod workspace;
+pub mod workspace;
 
 /// The various errors that can be thrown during a mirroring operation
 pub mod errors;
@@ -31,7 +30,7 @@ use thiserror::Error;
 use url::Url;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 
-use a_b_switching::InternalGitDirectory;
+// use a_b_switching::InternalGitDirectory;
 pub use lorry_specs::extract_lorry_specs;
 pub use lorry_specs::LorrySpec;
 
@@ -112,21 +111,9 @@ pub enum WhenToOperate {
 #[derive(Error, Debug)]
 #[non_exhaustive]
 pub enum MirroringError {
-    /// There was a problem trying to create an internal repository inside the working area.
-    #[error(transparent)]
-    FailedToEnsureRepo(#[from] a_b_switching::EnsureGitRepoError),
-
     /// The upstream was a git repo. There was an error pulling from the remote.
     #[error("Failed to mirror git repo")]
     GitMirrorFailed(git_mirror::GitMirrorError),
-
-    /// The upstream was a set of raw files. Some error was encountered tryign to check these into the internal LFS repositories.
-    #[error("Failed to mirror raw files")]
-    RawFileMirrorFailed(raw_file_import::RawFileMirrorError),
-
-    /// Failed to set up the A/B switched workspace for this run of lorry.
-    #[error("Could not carry out the A/B switching management operations")]
-    CouldNotPrepareRepos(a_b_switching::create_workspace::WorkspaceSetupError),
 
     /// There was an error when pushing to the downstream mirror git repo.
     #[error("Failed to push to remote")]
@@ -136,7 +123,7 @@ pub enum MirroringError {
     #[error("Could not repack the repo; it is potentially damaged")]
     CouldNotRepack {
         source: CommandExecutionError,
-        repo: InternalGitDirectory,
+        repo: String,
     },
 
     /// There was a problem creating a directory to house the working area of this lorry.
@@ -146,23 +133,6 @@ pub enum MirroringError {
         path: PathBuf,
     },
 
-    /// The mirror failed. When this occurs, lorry tries to take a backup of the failed run's state, hwoever, that operation failed too. Contains the original error.
-    #[error("Mirror failed. We tried to move the failed repo to a backup location but failed")]
-    CouldNotMoveFailedRepoToBackup {
-        source: std::io::Error,
-        from: InternalGitDirectory,
-        to: PathBuf,
-        // FIXME: Why is this recursive?
-        mirror_error: Box<MirroringError>,
-    },
-
-    /// There was an error updating the update count file of the internal working repo.
-    #[error("tried to update the update count file, but failed")]
-    CouldNotUpdateCountFile {
-        source: std::io::Error,
-        file_path: a_b_switching::CountFile,
-    },
-
     /// Indicates that the job exceeded the time it was allocated in the lorry configuration
     #[error("job exceeded the allocated timeout: {seconds}")]
     TimeoutExceeded { seconds: u64 },
@@ -170,6 +140,10 @@ pub enum MirroringError {
     /// While ths parser can handle this type of lorry specification, the mirroring function does not support it (yet).
     #[error("This lorry type (probably tarball) cannot be handled by the executable.")]
     LorryTypeNotImplemented,
+
+    /// An error occurred that originated in the workspace module
+    #[error("Workspace Error: {0}")]
+    WorkspaceError(#[from] workspace::Error),
 }
 
 impl MirroringError {
@@ -178,13 +152,6 @@ impl MirroringError {
     #[allow(clippy::collapsible_match)]
     pub fn status(&self) -> Option<i32> {
         match self {
-            MirroringError::FailedToEnsureRepo(e) => match e {
-                errors::EnsureGitRepoError::CouldNotInitializeRepo {
-                    source,
-                    location: _,
-                } => source.status(),
-                _ => None,
-            },
             MirroringError::GitMirrorFailed(e) => match e {
                 errors::GitMirrorError::CouldNotFetch {
                     source,
@@ -193,29 +160,7 @@ impl MirroringError {
                 errors::GitMirrorError::Command(e) => e.status(),
                 _ => None,
             },
-            MirroringError::RawFileMirrorFailed(e) => match e {
-                errors::RawFileMirrorError::CouldNotInstallLFS(e) => e.status(),
-                errors::RawFileMirrorError::CouldNotWriteConfig(e) => e.status(),
-                errors::RawFileMirrorError::CouldNotRemoveUnneededFiles { source } => {
-                    source.status()
-                }
-                errors::RawFileMirrorError::CheckInFailed {
-                    source,
-                    repo: _,
-                    file: _,
-                } => source.status(),
-                _ => None,
-            },
-            MirroringError::CouldNotPrepareRepos(e) => match e {
-                errors::WorkspaceSetupError::CouldNotEnsureTempRepo(e) => match e {
-                    errors::EnsureGitRepoError::CouldNotInitializeRepo {
-                        source,
-                        location: _,
-                    } => source.status(),
-                    errors::EnsureGitRepoError::CouldNotCreateRepoFolder { source: _ } => todo!(),
-                },
-                _ => None,
-            },
+
             MirroringError::DownstreamPushFailed(e) => match e {
                 PushToMirrorError::CouldNotInitializeRepo { source } => source.status(),
                 PushToMirrorError::CouldNotPush { source } => source.status(),
@@ -226,44 +171,6 @@ impl MirroringError {
             _ => None,
         }
     }
-}
-
-/// Mirrors a single lorry specification.
-///
-/// This pulls the upstream down to the local working area and pushes to the downstream, if required.
-/// In between runs, A/B switching is carried out in the working area to make sure that we do not push a malformed repo to the downstream.
-/// i.e breaking upstream changes will be rejected and not mirrored to the downstream.
-/// This is done by keeping two internal repositories, the most recently-updated one of which may not be modified.
-/// This ensures that no failure during the mirroring operation will put the most up-to-date internal repository in an invalid state.
-///
-/// * `lorry_name` - The name given to the mirror. This is used to find the workspace the mirror is stored in in `lorry`'s working directory.
-///
-/// * `lorry_details` - The specifications of the mirror, such as its remote location, and what form it takes.
-///
-/// * `arguments` - Specifications for how to carry out the mirror, such as the location of the downstream or the logging level.
-pub async fn mirror(
-    lorry_name: &str,
-    lorry_details: &LorrySpec,
-    mirror_server_base_url: &Url,
-    arguments: &Arguments,
-) -> Result<(), MirroringError> {
-    tracing::info!("Getting {}", lorry_name);
-
-    let mut workspace = a_b_switching::prepare_repos(lorry_name, arguments)
-        .await
-        .map_err(MirroringError::CouldNotPrepareRepos)?;
-
-    //TODO break the closure out
-    workspace.run_and_swap(lorry_details, arguments).await?;
-
-    if !arguments.pull_only {
-        //we should push to the mirror server
-        workspace
-            .with_active(lorry_details, mirror_server_base_url, arguments)
-            .await
-            .map_err(MirroringError::DownstreamPushFailed)?;
-    }
-    Ok(())
 }
 
 /// Error thrown if there is a problem updating the external downstream.
@@ -300,15 +207,14 @@ pub enum PushToMirrorError {
 
 ///Once the upstream has been pulled in successfully, we can call this function to push the results up to our downstream
 ///takes the path of the new active repo to push, as well as the details of the lorry (to find the remote URL as well as push options).
+/// TODO: Re-write this like Fetch
 async fn push_to_mirror_server(
     lorry_details: &LorrySpec,
     lorry_name: &str,
-    mirror_server_base_url: &Url,
-    active_repo: &InternalGitDirectory,
+    url_to_push_to: &Url,
+    active_repo: &workspace::Workspace,
     arguments: &Arguments,
 ) -> Result<(), PushToMirrorError> {
-    let url_to_push_to = mirror_server_base_url.join(&format!("{lorry_name}.git"))?;
-
     if url_to_push_to.scheme() == "file" {
         let url_to_push_to = url_to_push_to
             .to_file_path()
@@ -316,6 +222,7 @@ async fn push_to_mirror_server(
         //this repo is bieng pushed to the local filesystem
         //make sure it exists first
         if !url_to_push_to.exists() {
+            // FIXME: this codepath is unused and I believe fundementally broken
             tracing::info!("Creating local repository: {:?}", url_to_push_to);
             CommandBuilder::new("git")
                 .args(&[
@@ -325,7 +232,7 @@ async fn push_to_mirror_server(
                     crate::DEFAULT_BRANCH_NAME,
                     &url_to_push_to.to_string_lossy(),
                 ])
-                .execute(active_repo)
+                .execute(active_repo.repository_path())
                 .await
                 .map_err(|e| PushToMirrorError::CouldNotInitializeRepo { source: e })?;
         }
@@ -340,7 +247,7 @@ async fn push_to_mirror_server(
             if git_spec.lfs.is_some_and(|lfs| lfs) {
                 if let Err(err) = CommandBuilder::new("git")
                     .args(&["lfs", "install", "--local"])
-                    .execute(active_repo)
+                    .execute(active_repo.repository_path())
                     .await
                 {
                     tracing::debug!("worker unable to push lfs objects: {:?}", err);
@@ -366,7 +273,7 @@ async fn push_to_mirror_server(
     }
 
     let mut refs: Vec<String> = Vec::new();
-    let repository = Repository::open(active_repo)?;
+    let repository = Repository::open(active_repo.repository_path())?;
 
     // keep track of any refs that fail to push
     let mut rejected_refs: Vec<String> = Vec::new();
@@ -417,7 +324,7 @@ async fn push_to_mirror_server(
             .arg("--tags")
             .arg(url_to_push_to.to_string())
             .arg(ref_name.clone())
-            .execute(active_repo)
+            .execute(active_repo.repository_path())
             .await;
 
         if let Some(err) = result.err() {
@@ -451,18 +358,38 @@ async fn push_to_mirror_server(
     Ok(())
 }
 
-/// Carry out the mirroring opration within a properly set-up workspace.
+/// Attempt to mirror a repository from an upstream host into the configured
+/// downstream server. NOTE: The only supported downstream configuration is
+/// currently Gitlab.
 ///
-/// Takes in the less up-to-date internal git repo that we are allowed to modify,
-/// and carries out the approprate operations to update the it, depending on the type of repository the upstream takes, indicated by the lorry spec passed.
-/// Also carries out some post-processing (repacking) if required by arguments.
-/// These can also result in errors, not just the core mirror and update operations!
-async fn try_mirror(
+/// Rough outline of the order of operations is:
+///
+/// 1. Attempt to fetch repository data from the downstream into the working
+/// directory of the local mirror.
+///
+/// 2. Fetch the upstream repository on top of the working directory of the
+/// local mirror applying new updates.
+///
+/// 3. Push the local mirror back into the downstream updating it with new
+/// refs.
+///
+/// Fetching the downstream repository initially ensures that Lorry can work
+/// in a stateless environment and will consider the downstream mirror the
+/// source of truth.
+///
+/// This workflow applies to both LFS and normal Git mirrors. In the case of
+/// LFS the raw files are also downloaded into the working directory prior to
+/// running download operations.
+///
+/// In the event that the downstream repository becomes corrupted in someway
+/// the procedure is to delete and reinitialize an empty repository in which
+/// case the upstream mirror will be re-imported from scratch.
+pub async fn try_mirror(
     lorry_details: &LorrySpec,
     lorry_name: &str,
-    temp_repo: &InternalGitDirectory,
+    downstream_url: &url::Url,
+    workspace: &workspace::Workspace,
     arguments: &Arguments,
-    working_dir: &Path,
 ) -> Result<(), MirroringError> {
     let default_gc_options = GCOptions {
         enabled: arguments.repack,
@@ -482,27 +409,50 @@ async fn try_mirror(
             refspecs: _,
             lfs,
             gc: _,
-        }) => git_mirror::Fetch {
-            git_repo: temp_repo,
-            upstream_url: url,
-            check_certificates: common::should_check_certificates(
-                arguments.check_ssl_certificates,
-                *check_ssl_certificates,
-            ),
-            lfs: *lfs,
-            use_git_binary: arguments.use_git_binary,
-            n_pack_threads: arguments.pack_threads,
+        }) => {
+            tracing::info!("Ensuring local mirror is consistent with downstream");
+            git_mirror::Fetch {
+                git_repo: workspace,
+                target_url: downstream_url.as_ref(),
+                check_certificates: common::should_check_certificates(
+                    arguments.check_ssl_certificates,
+                    *check_ssl_certificates,
+                ),
+                lfs: *lfs,
+                use_git_binary: arguments.use_git_binary,
+                n_pack_threads: arguments.pack_threads,
+            }
+            .fetch()
+            .await
+            .map_err(MirroringError::GitMirrorFailed)?;
+
+            tracing::info!("Fetching upstream  repository data to local mirror");
+            git_mirror::Fetch {
+                git_repo: workspace,
+                target_url: url,
+                check_certificates: common::should_check_certificates(
+                    arguments.check_ssl_certificates,
+                    *check_ssl_certificates,
+                ),
+                lfs: *lfs,
+                use_git_binary: arguments.use_git_binary,
+                n_pack_threads: arguments.pack_threads,
+            }
+            .fetch()
+            .await
+            .map_err(MirroringError::GitMirrorFailed)
+            .map(|_| false)
         }
-        .fetch()
-        .await
-        .map_err(MirroringError::GitMirrorFailed)
-        .map(|_| false),
 
         LorrySpec::RawFiles(raw_files) => {
+            eprintln!("FIXME LFS LFS LFS");
+            Ok(false)
+            /*
             raw_file_import::mirror_raw_file_into_lfs(raw_files, working_dir, temp_repo, arguments)
                 .await
                 .map_err(MirroringError::RawFileMirrorFailed)
                 .map(|_| false)
+            */
         }
 
         LorrySpec::Tarball(SingleLorry {
@@ -529,20 +479,29 @@ async fn try_mirror(
                 "pack.windowMemory",
                 final_window_size.clone().as_str(),
             ])
-            .execute(temp_repo)
+            .execute(workspace.repository_path())
             .and_then(|_| async {
                 let mut c = CommandBuilder::new("git").arg("gc");
                 if needs_agressive {
                     c = c.args(&["--aggressive"]);
                 }
-                c.execute(temp_repo).await
+                c.execute(workspace.repository_path()).await
             })
             .await
             .map_err(|e| MirroringError::CouldNotRepack {
                 source: e,
-                repo: temp_repo.clone(),
+                repo: workspace.repository_path().to_string_lossy().to_string(),
             })?;
     }
+
+    if arguments.pull_only {
+        tracing::info!("Configured only to pull into local cache, stopping here");
+        return Ok(());
+    }
+
+    push_to_mirror_server(lorry_details, lorry_name, downstream_url, workspace, arguments)
+        .await
+        .map_err(MirroringError::DownstreamPushFailed)?;
 
     Ok(())
 }

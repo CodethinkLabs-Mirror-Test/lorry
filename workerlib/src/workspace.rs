@@ -1,5 +1,5 @@
 use std::io::Error as IOError;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use git2::{Error as GitError, Repository};
 
@@ -13,15 +13,32 @@ pub enum Error {
 }
 
 /// Initialize the internal Lorry workspace reponsible for holding mirror and
-/// other relavent data.
+/// other relavent data. Workspace also contains a few lightweight methods that
+/// can return data about an existing mirror.
 ///
 /// Directory structure:
 ///
-/// git-repository      # bare repository that contains mirrored upstream code 
+/// git-repository      # bare repository that contains mirrored upstream code
 /// lfs-data            # git worktree containing files synchronized via LFS
-pub struct Workspace(PathBuf);
+#[derive(Debug)]
+pub struct Workspace(pub PathBuf);
 
 impl Workspace {
+    /// Create a new Workspace based on the workdir and Lorry name
+    pub fn new(working_dir: &Path, name: &str) -> Self {
+        Workspace(working_dir.join(name.replace('/', "_")))
+    }
+
+    /// Return the path to the underlying git repository mirror
+    pub fn repository_path(&self) -> PathBuf {
+        self.0.join("git-repository")
+    }
+
+    /// Return the path to the underlying LFS data directory
+    pub fn lfs_data_path(&self) -> PathBuf {
+        self.0.join("lfs-data")
+    }
+
     /// Determine if the workspace appears to have a configured git repository
     /// already setup within.
     fn git_directory_is_initialized(&self) -> bool {
@@ -38,6 +55,18 @@ impl Workspace {
                 false
             }
         })
+    }
+
+    /// return the HEAD of the repository within the workspace, NOTE: If the
+    /// workspace as just initialized then the HEAD will always return None.
+    pub fn head(&self) -> Option<String> {
+        Repository::open(self.0.join("git-repository"))
+            .and_then(|repository| {
+                repository
+                    .head()
+                    .map(|head| head.name().unwrap().to_string())
+            })
+            .ok()
     }
 
     /// Initialize the internal directories of the workspace if they are
