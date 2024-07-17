@@ -31,6 +31,7 @@ pub struct Fetch<'a> {
 impl<'a> Fetch<'a> {
     async fn fetch_with_git(&self) -> Result<(), GitMirrorError> {
         let mut c = CommandBuilder::new("git").args(&[
+            "--bare",
             "-c",
             "gc.autodetach=false",
             "-c",
@@ -46,26 +47,29 @@ impl<'a> Fetch<'a> {
             c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
         }
 
-        let output =
-            c.execute(&self.git_repo.0)
-                .await
-                .map_err(|e| GitMirrorError::CouldNotFetch {
-                    source: e,
-                    upstream: self.target_url.to_owned(),
-                })?;
+        let output = c
+            .execute(&self.git_repo.repository_path())
+            .await
+            .map_err(|e| GitMirrorError::CouldNotFetch {
+                source: e,
+                upstream: self.target_url.to_owned(),
+            })?;
 
         tracing::debug!("git returned: {} {}", output.0, output.1);
-
+        // NOTE: This command uses the repository path of $WORKSPACE/git-repository
+        // and the --work-tree of $WORKSPACE/lfs-data.
         if self.lfs.is_some_and(|lfs| lfs) {
-            CommandBuilder::new("git")
-                .args(&["lfs", "install", "--local"])
-                .execute(self.git_repo.repository_path().as_path())
-                .await?;
             let mut c = CommandBuilder::new("git").args(&[
+                "--bare",
                 "-c",
                 "gc.autodetach=false",
                 "-c",
                 format!("pack.threads={}", self.n_pack_threads.unwrap_or(1)).as_str(),
+                format!(
+                    "--work-tree={}",
+                    self.git_repo.lfs_data_path().to_string_lossy()
+                )
+                .as_str(),
                 "lfs",
                 "fetch",
                 "--all",

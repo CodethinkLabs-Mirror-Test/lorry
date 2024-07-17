@@ -30,8 +30,15 @@ pub struct DefaultExecutor;
 #[async_trait]
 impl Executor for DefaultExecutor {
     async fn run(&self, params: &Params) -> Result<(), MirroringError> {
+        // working area needs to always be an absolute path
+        std::fs::create_dir_all(params.working_area).unwrap();
+        let absolute_working_area = params.working_area.canonicalize().unwrap();
         let workspace =
-            workerlib::workspace::Workspace::new(params.working_area, &params.job.lorry_name);
+            workerlib::workspace::Workspace::new(&absolute_working_area, &params.job.lorry_name);
+        workspace.init_if_missing(matches!(
+            params.job.lorry_spec,
+            workerlib::LorrySpec::RawFiles(_)
+        ))?;
         tracing::info!("workspace initialized: {:?}", workspace);
         let lorry_name = &params.job.lorry_name;
         let downstream_url = params

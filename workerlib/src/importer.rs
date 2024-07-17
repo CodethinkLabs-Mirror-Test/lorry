@@ -12,6 +12,9 @@ use crate::{
 use relative_path::RelativePathBuf;
 use walkdir::{Error as WalkDirError, WalkDir};
 
+/// List of files to ignore when deleting data from the working directory
+const IGNORE_FILES: &'static [&'static str] = &[".gitattributes"];
+
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("Download error: {0}")]
@@ -74,7 +77,7 @@ impl FileTree {
 
 /// Importer is used to download raw files from various places on the
 /// internet and import them into a directory which is tracked with Git LFS.
-pub struct Importer(MultipleRawFiles);
+pub struct Importer(pub MultipleRawFiles);
 
 impl Importer {
     /// Ensure that the file system matches what is desired in the
@@ -96,6 +99,10 @@ impl Importer {
         }
         let mut modified = false;
         for (relative_path, entry) in current_tree.0 {
+            if IGNORE_FILES.contains(&relative_path.to_string().as_str()) {
+                tracing::debug!("ignoring file: {:?}", relative_path);
+                continue;
+            };
             if !desired_tree.0.contains_key(&relative_path) {
                 let absolute_path = relative_path.to_path(work_dir);
                 match entry {

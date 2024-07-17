@@ -2,6 +2,7 @@ use std::io::Error as IOError;
 use std::path::{Path, PathBuf};
 
 use git2::{Error as GitError, Repository};
+use utils::command_wrapper::CommandExecutionError;
 
 /// Error encountered when initilizing a workspace
 #[derive(thiserror::Error, Debug)]
@@ -10,6 +11,8 @@ pub enum Error {
     IOError(#[from] IOError),
     #[error("Workspace Error: Could not initialize repository: {0}")]
     GitError(#[from] GitError),
+    #[error("Error executing Command: {0}")]
+    Command(#[from] CommandExecutionError),
 }
 
 /// Initialize the internal Lorry workspace reponsible for holding mirror and
@@ -20,7 +23,12 @@ pub enum Error {
 ///
 /// git-repository      # bare repository that contains mirrored upstream code
 /// lfs-data            # git worktree containing files synchronized via LFS
-#[derive(Debug)]
+///
+/// NOTE: Workspace methods are not asynchronous because these operations are
+/// all expected to take place on a single worker thread. Depending on the
+/// usage it may be desierable to wrap it in a tokio::Task. Since these are
+/// all IO operations and initialization steps blocking should be minimal.
+#[derive(Clone, Debug)]
 pub struct Workspace(pub PathBuf);
 
 impl Workspace {
@@ -37,6 +45,25 @@ impl Workspace {
     /// Return the path to the underlying LFS data directory
     pub fn lfs_data_path(&self) -> PathBuf {
         self.0.join("lfs-data")
+    }
+
+    /// Configure LFS in the underlying Git repo. NOTE: The repository must
+    /// already be initialized before running this.
+    fn enable_lfs(&self) -> Result<(), Error> {
+        utils::command_wrapper::SyncCommandBuilder::new("git")
+            .args(&["lfs", "install", "--local"])
+            .execute(self.repository_path())?;
+        Ok(())
+    }
+
+    /// Determine if LFS is already setup on this repository by looking at it's
+    /// git configuration file to see if was setup.
+    fn lfs_enabled(&self) -> Result<bool, Error> {
+        let repository = Repository::open(self.repository_path())?;
+        Ok(repository
+            .config()?
+            .get_entry("lfs.repositoryformatversion")
+            .is_ok())
     }
 
     /// Determine if the workspace appears to have a configured git repository
@@ -73,7 +100,7 @@ impl Workspace {
     /// missing otherwise this operation is NOOP. Returns true if the
     /// repository was not already initialized and false if it was setup
     /// already.
-    pub fn init_if_missing(&self) -> Result<bool, Error> {
+    pub fn init_if_missing(&self, enable_lfs: bool) -> Result<bool, Error> {
         [
             self.0.clone(),
             self.0.join("git-repository"),
@@ -84,16 +111,22 @@ impl Workspace {
             tracing::debug!("ensuring directory: {:?} exists", self.0);
             std::fs::create_dir_all(pb.as_path())
         })?;
-        if self.git_directory_is_initialized() {
-            Ok(false)
-        } else {
+        let mut initialized = false;
+        if !self.git_directory_is_initialized() {
             let repository_path = self.0.join("git-repository");
             tracing::info!("Initializing new repository at {:?}", repository_path);
             let repository = Repository::init_bare(repository_path)?;
             // update local config to indicate this repo is managed by Lorry
             repository.config()?.set_bool("lorry.managed", true)?;
-            Ok(true)
+            initialized = true;
         }
+        if enable_lfs {
+            // ensure LFS is setup
+            if !self.lfs_enabled()? {
+                self.enable_lfs()?;
+            }
+        };
+        Ok(initialized)
     }
 }
 
@@ -105,8 +138,17 @@ mod tests {
     pub fn test_workspace_init() {
         let workdir = tempdir().unwrap();
         let workspace = Workspace(workdir.into_path());
-        assert!(workspace.init_if_missing().unwrap());
+        assert!(workspace.init_if_missing(false).unwrap());
         // workspace is already setup so this returns false
-        assert!(!workspace.init_if_missing().unwrap());
+        assert!(!workspace.init_if_missing(false).unwrap());
+    }
+
+    #[test]
+    pub fn test_workspace_init_lfs() {
+        let workdir = tempdir().unwrap();
+        let workspace = Workspace(workdir.into_path());
+        assert!(workspace.init_if_missing(true).unwrap());
+        // workspace is already setup so this returns false
+        assert!(!workspace.init_if_missing(true).unwrap());
     }
 }

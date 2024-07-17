@@ -144,6 +144,12 @@ pub enum MirroringError {
     /// An error occurred that originated in the workspace module
     #[error("Workspace Error: {0}")]
     WorkspaceError(#[from] workspace::Error),
+
+    #[error("LFS Importer Error: {0}")]
+    LFSImporter(#[from] importer::Error),
+
+    #[error("Command Execution Error: {0}")]
+    Command(#[from] CommandExecutionError),
 }
 
 impl MirroringError {
@@ -205,6 +211,63 @@ pub enum PushToMirrorError {
     InvalidRefspec { pattern: String, error: String },
 }
 
+/// LFS Helper useful for initializing and updating LFS repositories
+struct LfsHelper(workspace::Workspace);
+
+impl LfsHelper {
+    async fn commit_all(&self, message: &str) -> Result<(), MirroringError> {
+        // All non-hidden files present in the work-tree of the repository are
+        // added and committed.
+        CommandBuilder::new("git")
+            .args(&[
+                "--bare",
+                &format!("--work-tree={}", self.0.lfs_data_path().to_string_lossy()),
+                "add",
+                "--all",
+            ])
+            .execute(self.0.repository_path())
+            .await?;
+        CommandBuilder::new("git")
+            .args(&[
+                "--bare",
+                &format!("--work-tree={}", self.0.lfs_data_path().to_string_lossy()),
+                "commit",
+                &format!("--message='{}'", message),
+            ])
+            .execute(self.0.repository_path())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn initial_commit(&self) -> Result<(), MirroringError> {
+        // if an LFS repository has no HEAD we assume it's because it has no
+        // commits yet and we will initialize it with an LFS configuration that
+        // tracks all files within
+        if self.0.head().is_some() {
+            tracing::debug!("LFS mirror is already active");
+            return Ok(());
+        }
+        tracing::info!("Initializing LFS mirror for the first time");
+        CommandBuilder::new("git")
+            .args(&[
+                "--bare",
+                &format!("--work-tree={}", self.0.lfs_data_path().to_string_lossy()),
+                "lfs",
+                "track",
+                "./*",
+            ])
+            .execute(self.0.repository_path())
+            .await?;
+        self.commit_all("Lorry Initial Commit").await?;
+        Ok(())
+    }
+
+    pub async fn import_data(&self) -> Result<(), MirroringError> {
+        self.commit_all("Lorry Automated Commit").await?;
+        Ok(())
+    }
+}
+
 ///Once the upstream has been pulled in successfully, we can call this function to push the results up to our downstream
 ///takes the path of the new active repo to push, as well as the details of the lorry (to find the remote URL as well as push options).
 /// TODO: Re-write this like Fetch
@@ -222,19 +285,9 @@ async fn push_to_mirror_server(
         //this repo is bieng pushed to the local filesystem
         //make sure it exists first
         if !url_to_push_to.exists() {
-            // FIXME: this codepath is unused and I believe fundementally broken
+            // TODO: support non-gitlab
             tracing::info!("Creating local repository: {:?}", url_to_push_to);
-            CommandBuilder::new("git")
-                .args(&[
-                    "init",
-                    "--bare",
-                    "-b",
-                    crate::DEFAULT_BRANCH_NAME,
-                    &url_to_push_to.to_string_lossy(),
-                ])
-                .execute(active_repo.repository_path())
-                .await
-                .map_err(|e| PushToMirrorError::CouldNotInitializeRepo { source: e })?;
+            unimplemented!("cannot support local mirror pushing yet");
         }
     }
 
@@ -244,16 +297,6 @@ async fn push_to_mirror_server(
 
     match lorry_details {
         LorrySpec::Git(git_spec) => {
-            if git_spec.lfs.is_some_and(|lfs| lfs) {
-                if let Err(err) = CommandBuilder::new("git")
-                    .args(&["lfs", "install", "--local"])
-                    .execute(active_repo.repository_path())
-                    .await
-                {
-                    tracing::debug!("worker unable to push lfs objects: {:?}", err);
-                }
-            };
-
             if let Some(patterns) = &git_spec.refspecs {
                 for pattern in patterns {
                     tracing::debug!("compiling glob pattern: {}", pattern);
@@ -296,6 +339,8 @@ async fn push_to_mirror_server(
             refs.push(name.to_string());
         }
     }
+
+    tracing::info!("pushing {} refs", refs.len());
 
     // walk through each reference and attempt to push them up one by one, if
     // a reference fails append it's name to the rejected_refs array.
@@ -384,6 +429,8 @@ async fn push_to_mirror_server(
 /// In the event that the downstream repository becomes corrupted in someway
 /// the procedure is to delete and reinitialize an empty repository in which
 /// case the upstream mirror will be re-imported from scratch.
+///
+/// TODO: This code can be factored out better
 pub async fn try_mirror(
     lorry_details: &LorrySpec,
     lorry_name: &str,
@@ -439,14 +486,36 @@ pub async fn try_mirror(
         }
 
         LorrySpec::RawFiles(raw_files) => {
-            eprintln!("FIXME LFS LFS LFS");
+            tracing::info!("Ensuring local mirror is consistent with downstream");
+            fetch::Fetch {
+                git_repo: workspace,
+                target_url: downstream_url.as_ref(),
+                check_certificates: arguments.check_ssl_certificates
+                    && raw_files.check_ssl_certificates,
+                lfs: Some(true),
+                use_git_binary: Some(true), // git binary is mandatory for LFS
+                n_pack_threads: arguments.pack_threads,
+            }
+            .fetch()
+            .await
+            .map_err(MirroringError::GitMirrorFailed)
+            .map(|_| false)?;
+            let file_importer = importer::Importer(raw_files.clone());
+            let helper = LfsHelper(workspace.clone());
+            // initialize the LFS repository if it hasn't been already creating
+            // the first commit which enables tracking of everything within.
+            helper.initial_commit().await?;
+            // download any new raw files
+            let modified = file_importer
+                .ensure(&workspace.lfs_data_path(), arguments)
+                .await?;
+            if modified {
+                // import new data that was just downloaded
+                helper.import_data().await?;
+            } else {
+                tracing::info!("No new files were imported, nothing to do")
+            }
             Ok(false)
-            /*
-            raw_file_import::mirror_raw_file_into_lfs(raw_files, working_dir, temp_repo, arguments)
-                .await
-                .map_err(MirroringError::RawFileMirrorFailed)
-                .map(|_| false)
-            */
         }
 
         LorrySpec::Tarball(SingleLorry {
