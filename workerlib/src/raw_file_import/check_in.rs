@@ -54,7 +54,7 @@ impl CheckInError {
 /// * `raw_file` - the path to the downloaded file to check in
 ///
 /// * `destination` - the relative address to the repository root that the file will be placed into the FLS repository.
-/// This should have been specified as `destination` in the raw-file lorry entry.
+///   This should have been specified as `destination` in the raw-file lorry entry.
 ///
 /// * `gitdir` - the internal repository we are currently operating in.
 pub(crate) async fn check_file_into_lfs(
