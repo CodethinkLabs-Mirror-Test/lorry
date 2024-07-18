@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, path, exit, host FROM jobs ORDER BY started DESC",
+  "query": "SELECT id, path, exit, host FROM jobs ORDER BY id DESC",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "fdfd42e2f433795857196f86d7b4a753186a8c0d463eecab5e55e313b8e9c7e7"
+  "hash": "19dde4ce1d6843e184fd1e5083b6e5d9bbaadd811b49ae418bec437e46243c81"
 }

@@ -429,7 +429,7 @@ WHERE running_job IS NOT NULL;
     pub(crate) async fn get_individual_job_records(
         &self,
     ) -> Result<Vec<list_jobs::JobResult>, sqlx::Error> {
-        sqlx::query!("SELECT id, path, exit, host FROM jobs ORDER BY started DESC")
+        sqlx::query!("SELECT id, path, exit, host FROM jobs ORDER BY id DESC")
             .map(|r| list_jobs::JobResult {
                 id: comms::JobId::new(r.id),
                 path: r.path,
@@ -484,17 +484,20 @@ WHERE running_job IS NOT NULL;
         mirror_path: &str,
     ) -> Result<Vec<models::Job>, sqlx::Error> {
         // FIXME: Add support for pagination
-        sqlx::query!("SELECT id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY started DESC LIMIT 500 ", mirror_path)
-            .map(|r| models::Job {
-                id: r.id,
-                path: r.path,
-                started: r.started,
-                ended: r.ended,
-                exit_code: r.exit,
-                output: None,
-            })
-            .fetch_all(&self.0)
-            .await
+        sqlx::query!(
+            "SELECT id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY id DESC LIMIT 500",
+            mirror_path
+        )
+        .map(|r| models::Job {
+            id: r.id,
+            path: r.path,
+            started: r.started,
+            ended: r.ended,
+            exit_code: r.exit,
+            output: None,
+        })
+        .fetch_all(&self.0)
+        .await
     }
 
     #[tracing::instrument(skip_all)]
