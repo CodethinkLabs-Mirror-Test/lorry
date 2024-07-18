@@ -1,5 +1,6 @@
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
 use lorry_specs::GCOptions;
+use std::path::Path;
 use std::path::PathBuf;
 use tracing::Level;
 
@@ -18,6 +19,8 @@ pub mod workspace;
 
 /// The various errors that can be thrown during a mirroring operation
 pub mod errors;
+
+pub mod git_config;
 
 use futures::TryFutureExt;
 
@@ -72,6 +75,8 @@ pub struct Arguments {
 
     pub use_git_binary: Option<bool>,
     pub pack_threads: Option<usize>,
+
+    pub git_config_path: PathBuf,
 }
 
 impl Default for Arguments {
@@ -89,6 +94,7 @@ impl Default for Arguments {
             log_level: Some(Level::INFO),
             use_git_binary: None,
             pack_threads: None,
+            git_config_path: Path::new(git_config::DEFAULT_GIT_CONFIG_PATH).to_path_buf(),
         }
     }
 }
@@ -215,10 +221,11 @@ pub enum PushToMirrorError {
 struct LfsHelper(workspace::Workspace);
 
 impl LfsHelper {
-    async fn commit_all(&self, message: &str) -> Result<(), MirroringError> {
+    async fn commit_all(&self, message: &str, git_config_path: &str) -> Result<(), MirroringError> {
         // All non-hidden files present in the work-tree of the repository are
         // added and committed.
         CommandBuilder::new("git")
+            .env(&[(crate::git_config::GIT_CONFIG_GLOBAL, git_config_path)])
             .args(&[
                 "--bare",
                 &format!("--work-tree={}", self.0.lfs_data_path().to_string_lossy()),
@@ -228,6 +235,7 @@ impl LfsHelper {
             .execute(self.0.repository_path())
             .await?;
         CommandBuilder::new("git")
+            .env(&[(crate::git_config::GIT_CONFIG_GLOBAL, git_config_path)])
             .args(&[
                 "--bare",
                 &format!("--work-tree={}", self.0.lfs_data_path().to_string_lossy()),
@@ -239,7 +247,7 @@ impl LfsHelper {
         Ok(())
     }
 
-    pub async fn initial_commit(&self) -> Result<(), MirroringError> {
+    pub async fn initial_commit(&self, git_config_path: &str) -> Result<(), MirroringError> {
         // if an LFS repository has no HEAD we assume it's because it has no
         // commits yet and we will initialize it with an LFS configuration that
         // tracks all files within
@@ -249,6 +257,7 @@ impl LfsHelper {
         }
         tracing::info!("Initializing LFS mirror for the first time");
         CommandBuilder::new("git")
+            .env(&[(crate::git_config::GIT_CONFIG_GLOBAL, git_config_path)])
             .args(&[
                 "--bare",
                 &format!("--work-tree={}", self.0.lfs_data_path().to_string_lossy()),
@@ -258,12 +267,14 @@ impl LfsHelper {
             ])
             .execute(self.0.repository_path())
             .await?;
-        self.commit_all("Lorry Initial Commit").await?;
+        self.commit_all("Lorry Initial Commit", git_config_path)
+            .await?;
         Ok(())
     }
 
-    pub async fn import_data(&self) -> Result<(), MirroringError> {
-        self.commit_all("Lorry Automated Commit").await?;
+    pub async fn import_data(&self, git_config_path: &str) -> Result<(), MirroringError> {
+        self.commit_all("Lorry Automated Commit", git_config_path)
+            .await?;
         Ok(())
     }
 }
@@ -465,6 +476,7 @@ pub async fn try_mirror(
                 lfs: *lfs,
                 use_git_binary: arguments.use_git_binary,
                 n_pack_threads: arguments.pack_threads,
+                git_config_path: arguments.git_config_path.clone(),
             }
             .fetch()
             .await
@@ -478,6 +490,7 @@ pub async fn try_mirror(
                 lfs: *lfs,
                 use_git_binary: arguments.use_git_binary,
                 n_pack_threads: arguments.pack_threads,
+                git_config_path: arguments.git_config_path.clone(),
             }
             .fetch()
             .await
@@ -495,6 +508,7 @@ pub async fn try_mirror(
                 lfs: Some(true),
                 use_git_binary: Some(true), // git binary is mandatory for LFS
                 n_pack_threads: arguments.pack_threads,
+                git_config_path: arguments.git_config_path.clone(),
             }
             .fetch()
             .await
@@ -504,14 +518,18 @@ pub async fn try_mirror(
             let helper = LfsHelper(workspace.clone());
             // initialize the LFS repository if it hasn't been already creating
             // the first commit which enables tracking of everything within.
-            helper.initial_commit().await?;
+            helper
+                .initial_commit(&arguments.git_config_path.to_string_lossy())
+                .await?;
             // download any new raw files
             let modified = file_importer
                 .ensure(&workspace.lfs_data_path(), arguments)
                 .await?;
             if modified {
                 // import new data that was just downloaded
-                helper.import_data().await?;
+                helper
+                    .import_data(&arguments.git_config_path.to_string_lossy())
+                    .await?;
             } else {
                 tracing::info!("No new files were imported, nothing to do")
             }
@@ -537,6 +555,10 @@ pub async fn try_mirror(
         tracing::debug!("window size is {}", final_window_size.clone());
 
         CommandBuilder::new("git")
+            .env(&[(
+                crate::git_config::GIT_CONFIG_GLOBAL,
+                &arguments.git_config_path.to_string_lossy(),
+            )])
             .args(&[
                 "config",
                 "pack.windowMemory",

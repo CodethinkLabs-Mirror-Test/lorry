@@ -155,6 +155,15 @@ pub struct Configuration {
     /// clone/fetch related options
     #[serde(default = "Clone::default")]
     pub clone: Clone,
+
+    ///  Email address used as the administrator contact as well as part of
+    ///  the global git configuration.
+    #[serde(default = "default_email")]
+    pub email: String,
+
+    /// Path to the managed git configuration file
+    #[serde(default = "default_git_config_path")]
+    pub git_config_path: PathBuf,
 }
 
 // default configuration values
@@ -188,17 +197,30 @@ fn default_working_area() -> PathBuf {
     PathBuf::from("workd")
 }
 
+fn default_email() -> String {
+    String::from("lorry@example.org")
+}
+
+fn default_git_config_path() -> PathBuf {
+    Path::new(workerlib::git_config::DEFAULT_GIT_CONFIG_PATH).to_path_buf()
+}
+
 pub fn load_str(config: &str) -> Result<Configuration, Error> {
     let mut cfg: Configuration = toml::from_str(config)?;
     // prefer the environment variable over the configuration value
     // if it is present. If the value is not set then crash.
     let gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
+
     if let Some(token) = gitlab_private_token {
         cfg.gitlab_private_token = Some(token);
     }
+
     if cfg.gitlab_private_token.is_none() {
         return Err(Error::RequiredValue("gitlab-private-token".to_string()));
     }
+
+    // resolve the absolute path of the global git config file
+    cfg.git_config_path = std::fs::canonicalize(cfg.git_config_path.as_path())?;
 
     // you cannot specify a private token without a username
     if cfg

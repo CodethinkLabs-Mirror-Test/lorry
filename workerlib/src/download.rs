@@ -151,17 +151,8 @@ mod test {
     fn setup(tmp_path: &Path, maximum_redirects: u32) -> Arguments {
         Arguments {
             working_area: tmp_path.join("working-area"),
-            pull_only: false,
-            verbose_logging: false,
-            repack: false,
-            repack_window_size: "128M".to_string(),
-            keep_multiple_backups: false,
-            push_options: vec![],
-            check_ssl_certificates: false,
             maximum_redirects,
-            log_level: None,
-            use_git_binary: None,
-            pack_threads: None,
+            ..Default::default()
         }
     }
 

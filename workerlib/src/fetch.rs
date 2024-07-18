@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
 use thiserror::Error;
 use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
@@ -26,22 +28,28 @@ pub struct Fetch<'a> {
     pub lfs: Option<bool>,
     pub use_git_binary: Option<bool>,
     pub n_pack_threads: Option<usize>,
+    pub git_config_path: PathBuf,
 }
 
 impl<'a> Fetch<'a> {
     async fn fetch_with_git(&self) -> Result<(), GitMirrorError> {
-        let mut c = CommandBuilder::new("git").args(&[
-            "--bare",
-            "-c",
-            "gc.autodetach=false",
-            "-c",
-            format!("pack.threads={}", self.n_pack_threads.unwrap_or(1)).as_str(),
-            "fetch",
-            "--prune",
-            self.target_url,
-            "+refs/heads/*:refs/heads/*",
-            "+refs/tags/*:refs/tags/*",
-        ]);
+        let mut c = CommandBuilder::new("git")
+            .env(&[(
+                crate::git_config::GIT_CONFIG_GLOBAL,
+                &self.git_config_path.to_string_lossy(),
+            )])
+            .args(&[
+                "--bare",
+                "-c",
+                "gc.autodetach=false",
+                "-c",
+                format!("pack.threads={}", self.n_pack_threads.unwrap_or(1)).as_str(),
+                "fetch",
+                "--prune",
+                self.target_url,
+                "+refs/heads/*:refs/heads/*",
+                "+refs/tags/*:refs/tags/*",
+            ]);
 
         if !self.check_certificates {
             c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
@@ -59,22 +67,27 @@ impl<'a> Fetch<'a> {
         // NOTE: This command uses the repository path of $WORKSPACE/git-repository
         // and the --work-tree of $WORKSPACE/lfs-data.
         if self.lfs.is_some_and(|lfs| lfs) {
-            let mut c = CommandBuilder::new("git").args(&[
-                "--bare",
-                "-c",
-                "gc.autodetach=false",
-                "-c",
-                format!("pack.threads={}", self.n_pack_threads.unwrap_or(1)).as_str(),
-                format!(
-                    "--work-tree={}",
-                    self.git_repo.lfs_data_path().to_string_lossy()
-                )
-                .as_str(),
-                "lfs",
-                "fetch",
-                "--all",
-                self.target_url,
-            ]);
+            let mut c = CommandBuilder::new("git")
+                .env(&[(
+                    crate::git_config::GIT_CONFIG_GLOBAL,
+                    &self.git_config_path.to_string_lossy(),
+                )])
+                .args(&[
+                    "--bare",
+                    "-c",
+                    "gc.autodetach=false",
+                    "-c",
+                    format!("pack.threads={}", self.n_pack_threads.unwrap_or(1)).as_str(),
+                    format!(
+                        "--work-tree={}",
+                        self.git_repo.lfs_data_path().to_string_lossy()
+                    )
+                    .as_str(),
+                    "lfs",
+                    "fetch",
+                    "--all",
+                    self.target_url,
+                ]);
             if !self.check_certificates {
                 c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
             }

@@ -117,6 +117,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     };
 
+    // initialize the global git config
+    workerlib::git_config::Config(config.git_config_path.clone()).setup(&config.email)?;
+
     tracing_subscriber::fmt()
         .compact()
         .with_line_number(true)
@@ -172,6 +175,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         repack: config.repack.is_some_and(|repack| repack),
         pack_threads: Some(config.clone.n_threads),
         use_git_binary: matches!(config.clone.engine, config::CloneEngine::GitBinary).into(),
+        git_config_path: config.git_config_path,
         ..Default::default()
     };
     workerlib_args
