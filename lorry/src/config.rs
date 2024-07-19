@@ -220,7 +220,7 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
     }
 
     // resolve the absolute path of the global git config file
-    cfg.git_config_path = std::fs::canonicalize(cfg.git_config_path.as_path())?;
+    cfg.git_config_path = std::path::absolute(cfg.git_config_path.as_path())?;
 
     // you cannot specify a private token without a username
     if cfg

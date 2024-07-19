@@ -83,9 +83,7 @@ impl<'a> Fetch<'a> {
                         self.git_repo.lfs_data_path().to_string_lossy()
                     )
                     .as_str(),
-                    "lfs",
-                    "fetch",
-                    "--all",
+                    "pull",
                     self.target_url,
                 ]);
             if !self.check_certificates {

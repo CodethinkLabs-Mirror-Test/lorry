@@ -1,5 +1,6 @@
 //TODO perhaps change all uses of paths to the relative_path crate? It's supposed to be more cross-platform, at the very least
 use lorry_specs::GCOptions;
+use std::io::Error as IoError;
 use std::path::Path;
 use std::path::PathBuf;
 use tracing::Level;
@@ -21,6 +22,9 @@ pub mod workspace;
 pub mod errors;
 
 pub mod git_config;
+
+/// all git commands used across the library
+pub mod git_commands;
 
 use futures::TryFutureExt;
 
@@ -156,6 +160,9 @@ pub enum MirroringError {
 
     #[error("Command Execution Error: {0}")]
     Command(#[from] CommandExecutionError),
+
+    #[error("IO Error: {0}")]
+    Io(#[from] IoError),
 }
 
 impl MirroringError {
@@ -224,6 +231,8 @@ impl LfsHelper {
     async fn commit_all(&self, message: &str, git_config_path: &str) -> Result<(), MirroringError> {
         // All non-hidden files present in the work-tree of the repository are
         // added and committed.
+        // NOTE: This can never be ran via libgit2 since we need git-lfs's
+        // hooks which depend on the Git binary.
         CommandBuilder::new("git")
             .env(&[(crate::git_config::GIT_CONFIG_GLOBAL, git_config_path)])
             .args(&[
@@ -240,7 +249,7 @@ impl LfsHelper {
                 "--bare",
                 &format!("--work-tree={}", self.0.lfs_data_path().to_string_lossy()),
                 "commit",
-                &format!("--message='{}'", message),
+                &format!("--message={}", message),
             ])
             .execute(self.0.repository_path())
             .await?;
@@ -256,17 +265,20 @@ impl LfsHelper {
             return Ok(());
         }
         tracing::info!("Initializing LFS mirror for the first time");
-        CommandBuilder::new("git")
-            .env(&[(crate::git_config::GIT_CONFIG_GLOBAL, git_config_path)])
-            .args(&[
-                "--bare",
-                &format!("--work-tree={}", self.0.lfs_data_path().to_string_lossy()),
-                "lfs",
-                "track",
-                "./*",
-            ])
-            .execute(self.0.repository_path())
-            .await?;
+
+        // write a gitattribute file that tracks everything except itself
+        // within the repository.
+
+        let git_attributes_content = r#"
+*/** filter=lfs diff=lfs merge=lfs -text
+.gitattributes  !filter !diff !merge text
+"#;
+
+        std::fs::write(
+            self.0.lfs_data_path().join(".gitattributes"),
+            git_attributes_content.as_bytes(),
+        )?;
+
         self.commit_all("Lorry Initial Commit", git_config_path)
             .await?;
         Ok(())

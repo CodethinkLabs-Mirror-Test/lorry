@@ -24,7 +24,8 @@ pub enum FileDownloadError {
     InvalidStatusCode { source: curl::Error, url: String },
 }
 
-///download the file from `url` to `file_destination`.
+/// Download the file from `url` to `file_destination`.
+/// FIXME: SHA verification is urgently needed here
 pub(crate) async fn download_file(
     file_destination: &Path,
     url: &url::Url,
@@ -44,6 +45,7 @@ pub(crate) async fn download_file(
         .url(url.as_str())
         .and_then(|_| {
             send_headers.append("User-Agent: Lorry <TODO PUT VERSION AND REPO INFO HERE>")
+            // FIXME
         })
         .and_then(|_| handle.http_headers(send_headers))
         .and_then(|_| handle.fail_on_error(true))
