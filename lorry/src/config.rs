@@ -124,26 +124,6 @@ pub struct Configuration {
     /// Username for auth when pushing to git server
     #[serde(rename = "username")]
     pub username: Option<String>,
-    ///repack git repos when an import has been updated (default:enabled)
-    #[serde(rename = "repack")]
-    pub repack: Option<bool>,
-
-    ///repack window size (default:"128M")
-    #[serde(default = "self::default_repack_window_size")]
-    #[serde(rename = "repack-window-size")]
-    pub repack_window_size: String,
-
-    ///keep multiple timestamped backups (default:disabled)
-    #[serde(rename = "keep-multiple-backups")]
-    pub keep_multiple_backups: Option<bool>,
-
-    ///option for `git push` to pass to the downstream server
-    #[serde(rename = "push-options")]
-    pub push_options: Option<Vec<String>>,
-
-    ///validate SSL/TLS server certifications (default:enabled)
-    #[serde(rename = "check-certs")]
-    pub check_certs: Option<bool>,
 
     /// Maximum number of HTTP redirections to follow when downloading raw-files
     #[serde(rename = "maximum-redirects")]
@@ -187,10 +167,6 @@ fn default_confgit_update_period() -> Duration {
 fn default_n_threads() -> usize {
     let n_cpus = available_parallelism().unwrap();
     n_cpus.get()
-}
-
-fn default_repack_window_size() -> String {
-    "128M".to_string()
 }
 
 fn default_working_area() -> PathBuf {

@@ -21,8 +21,8 @@ pub enum Error {
 ///
 /// Directory structure:
 ///
-/// git-repository      # bare repository that contains mirrored upstream code
-/// lfs-data            # git worktree containing files synchronized via LFS
+/// git-repository  # bare repository that contains mirrored upstream code
+/// raw-files       # git worktree containing files synchronized via LFS
 ///
 /// NOTE: Workspace methods are not asynchronous because these operations are
 /// all expected to take place on a single worker thread. Depending on the
@@ -44,7 +44,7 @@ impl Workspace {
 
     /// Return the path to the underlying LFS data directory
     pub fn lfs_data_path(&self) -> PathBuf {
-        self.0.join("lfs-data")
+        self.0.join("raw-files")
     }
 
     /// Configure LFS in the underlying Git repo. NOTE: The repository must
@@ -104,7 +104,7 @@ impl Workspace {
         [
             self.0.clone(),
             self.0.join("git-repository"),
-            self.0.join("lfs-data"),
+            self.0.join("raw-files"),
         ]
         .iter()
         .try_fold((), |_, pb| {

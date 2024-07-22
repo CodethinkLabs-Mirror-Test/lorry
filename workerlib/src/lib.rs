@@ -1,8 +1,11 @@
 use std::io::Error as IoError;
 use std::path::Path;
-use std::path::PathBuf;
 
+/// Arguments used across all worker operations
 mod arguments;
+
+/// Module used to download raw files from the internet and mirror them into
+/// a working directory.
 mod download;
 
 /// Fetch git sources into a workspace
@@ -14,29 +17,30 @@ pub mod lorry_specs;
 /// Responsible for importing files into the file system for LFS backed mirrors
 mod importer;
 
+/// Wrapper for running low level git commands and initializing the underlying
+/// mirror cache directory on a per-mirror basis
 pub mod workspace;
 
+/// Configure the global settings of all git-binary based operations.
 pub mod git_config;
 
 /// Execute internal commands
 pub mod execute;
 
-/// helper wrapper for doing LFS operations
-mod lfs;
+/// Helper wrapper for mirroring arbitrary raw files into an LFS backed remote
+/// downstream repository.
+mod raw_files;
+
+use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
+pub use arguments::Arguments;
+pub use lorry_specs::extract_lorry_specs;
+pub use lorry_specs::LorrySpec;
 
 use git2::{Error as Libgit2Error, Repository};
 use glob::Pattern;
 use lorry_specs::SingleLorry;
 use thiserror::Error;
 use url::Url;
-
-use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
-
-pub use arguments::Arguments;
-
-// use a_b_switching::InternalGitDirectory;
-pub use lorry_specs::extract_lorry_specs;
-pub use lorry_specs::LorrySpec;
 
 pub const DEFAULT_BRANCH_NAME: &str = "main";
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
@@ -62,54 +66,54 @@ pub enum Error {
     #[error("Failed to fetch upstream: {0}")]
     Fetch(#[from] fetch::Error),
 
-    /// There was a problem creating a directory to house the working area of this lorry.
-    #[error("Could create the dir corresponding to the working area for the given repository")]
-    CouldNotCreateWorkingArea {
-        source: std::io::Error,
-        path: PathBuf,
-    },
-
-    /// Indicates that the job exceeded the time it was allocated in the lorry configuration
+    /// Indicates that the job exceeded the time it was allocated in the
+    /// lorry configuration
     #[error("job exceeded the allocated timeout: {seconds}")]
     TimeoutExceeded { seconds: u64 },
 
-    /// While ths parser can handle this type of lorry specification, the mirroring function does not support it (yet).
-    #[error("This lorry type (probably tarball) cannot be handled by the executable.")]
-    LorryTypeNotImplemented,
-
-    /// An error occurred that originated in the workspace module
+    /// An error occurred that originated in the workspace module.
     #[error("Workspace Error: {0}")]
     WorkspaceError(#[from] workspace::Error),
 
+    /// An error occured when importing raw files into a working directory.
     #[error("LFS Importer Error: {0}")]
     LFSImporter(#[from] importer::Error),
 
+    /// Generic command execution error not specific to any particular module.
     #[error("Command Execution Error: {0}")]
     Command(#[from] ExecutionError),
 
+    /// Generic IO error
     #[error("IO Error: {0}")]
     Io(#[from] IoError),
 
-    ///Tried to access a repository on the local filesystem as the downstream, but the given path is not a valid one. The offending non-path is contained.
+    /// Tried to access a repository on the local filesystem as the downstream,
+    /// but the given path is not a valid one.
     #[error(
         "Downstream is specified as a path on the local filesystem, but the path is malformed."
     )]
     InvalidPath(String),
 
+    /// Problem parsing a downstream git url
     #[error("Failed to construct path to downstream git repo")]
     ParseError(#[from] url::ParseError),
 
+    /// Generic Libgit2 failure not specific to any particular module.
     #[error("Internal git failure")]
     Libgit2Error(#[from] Libgit2Error),
 
+    /// Indicates that 100% of the desired refs failed to push to the
+    /// downstream.
     #[error("All refspecs failed")]
     AllRefspecsFailed { message: String, n_attempted: i64 },
 
+    /// Indicates a refspec was malformed
     #[error("Invalid Refspec")]
     InvalidRefspec { pattern: String, error: String },
 
+    /// An error related to raw-file management occurred.
     #[error("Raw File Related Error: {0}")]
-    RawFiles(#[from] lfs::Error),
+    RawFiles(#[from] raw_files::Error),
 }
 
 impl Error {
@@ -133,14 +137,13 @@ impl Error {
                     stderr: _,
                 } => Some(status.code().unwrap_or(-1)),
             },
-            Error::CouldNotCreateWorkingArea { source: _, path: _ } => None,
             _ => None,
         }
     }
 }
 
 /// Push the contents of a mirror directory into the downstream
-pub struct Push<'a> {
+struct Push<'a> {
     pub url: &'a url::Url,
     // ref that should be pushed
     pub ref_name: &'a str,
@@ -234,10 +237,6 @@ async fn push_to_mirror_server(
     let n_attempted = refs.len() as i64;
 
     for ref_name in refs {
-        if !arguments.push_options.is_empty() {
-            eprintln!("push_options are not supported and will be removed in a future version");
-        }
-
         let remote_url = url_to_push_to.to_string();
         tracing::info!(
             "Using git binary to push remote: {}",
@@ -353,7 +352,7 @@ pub async fn try_mirror(
         LorrySpec::RawFiles(raw_files) => {
             tracing::info!("Fetching raw files from downstream to ensure consistency");
             let fetch_err = execute(
-                &lfs::FetchDownstreamRawFiles {
+                &raw_files::FetchDownstreamRawFiles {
                     url: downstream_url,
                     worktree: workspace.repository_path().as_path(),
                     config_path: arguments.git_config_path.as_path(),
@@ -364,7 +363,7 @@ pub async fn try_mirror(
             // TODO: I would prefer to explicitly detect if the repository
             // exists or not but the code calling the Gitlab API needs work.
             // BUG: Be aware that if the downstream fails for some other reason
-            // like the server being down that this will create a new 
+            // like the server being down that this will create a new
             // repository and push it's contents up causing a rejection error.
             // If this happens then you need to manually delete the mirror
             // directory and on the next run it will properly import the
@@ -373,7 +372,7 @@ pub async fn try_mirror(
                 tracing::debug!("Fetch failed but might not be an error: {}", err);
             }
             let importer = importer::Importer(raw_files.clone());
-            let helper = lfs::Helper(workspace.clone());
+            let helper = raw_files::Helper(workspace.clone());
             // initialize the LFS repository if it hasn't been already creating
             // the first commit which enables tracking of everything within.
             helper
@@ -391,7 +390,7 @@ pub async fn try_mirror(
 
                 tracing::info!("Pushing new commits to raw-file mirror");
                 execute(
-                    &lfs::PushLfs {
+                    &raw_files::PushRawFiles {
                         url: downstream_url,
                         worktree: workspace.lfs_data_path().as_path(),
                         config_path: arguments.git_config_path.as_path(),

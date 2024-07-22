@@ -97,14 +97,14 @@ impl CommandBuilder for FetchDownstreamRawFiles<'_> {
 
 
 /// Push the contents of an LFS backed repository into a downstream
-pub struct PushLfs<'a> {
+pub struct PushRawFiles<'a> {
     pub url: &'a url::Url,
     pub worktree: &'a Path,
     // path to the global git configuration file
     pub config_path: &'a Path,
 }
 
-impl CommandBuilder for PushLfs<'_> {
+impl CommandBuilder for PushRawFiles<'_> {
     fn build(&self, current_dir: &Path) -> Command {
         let mut cmd = Command::new("git");
         cmd.current_dir(current_dir);
