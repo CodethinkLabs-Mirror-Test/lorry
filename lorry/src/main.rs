@@ -118,7 +118,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     // initialize the global git config
-    workerlib::git_config::Config(config.git_config_path.clone()).setup(&config.email)?;
+    workerlib::git_config::Config(config.git_config_path.clone()).setup(
+        &config.email,
+        config.n_threads as i64,
+        config.insecure,
+    )?;
 
     tracing_subscriber::fmt()
         .compact()

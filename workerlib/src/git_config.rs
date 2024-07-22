@@ -30,13 +30,19 @@ impl Config {
     /// Setup the Lorry specific git configuration, admin_contact should be a
     /// valid e-mail address and will be used in automated commits made by
     /// Lorry.
-    pub fn setup(&self, admin_email: &str) -> Result<(), Error> {
+    pub fn setup(&self, admin_email: &str, n_threads: i64, no_ssl_verify: bool) -> Result<(), Error> {
         if metadata(&self.0).is_err() {
             write(&self.0, [])?;
         }
         let mut cfg = GitConfig::open(&self.0)?;
         cfg.set_str("user.name", "Lorry")?;
         cfg.set_str("user.email", admin_email)?;
+        // do not fork a background process for doing garbage collection
+        cfg.set_bool("gc.autodetach", false)?;
+        // number of threads used when pushing to a remote
+        cfg.set_i64("pack.threads", n_threads);
+        // if ssl cerficates from http sources should be verified
+        cfg.set_bool("http.sslVerify", !no_ssl_verify);
         Ok(())
     }
 }
