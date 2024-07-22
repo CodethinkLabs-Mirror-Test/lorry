@@ -1,101 +1,70 @@
-use std::path::PathBuf;
+use std::path::Path;
 
+use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
 use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
-use thiserror::Error;
-use utils::command_wrapper::{CommandBuilder, CommandExecutionError};
 use utils::redact::redact;
 
-#[derive(Error, Debug)]
-pub enum GitMirrorError {
-    /// The git fetch command to the updtream folder failed. The results of the command execution are contained.
-    #[error("Could not fetch from upstream")]
-    CouldNotFetch {
-        source: CommandExecutionError,
-        upstream: String,
-    },
-    #[error(transparent)]
-    Command(#[from] CommandExecutionError),
-    #[error("libgit2 error")]
+/// Fetch all refs from the an upstream source into a file system directory
+struct FetchCommand<'a> {
+    pub url: &'a url::Url,
+    // path to the global git configuration file
+    pub config_path: &'a Path,
+}
+
+impl CommandBuilder for FetchCommand<'_> {
+    fn build(&self, current_dir: &Path) -> Command {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(current_dir);
+        cmd.envs([(
+            crate::git_config::GIT_CONFIG_GLOBAL,
+            self.config_path.to_string_lossy().as_ref(),
+        )]);
+        cmd.args([
+            "--bare",
+            "fetch",
+            "--prune",
+            self.url.as_ref(),
+            "+refs/heads/*:refs/heads/*",
+            "+refs/tags/*:refs/tags/*",
+        ]);
+        cmd
+    }
+}
+
+/// An error occurred while fetching from the upstream repository
+#[derive(thiserror::Error, Debug)]
+pub enum Error {
+    #[error("Error fetching with the Git binary: {0}")]
+    Command(#[from] ExecutionError),
+
+    #[error("Error fetching with Libgit2: {0}")]
     Git(#[from] GitError),
 }
 
-/// mirrors a git repo by pulling down the upstream.
+/// mirrors a git repo by pulling down the upstream. Depending on the
+/// configuration it will use libgit2 or the git binary.
 pub struct Fetch<'a> {
     pub git_repo: &'a crate::workspace::Workspace,
     // URL of the server being fetched from, must be a git compliant URL
-    pub target_url: &'a str,
-    pub check_certificates: bool,
-    pub lfs: Option<bool>,
+    pub target_url: &'a url::Url,
     pub use_git_binary: Option<bool>,
-    pub n_pack_threads: Option<usize>,
-    pub git_config_path: PathBuf,
+    pub git_config_path: &'a Path,
 }
 
 impl<'a> Fetch<'a> {
-    async fn fetch_with_git(&self) -> Result<(), GitMirrorError> {
-        let mut c = CommandBuilder::new("git")
-            .env(&[(
-                crate::git_config::GIT_CONFIG_GLOBAL,
-                &self.git_config_path.to_string_lossy(),
-            )])
-            .args(&[
-                "--bare",
-                "-c",
-                "gc.autodetach=false",
-                "-c",
-                format!("pack.threads={}", self.n_pack_threads.unwrap_or(1)).as_str(),
-                "fetch",
-                "--prune",
-                self.target_url,
-                "+refs/heads/*:refs/heads/*",
-                "+refs/tags/*:refs/tags/*",
-            ]);
-
-        if !self.check_certificates {
-            c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
-        }
-
-        let output = c
-            .execute(&self.git_repo.repository_path())
-            .await
-            .map_err(|e| GitMirrorError::CouldNotFetch {
-                source: e,
-                upstream: self.target_url.to_owned(),
-            })?;
-
-        tracing::debug!("git returned: {} {}", output.0, output.1);
-        // NOTE: This command uses the repository path of $WORKSPACE/git-repository
-        // and the --work-tree of $WORKSPACE/lfs-data.
-        if self.lfs.is_some_and(|lfs| lfs) {
-            let mut c = CommandBuilder::new("git")
-                .env(&[(
-                    crate::git_config::GIT_CONFIG_GLOBAL,
-                    &self.git_config_path.to_string_lossy(),
-                )])
-                .args(&[
-                    "--bare",
-                    "-c",
-                    "gc.autodetach=false",
-                    "-c",
-                    format!("pack.threads={}", self.n_pack_threads.unwrap_or(1)).as_str(),
-                    format!(
-                        "--work-tree={}",
-                        self.git_repo.lfs_data_path().to_string_lossy()
-                    )
-                    .as_str(),
-                    "pull",
-                    self.target_url,
-                ]);
-            if !self.check_certificates {
-                c = c.env(&[("GIT_SSL_NO_VERIFY", "true")]);
-            }
-            c.execute(self.git_repo.repository_path()).await?;
-        }
-
+    async fn fetch_with_git(&self) -> Result<(), Error> {
+        execute(
+            &FetchCommand {
+                url: self.target_url,
+                config_path: self.git_config_path,
+            },
+            &self.git_repo.repository_path(),
+        )
+        .await?;
         Ok(())
     }
 
-    async fn fetch_with_libgit2(&self) -> Result<(), GitMirrorError> {
+    async fn fetch_with_libgit2(&self) -> Result<(), Error> {
         let git_repo_thread = self
             .git_repo
             .repository_path()
@@ -111,15 +80,14 @@ impl<'a> Fetch<'a> {
                 None,
             )
         });
-        handle.await.unwrap().map_err(GitMirrorError::Git)?;
+        handle.await.unwrap()?;
         Ok(())
     }
 
-    pub async fn fetch(&self) -> Result<(), GitMirrorError> {
+    pub async fn fetch(&self) -> Result<(), Error> {
         if self
             .use_git_binary
             .is_some_and(|use_git_binary| use_git_binary)
-            || self.lfs.is_some_and(|lfs| lfs)
         {
             tracing::info!(
                 "fetching repository {} with the git binary into {}",

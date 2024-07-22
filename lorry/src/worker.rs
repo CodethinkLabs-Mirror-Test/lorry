@@ -13,7 +13,7 @@ use crate::executor::{Executor, Params as ExecutorParams};
 use crate::scheduler::CHANNEL_TIMEOUT_MS;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
-use workerlib::MirroringError;
+use workerlib::Error;
 
 /// State of a given thread, can only be busy or idle.
 #[derive(Clone, Debug)]
@@ -34,7 +34,7 @@ pub struct JobReady(pub LorryEntry, pub Sender<JobAccepted>);
 pub struct JobAccepted(pub ThreadId, pub LorryEntry, pub Sender<Job>);
 /// A message to indicate the status of a particular job as returned from a
 /// worker thread.
-pub struct JobResult(pub ThreadId, pub Job, pub Option<MirroringError>);
+pub struct JobResult(pub ThreadId, pub Job, pub Option<Error>);
 
 #[async_trait::async_trait]
 /// Runner is responsible for executing mirroring operations from within a
@@ -153,7 +153,7 @@ where
                                 JobResult(
                                     thread_id,
                                     job,
-                                    Some(MirroringError::TimeoutExceeded {
+                                    Some(Error::TimeoutExceeded {
                                         seconds: now.elapsed().as_secs(),
                                     }),
                                 ),
@@ -203,7 +203,7 @@ mod tests {
 
     #[async_trait]
     impl Executor for NoopRunner {
-        async fn run(&self, _params: &ExecutorParams) -> Result<(), MirroringError> {
+        async fn run(&self, _params: &ExecutorParams) -> Result<(), Error> {
             Ok(())
         }
     }

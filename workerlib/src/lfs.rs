@@ -1,0 +1,186 @@
+use std::io::Error as IoError;
+use std::path::Path;
+
+use crate::execute::{execute, Command, CommandBuilder, Error as CommandError};
+
+#[derive(thiserror::Error, Debug)]
+pub enum Error {
+    #[error("Error importing LFS data with the Git Binary: {0}")]
+    Command(#[from] CommandError),
+    #[error("Error writing .gitattributes: {0}")]
+    Io(#[from] IoError),
+}
+
+/// Add all files by running git add --all which is required to commit files
+/// to an LFS enabled raw-files mirror.
+struct AddAll<'a> {
+    pub worktree: &'a Path,
+    // path to the global git configuration file
+    pub config_path: &'a Path,
+}
+
+impl CommandBuilder for AddAll<'_> {
+    fn build(&self, current_dir: &Path) -> Command {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(current_dir);
+        cmd.envs([(
+            crate::git_config::GIT_CONFIG_GLOBAL,
+            self.config_path.to_string_lossy().as_ref(),
+        )]);
+        cmd.args([
+            "--bare",
+            &format!("--work-tree={}", self.worktree.to_string_lossy()),
+            "add",
+            "--all",
+        ]);
+        cmd
+    }
+}
+
+/// Create a commit message in the git repository
+struct CommitAll<'a> {
+    pub worktree: &'a Path,
+    // path to the global git configuration file
+    pub config_path: &'a Path,
+    pub message: &'a str,
+}
+
+impl CommandBuilder for CommitAll<'_> {
+    fn build(&self, current_dir: &Path) -> Command {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(current_dir);
+        cmd.envs([(
+            crate::git_config::GIT_CONFIG_GLOBAL,
+            self.config_path.to_string_lossy().as_ref(),
+        )]);
+        cmd.args([
+            "--bare",
+            &format!("--work-tree={}", self.worktree.to_string_lossy()),
+            "commit",
+            &format!("--message={}", self.message),
+        ]);
+        cmd
+    }
+}
+
+
+/// Pull the remote into the configured worktree. NOTE: This command is only
+/// meant to be used for LFS where we need to pull raw files into a working
+/// directory.
+pub struct FetchDownstreamRawFiles<'a> {
+    pub url: &'a url::Url,
+    pub worktree: &'a Path,
+    // path to the global git configuration file
+    pub config_path: &'a Path,
+}
+
+impl CommandBuilder for FetchDownstreamRawFiles<'_> {
+    fn build(&self, current_dir: &Path) -> Command {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(current_dir);
+        cmd.envs([(
+            crate::git_config::GIT_CONFIG_GLOBAL,
+            self.config_path.to_string_lossy().as_ref(),
+        )]);
+        cmd.args([
+            "--bare",
+            format!("--work-tree={}", self.worktree.to_string_lossy()).as_str(),
+            "pull",
+            self.url.as_str(),
+        ]);
+        cmd
+    }
+}
+
+
+/// Push the contents of an LFS backed repository into a downstream
+pub struct PushLfs<'a> {
+    pub url: &'a url::Url,
+    pub worktree: &'a Path,
+    // path to the global git configuration file
+    pub config_path: &'a Path,
+}
+
+impl CommandBuilder for PushLfs<'_> {
+    fn build(&self, current_dir: &Path) -> Command {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(current_dir);
+        cmd.envs([(
+            crate::git_config::GIT_CONFIG_GLOBAL,
+            self.config_path.to_string_lossy().as_ref(),
+        )]);
+        cmd.args([
+            "--bare",
+            format!("--work-tree={}", self.worktree.to_string_lossy()).as_str(),
+            "push",
+            "--tags",
+            self.url.as_str(),
+        ]);
+        cmd
+    }
+}
+
+/// LFS Helper useful for initializing and updating LFS repositories
+pub struct Helper(pub crate::workspace::Workspace);
+
+impl Helper {
+    async fn commit_all(&self, message: &str, config_path: &Path) -> Result<(), Error> {
+        // All non-hidden files present in the work-tree of the repository are
+        // added and committed.
+        // NOTE: This can never be ran via libgit2 since we need git-lfs's
+        // hooks which depend on the Git binary.
+        execute(
+            &AddAll {
+                worktree: self.0.lfs_data_path().as_path(),
+                config_path,
+            },
+            self.0.repository_path().as_path(),
+        )
+        .await?;
+        execute(
+            &CommitAll {
+                worktree: self.0.lfs_data_path().as_path(),
+                config_path,
+                message,
+            },
+            self.0.repository_path().as_path(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn initial_commit(&self, git_config_path: &Path) -> Result<(), Error> {
+        // if an LFS repository has no HEAD we assume it's because it has no
+        // commits yet and we will initialize it with an LFS configuration that
+        // tracks all files within
+        if self.0.head().is_some() {
+            tracing::debug!("LFS mirror is already active");
+            return Ok(());
+        }
+        tracing::info!("Initializing LFS mirror for the first time");
+
+        // write a gitattribute file that tracks everything except itself
+        // within the repository.
+
+        let git_attributes_content = r#"
+*/** filter=lfs diff=lfs merge=lfs -text
+.gitattributes  !filter !diff !merge text
+"#;
+
+        std::fs::write(
+            self.0.lfs_data_path().join(".gitattributes"),
+            git_attributes_content.as_bytes(),
+        )?;
+
+        self.commit_all("Lorry Initial Commit", git_config_path)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn import_data(&self, git_config_path: &Path) -> Result<(), Error> {
+        self.commit_all("Lorry Automated Commit", git_config_path)
+            .await?;
+        Ok(())
+    }
+
+}
