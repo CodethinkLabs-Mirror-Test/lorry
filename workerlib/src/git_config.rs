@@ -30,7 +30,12 @@ impl Config {
     /// Setup the Lorry specific git configuration, admin_contact should be a
     /// valid e-mail address and will be used in automated commits made by
     /// Lorry.
-    pub fn setup(&self, admin_email: &str, n_threads: i64, no_ssl_verify: bool) -> Result<(), Error> {
+    pub fn setup(
+        &self,
+        admin_email: &str,
+        n_threads: i64,
+        no_ssl_verify: bool,
+    ) -> Result<(), Error> {
         if metadata(&self.0).is_err() {
             write(&self.0, [])?;
         }

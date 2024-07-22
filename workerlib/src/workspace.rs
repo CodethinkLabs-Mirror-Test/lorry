@@ -1,8 +1,8 @@
 use std::io::Error as IOError;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use git2::{Error as GitError, Repository};
-use utils::command_wrapper::CommandExecutionError;
 
 /// Error encountered when initilizing a workspace
 #[derive(thiserror::Error, Debug)]
@@ -11,8 +11,6 @@ pub enum Error {
     IOError(#[from] IOError),
     #[error("Workspace Error: Could not initialize repository: {0}")]
     GitError(#[from] GitError),
-    #[error("Error executing Command: {0}")]
-    Command(#[from] CommandExecutionError),
 }
 
 /// Initialize the internal Lorry workspace reponsible for holding mirror and
@@ -50,9 +48,12 @@ impl Workspace {
     /// Configure LFS in the underlying Git repo. NOTE: The repository must
     /// already be initialized before running this.
     fn enable_lfs(&self) -> Result<(), Error> {
-        utils::command_wrapper::SyncCommandBuilder::new("git")
-            .args(&["lfs", "install", "--local"])
-            .execute(self.repository_path())?;
+        // NOTE: using the std command interface here since this package is
+        // not async
+        Command::new("git")
+            .args(["lfs", "install", "--local"])
+            .current_dir(self.repository_path().as_path())
+            .output()?;
         Ok(())
     }
 

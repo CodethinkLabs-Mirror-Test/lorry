@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
 use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
+
+use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
 use utils::redact::redact;
 
 /// Fetch all refs from the an upstream source into a file system directory

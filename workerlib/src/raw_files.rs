@@ -65,7 +65,6 @@ impl CommandBuilder for CommitAll<'_> {
     }
 }
 
-
 /// Pull the remote into the configured worktree. NOTE: This command is only
 /// meant to be used for LFS where we need to pull raw files into a working
 /// directory.
@@ -94,7 +93,6 @@ impl CommandBuilder for FetchDownstreamRawFiles<'_> {
         cmd
     }
 }
-
 
 /// Push the contents of an LFS backed repository into a downstream
 pub struct PushRawFiles<'a> {
@@ -185,5 +183,4 @@ impl Helper {
             .await?;
         Ok(())
     }
-
 }
