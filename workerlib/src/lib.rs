@@ -352,8 +352,7 @@ pub async fn try_mirror(
         }
         LorrySpec::RawFiles(raw_files) => {
             tracing::info!("Fetching raw files from downstream to ensure consistency");
-            // FIXME logic error
-            execute(
+            let fetch_err = execute(
                 &lfs::FetchDownstreamRawFiles {
                     url: downstream_url,
                     worktree: workspace.repository_path().as_path(),
@@ -361,7 +360,18 @@ pub async fn try_mirror(
                 },
                 &workspace.repository_path(),
             )
-            .await?;
+            .await;
+            // TODO: I would prefer to explicitly detect if the repository
+            // exists or not but the code calling the Gitlab API needs work.
+            // BUG: Be aware that if the downstream fails for some other reason
+            // like the server being down that this will create a new 
+            // repository and push it's contents up causing a rejection error.
+            // If this happens then you need to manually delete the mirror
+            // directory and on the next run it will properly import the
+            // downstream sources.
+            if let Err(err) = fetch_err {
+                tracing::debug!("Fetch failed but might not be an error: {}", err);
+            }
             let importer = importer::Importer(raw_files.clone());
             let helper = lfs::Helper(workspace.clone());
             // initialize the LFS repository if it hasn't been already creating
@@ -390,7 +400,7 @@ pub async fn try_mirror(
                 )
                 .await?;
             } else {
-                tracing::info!("No new files were imported, nothing to do")
+                tracing::info!("No new files were added or removed, nothing to do")
             };
         }
 

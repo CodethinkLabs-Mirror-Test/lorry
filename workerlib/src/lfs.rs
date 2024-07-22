@@ -3,6 +3,8 @@ use std::path::Path;
 
 use crate::execute::{execute, Command, CommandBuilder, Error as CommandError};
 
+pub const DEFAULT_BRANCH: &str = "main";
+
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("Error importing LFS data with the Git Binary: {0}")]
@@ -85,8 +87,9 @@ impl CommandBuilder for FetchDownstreamRawFiles<'_> {
         cmd.args([
             "--bare",
             format!("--work-tree={}", self.worktree.to_string_lossy()).as_str(),
-            "pull",
+            "push",
             self.url.as_str(),
+            DEFAULT_BRANCH,
         ]);
         cmd
     }
