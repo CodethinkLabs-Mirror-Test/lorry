@@ -45,9 +45,9 @@ impl Config {
         // do not fork a background process for doing garbage collection
         cfg.set_bool("gc.autodetach", false)?;
         // number of threads used when pushing to a remote
-        cfg.set_i64("pack.threads", n_threads);
+        cfg.set_i64("pack.threads", n_threads)?;
         // if ssl cerficates from http sources should be verified
-        cfg.set_bool("http.sslVerify", !no_ssl_verify);
+        cfg.set_bool("http.sslVerify", !no_ssl_verify)?;
         Ok(())
     }
 }
