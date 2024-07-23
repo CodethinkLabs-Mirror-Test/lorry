@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/rust:1.75.0-bookworm AS builder
+FROM public.ecr.aws/docker/library/rust:1.79.0-bookworm AS builder
 
 RUN apt update && apt install -y pkg-config libssl-dev
 
@@ -8,7 +8,7 @@ COPY ./ /build/
 
 RUN cd /build && SQLX_OFFLINE=true cargo install --path lorry --root /inst
 
-FROM public.ecr.aws/docker/library/debian:bookworm-20240110
+FROM public.ecr.aws/docker/library/debian:bookworm-20240722
 
 RUN apt update && apt install -y libssl3 libcurl4 curl git git-lfs iputils-ping && rm -rf /var/cache/apt
 
