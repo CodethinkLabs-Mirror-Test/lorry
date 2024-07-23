@@ -4,6 +4,10 @@ use std::path::PathBuf;
 
 use git2::{Config as GitConfig, Error as GitError};
 
+/// The default branch to use when initializing and creating commits, this
+/// currently only effects LFS backed raw-file repositories.
+pub const DEFAULT_GIT_BRANCH: &str = "main";
+
 /// Default path used to setup Lorry's git configuration file.
 /// TODO: Should support XDG style configuration and maybe others.
 pub const DEFAULT_GIT_CONFIG_PATH: &str = "lorry.gitconfig";
@@ -48,6 +52,9 @@ impl Config {
         cfg.set_i64("pack.threads", n_threads)?;
         // if ssl cerficates from http sources should be verified
         cfg.set_bool("http.sslVerify", !no_ssl_verify)?;
+        // default branch when initializing repositories
+        cfg.set_str("init.defaultBranch", DEFAULT_GIT_BRANCH)?;
+
         Ok(())
     }
 }
