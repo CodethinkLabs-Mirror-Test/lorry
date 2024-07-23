@@ -3,7 +3,7 @@
 # TODO: Make this callable from distributed/tests/common/mod.rs
 set -e
 
-GITLAB_VERSION="16.9.0-ce.0"
+GITLAB_VERSION="17.2.2-ce.0"
 GITLAB_HTTP_PORT=9999
 # GITLAB_SSH_PORT=2022
 GITLAB_INSECURE_PASSWORD=insecure1111
