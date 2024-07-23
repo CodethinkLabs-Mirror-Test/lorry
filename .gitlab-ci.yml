@@ -38,11 +38,16 @@ helm-lint:
 
   script:
     - git lfs --version
-    - !reference [.rust-ci, test, script]
+    - rustc --version && cargo --version
+    - cargo install cargo-junit
+    - cargo junit --name out.xml
+
   artifacts:
+    when: always
     paths:
-      - target/tmp/tests
-    when: on_failure
+      - out.xml
+    reports:
+      junit: out.xml
 
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
