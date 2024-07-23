@@ -2,7 +2,7 @@ use std::io::Error as IOError;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use git2::{Error as GitError, Repository};
+use git2::{Error as GitError, Repository, RepositoryInitOptions};
 
 /// Error encountered when initilizing a workspace
 #[derive(thiserror::Error, Debug)]
@@ -116,7 +116,12 @@ impl Workspace {
         if !self.git_directory_is_initialized() {
             let repository_path = self.0.join("git-repository");
             tracing::info!("Initializing new repository at {:?}", repository_path);
-            let repository = Repository::init_bare(repository_path)?;
+            let repository = Repository::init_opts(
+                repository_path,
+                RepositoryInitOptions::new()
+                    .bare(true)
+                    .initial_head(crate::git_config::DEFAULT_GIT_BRANCH),
+            )?;
             // update local config to indicate this repo is managed by Lorry
             repository.config()?.set_bool("lorry.managed", true)?;
             initialized = true;
