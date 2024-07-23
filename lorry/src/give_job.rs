@@ -219,4 +219,9 @@ impl JobPoller for DBPoller {
         let job = issue_job(&self.0, entry.clone(), &self.1).await?;
         Ok(job)
     }
+
+    async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>> {
+        self.0.reset().await?;
+        Ok(())
+    }
 }

@@ -4,7 +4,9 @@ use std::{net::SocketAddr, path::PathBuf};
 
 use axum::serve;
 use clap::{arg, Parser};
+use scheduler::ShutdownHandle;
 use tokio::net::TcpListener;
+use tokio::signal::unix::{signal, SignalKind};
 use tracing::Level;
 use url::Url;
 use web::ControllerSettings;
@@ -185,6 +187,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     workerlib_args.check_ssl_certificates = !config.insecure;
 
     let mut tracker: Option<scheduler::Tracker> = None;
+    let mut shutdown: Option<ShutdownHandle> = None;
 
     if args.poll_config.is_some_and(|poll| poll)
         && (args.process_jobs.is_none() || args.process_jobs.is_some_and(|process| !process))
@@ -222,7 +225,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 config_reader,
                 DefaultExecutor {},
             );
-        let (_, _tracker) = scheduler.schedule_all().await?;
+        let (_shutdown, _tracker) = scheduler.schedule_all().await?;
+        shutdown = Some(_shutdown);
         tracker = Some(_tracker);
     };
 
@@ -234,24 +238,36 @@ async fn main() -> Result<(), Box<dyn Error>> {
             tracker.unwrap_or(scheduler::tracker()),
         )
         .await;
+
         let listener = TcpListener::bind(addr).await?;
-        let server_future = serve(listener, app.router);
-        server_future.await.expect("Failed to run server..");
+
+        serve(listener, app.router)
+            .with_graceful_shutdown(graceful_shutdown(shutdown.unwrap()))
+            .await
+            .expect("Failed to run server..");
+
         Ok(())
     } else {
-        /*
-        let mut stream = signal(SignalKind::interrupt()).unwrap();
-        tokio::spawn(async move {
-            stream.recv().await;
-            eprintln!("caught interrupt, shutting down lorry, peacefully.");
-            shutdown();
-        });
-         */
         loop {
             // FIXME FIXME FIXME
             tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
         }
     }
+}
+
+async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
+    let mut interrupt_future =
+        signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
+    let mut terminate_future =
+        signal(SignalKind::terminate()).expect("Failed to setup terminate signal");
+
+    tokio::select! {
+        _ = interrupt_future.recv() => {},
+        _ = terminate_future.recv() => {},
+    }
+
+    tracing::info!("caught interrupt, shutting down lorry, peacefully.");
+    shutdown_func.shutdown().await;
 }
 
 mod tests {
