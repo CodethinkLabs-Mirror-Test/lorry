@@ -47,6 +47,8 @@ spec:
             - name: NO_COLOR
               value: "1"
             {{- end }}
+            - name: GIT_SSL_NO_VERIFY
+              value: {{ not .Values.lorry2.checkCerts | quote }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
