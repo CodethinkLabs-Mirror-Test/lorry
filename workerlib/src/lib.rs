@@ -387,20 +387,20 @@ pub async fn try_mirror(
                 helper
                     .import_data(arguments.git_config_path.as_path())
                     .await?;
-
-                tracing::info!("Pushing new commits to raw-file mirror");
-                execute(
-                    &raw_files::PushRawFiles {
-                        url: downstream_url,
-                        worktree: workspace.lfs_data_path().as_path(),
-                        config_path: arguments.git_config_path.as_path(),
-                    },
-                    workspace.repository_path().as_path(),
-                )
-                .await?;
             } else {
                 tracing::info!("No new files were added or removed, nothing to do")
             };
+
+            tracing::info!("Synchronizing local raw-file mirror to downstream");
+            execute(
+                &raw_files::PushRawFiles {
+                    url: downstream_url,
+                    worktree: workspace.lfs_data_path().as_path(),
+                    config_path: arguments.git_config_path.as_path(),
+                },
+                workspace.repository_path().as_path(),
+            )
+            .await?;
         }
 
         LorrySpec::Tarball(_) => unimplemented!("This will be removed soon"),
