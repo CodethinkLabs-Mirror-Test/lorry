@@ -163,6 +163,7 @@ impl Helper {
         // within the repository.
 
         let git_attributes_content = r#"
+* filter=lfs diff=lfs merge=lfs -text
 */** filter=lfs diff=lfs merge=lfs -text
 .gitattributes  !filter !diff !merge text
 "#;
