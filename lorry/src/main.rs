@@ -122,6 +122,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         &config.email,
         config.n_threads as i64,
         config.insecure,
+        &config.askpass_program,
     )?;
 
     tracing_subscriber::fmt()

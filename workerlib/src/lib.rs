@@ -354,7 +354,7 @@ pub async fn try_mirror(
             let fetch_err = execute(
                 &raw_files::FetchDownstreamRawFiles {
                     url: downstream_url,
-                    worktree: workspace.repository_path().as_path(),
+                    worktree: workspace.lfs_data_path().as_path(),
                     config_path: arguments.git_config_path.as_path(),
                 },
                 &workspace.repository_path(),
@@ -369,14 +369,16 @@ pub async fn try_mirror(
             // directory and on the next run it will properly import the
             // downstream sources.
             if let Err(err) = fetch_err {
-                tracing::debug!("Fetch failed but might not be an error: {}", err);
+                tracing::warn!("Fetch failed but might not be an error: {}", err);
+            } else {
+                tracing::info!("Local mirror is consistent with downstream");
             }
             let importer = importer::Importer(raw_files.clone());
             let helper = raw_files::Helper(workspace.clone());
             // initialize the LFS repository if it hasn't been already creating
             // the first commit which enables tracking of everything within.
             helper
-                .initial_commit(arguments.git_config_path.as_path())
+                .initial_commit_if_missing(arguments.git_config_path.as_path())
                 .await?;
             // download any new raw files
             let modified = importer

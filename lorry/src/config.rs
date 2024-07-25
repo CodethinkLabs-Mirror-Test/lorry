@@ -13,6 +13,22 @@ use tracing::Level;
 
 use crate::downstream::Visibility;
 
+/// Lookup a program from the current PATH
+fn get_program(name: &Path) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .filter_map(|dir| {
+                let full_path = dir.join(name);
+                if full_path.is_file() {
+                    Some(full_path)
+                } else {
+                    None
+                }
+            })
+            .next()
+    })
+}
+
 #[derive(Error, Debug)]
 /// A configuration related error
 pub enum Error {
@@ -144,6 +160,11 @@ pub struct Configuration {
     /// Path to the managed git configuration file
     #[serde(default = "default_git_config_path")]
     pub git_config_path: PathBuf,
+
+    /// Path to the program that returns the basic authentication password
+    /// when pushing updates via LFS
+    #[serde(default = "default_askpass_program")]
+    pub askpass_program: PathBuf,
 }
 
 // default configuration values
@@ -177,6 +198,10 @@ fn default_email() -> String {
     String::from("lorry@example.org")
 }
 
+fn default_askpass_program() -> PathBuf {
+    Path::new("lorry-askpass").to_path_buf()
+}
+
 fn default_git_config_path() -> PathBuf {
     Path::new(workerlib::git_config::DEFAULT_GIT_CONFIG_PATH).to_path_buf()
 }
@@ -197,6 +222,13 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
 
     // resolve the absolute path of the global git config file
     cfg.git_config_path = std::path::absolute(cfg.git_config_path.as_path())?;
+
+    // read from path first, otherwises take it from the working directory
+    if let Some(program) = get_program(cfg.askpass_program.as_path()) {
+        cfg.askpass_program = program
+    } else {
+        cfg.askpass_program = std::path::absolute(cfg.askpass_program.as_path())?;
+    }
 
     // you cannot specify a private token without a username
     if cfg

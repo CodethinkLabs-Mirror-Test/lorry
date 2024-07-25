@@ -84,7 +84,7 @@ impl CommandBuilder for FetchDownstreamRawFiles<'_> {
         cmd.args([
             "--bare",
             format!("--work-tree={}", self.worktree.to_string_lossy()).as_str(),
-            "push",
+            "pull",
             self.url.as_str(),
             crate::git_config::DEFAULT_GIT_BRANCH,
         ]);
@@ -114,6 +114,7 @@ impl CommandBuilder for PushRawFiles<'_> {
             "push",
             "--tags",
             self.url.as_str(),
+            crate::git_config::DEFAULT_GIT_BRANCH,
         ]);
         cmd
     }
@@ -148,7 +149,7 @@ impl Helper {
         Ok(())
     }
 
-    pub async fn initial_commit(&self, git_config_path: &Path) -> Result<(), Error> {
+    pub async fn initial_commit_if_missing(&self, git_config_path: &Path) -> Result<(), Error> {
         // if an LFS repository has no HEAD we assume it's because it has no
         // commits yet and we will initialize it with an LFS configuration that
         // tracks all files within

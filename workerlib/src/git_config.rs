@@ -1,6 +1,6 @@
 use std::fs::{metadata, write};
 use std::io::Error as IoError;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use git2::{Config as GitConfig, Error as GitError};
 
@@ -15,6 +15,9 @@ pub const DEFAULT_GIT_CONFIG_PATH: &str = "lorry.gitconfig";
 /// Environment variable that specifies where the global git configuration is
 /// located. This needs to be configured each time we shell out to Git.
 pub const GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";
+
+/// Default username used for basic authentication during LFS operations
+pub const GITLAB_OAUTH_USER: &str = "oauth2";
 
 /// An error that occurred while access the global git configuration.
 #[derive(thiserror::Error, Debug)]
@@ -39,6 +42,7 @@ impl Config {
         admin_email: &str,
         n_threads: i64,
         no_ssl_verify: bool,
+        ask_pass_program: &Path,
     ) -> Result<(), Error> {
         if metadata(&self.0).is_err() {
             write(&self.0, [])?;
@@ -54,6 +58,11 @@ impl Config {
         cfg.set_bool("http.sslVerify", !no_ssl_verify)?;
         // default branch when initializing repositories
         cfg.set_str("init.defaultBranch", DEFAULT_GIT_BRANCH)?;
+        // global credential specifier used only for LFS operations with
+        // downstream gitlab, defaults to reading LORRY_GITLAB_PRIVATE_TOKEN
+        cfg.set_str("credential.username", GITLAB_OAUTH_USER)?;
+        // program responsible for reading the downstream oauth password
+        cfg.set_str("core.askPass", &ask_pass_program.to_string_lossy())?;
 
         Ok(())
     }

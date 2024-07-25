@@ -1,9 +1,10 @@
 statedb = "./db/lorries.sqlite"
 username = "oauth2"
-hostname = "localhost:9999"
+hostname = "127.0.0.1:9999"
 working-area = "./workd"
 maximum-redirects = 1
 configuration-directory = "./examples/controller"
-log-level = "DEBUG"
+log-level = "INFO"
 port = 3000
 gitlab-insecure-http = true
+askpass-program = "./contrib/lorry-askpass"
