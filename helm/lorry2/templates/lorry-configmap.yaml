@@ -46,3 +46,6 @@ data:
           {{- end }}
           working-area = "/work-area"
           port = {{ .Values.service.port }}
+
+          [clone]
+          engine = "GitBinary"

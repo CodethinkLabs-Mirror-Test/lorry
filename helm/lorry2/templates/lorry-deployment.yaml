@@ -49,6 +49,8 @@ spec:
             {{- end }}
             - name: GIT_SSL_NO_VERIFY
               value: {{ not .Values.lorry2.checkCerts | quote }}
+            - name: LORRY_GITLAB_PRIVATE_TOKEN
+              value: {{ .Values.lorry2.gitlabPrivateToken | quote }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
