@@ -94,7 +94,7 @@ spec:
             claimName: {{ .Values.lorry2.volumes.workd.name }}
         {{- if .Values.lorry2.caSecretName }}
         - name: ca-volume
-          secret:
+          secretName:
             name: {{ .Values.lorry2.caSecretName }}
         {{- end }}
       {{- with .Values.nodeSelector }}
