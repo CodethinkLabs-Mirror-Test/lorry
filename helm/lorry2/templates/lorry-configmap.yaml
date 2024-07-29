@@ -17,7 +17,6 @@ data:
           log-level = {{ .logLevel | quote }}
           hostname = {{ .hostname | quote }}
           visibility = {{ .visibility | quote }}
-          gitlab-private-token = {{ .gitlabPrivateToken | quote }}
           gitlab-insecure-http = {{ .gitlabInsecureHttp }}
 
           {{- if .downstreamUsername }}

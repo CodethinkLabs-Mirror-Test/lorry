@@ -80,6 +80,8 @@ spec:
               mountPath: /db
             - name: worker-volume
               mountPath: /work-area
+            - name: ca-volume
+              mountPath: /usr/local/share/ca-certificates
       volumes:
         - name: config
           configMap:
@@ -90,6 +92,11 @@ spec:
         - name: worker-volume
           persistentVolumeClaim:
             claimName: {{ .Values.lorry2.volumes.workd.name }}
+        {{- if .Values.lorry2.caSecretName }}
+        - name: ca-volume
+          secret:
+            name: {{ .Values.lorry2.caSecretName }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
