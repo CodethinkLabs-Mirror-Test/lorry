@@ -67,3 +67,20 @@ impl Config {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git_config::Config as GitConfig;
+    use tempfile::tempdir;
+
+    #[test]
+    pub fn test_rawfile_init() {
+        let test_dir = tempdir().unwrap();
+        let git_config_path = test_dir.path().join("gitconfig");
+        let git_config = GitConfig(git_config_path);
+        git_config
+            .setup("hello@example.org", 1, false, Path::new("/dev/null"))
+            .unwrap();
+    }
+}
