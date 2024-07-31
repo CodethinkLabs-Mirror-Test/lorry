@@ -68,6 +68,7 @@ impl CommandBuilder for CommitAll<'_> {
 /// directory.
 pub struct FetchDownstreamRawFiles<'a> {
     pub url: &'a url::Url,
+
     pub worktree: &'a Path,
     // path to the global git configuration file
     pub config_path: &'a Path,
@@ -95,6 +96,10 @@ impl CommandBuilder for FetchDownstreamRawFiles<'_> {
 /// Push the contents of an LFS backed repository into a downstream
 pub struct PushRawFiles<'a> {
     pub url: &'a url::Url,
+    /// URL that is used for LFS push operations. NOTE: Due to weirdness with
+    /// how git-lfs determines what URL to use to use for POST operations this
+    /// is required.
+    pub lfs_url: &'a url::Url,
     pub worktree: &'a Path,
     // path to the global git configuration file
     pub config_path: &'a Path,
@@ -110,6 +115,8 @@ impl CommandBuilder for PushRawFiles<'_> {
         )]);
         cmd.args([
             "--bare",
+            "-c",
+            format!("lfs.url={}", self.lfs_url).as_str(),
             format!("--work-tree={}", self.worktree.to_string_lossy()).as_str(),
             "push",
             "--tags",

@@ -394,9 +394,12 @@ pub async fn try_mirror(
             };
 
             tracing::info!("Synchronizing local raw-file mirror to downstream");
+            let mut lfs_url = downstream_url.clone();
+            lfs_url.set_path(&format!("{}/info/lfs", lfs_url.path()));
             execute(
                 &raw_files::PushRawFiles {
                     url: downstream_url,
+                    lfs_url: &lfs_url,
                     worktree: workspace.lfs_data_path().as_path(),
                     config_path: arguments.git_config_path.as_path(),
                 },
