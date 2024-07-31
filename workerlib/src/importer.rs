@@ -42,7 +42,17 @@ struct FileTree(BTreeMap<RelativePathBuf, FileEntry>);
 
 impl Debug for FileTree {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}", self.0.keys())
+        for (key, entry) in self.0.iter() {
+            match entry {
+                FileEntry::Metadata(metadata) => {
+                    writeln!(f, "{}: {:?}", key, metadata.file_type())?;
+                }
+                FileEntry::Remote(url) => {
+                    writeln!(f, "{}: {:?}", key, url.to_string())?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -51,7 +61,15 @@ impl Debug for FileTree {
 /// TODO: We need to implement SHA verification here as well
 impl PartialEq for FileTree {
     fn eq(&self, other: &Self) -> bool {
-        self.0.keys().cmp(other.0.keys()).is_eq()
+        if self.0.len() != other.0.len() {
+            return false;
+        }
+        for key in other.0.keys() {
+            if !self.0.contains_key(key) {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -77,7 +95,10 @@ impl FileTree {
             let entry_path = entry.into_path();
             let stripped =
                 RelativePathBuf::from_path(entry_path.strip_prefix(path).unwrap()).unwrap();
-            tree.insert(stripped, FileEntry::Metadata(metadata.clone()));
+            if IGNORE_FILES.contains(&stripped.as_str()) {
+                continue;
+            }
+            tree.insert(stripped.normalize(), FileEntry::Metadata(metadata.clone()));
         }
         Ok(FileTree(tree))
     }
@@ -105,7 +126,10 @@ impl FileTree {
             )?;
             let mut target_path = file_entry.destination.clone();
             target_path.push(&file_name.to_string());
-            tree.insert(target_path, FileEntry::Remote(file_entry.url.clone()));
+            tree.insert(
+                target_path.normalize(),
+                FileEntry::Remote(file_entry.url.clone()),
+            );
         }
         Ok(FileTree(tree))
     }
@@ -129,23 +153,25 @@ impl Importer {
     /// NOTE: Empty directories are ignored since they're ignored in Git.
     pub async fn ensure(self, work_dir: &Path, args: &Arguments) -> Result<bool, Error> {
         let current_tree = FileTree::from_path(work_dir)?;
+        tracing::debug!("Current local file tree: {:?}", current_tree);
         let desired_tree = FileTree::from_urls(self.0.urls.as_slice())?;
+        tracing::debug!("Desired file tree: {:?}", desired_tree);
         if current_tree.eq(&desired_tree) {
             return Ok(false);
         }
         let mut modified = false;
         for (relative_path, entry) in current_tree.0 {
             if IGNORE_FILES.contains(&relative_path.to_string().as_str()) {
-                tracing::debug!("ignoring file: {:?}", relative_path);
+                tracing::debug!("Ignoring file: {:?}", relative_path);
                 continue;
             };
             if !desired_tree.0.contains_key(&relative_path) {
                 let absolute_path = relative_path.to_path(work_dir);
                 match entry {
                     FileEntry::Metadata(metadata) => {
-                        tracing::debug!("removing file: {:?}", absolute_path);
+                        tracing::debug!("Removing file: {:?}", absolute_path);
                         if metadata.is_file() || metadata.is_symlink() {
-                            std::fs::remove_file(absolute_path)?;
+                            tokio::fs::remove_file(absolute_path).await?;
                             modified = true;
                         } else if metadata.is_dir() {
                             // directories not considered
@@ -163,13 +189,14 @@ impl Importer {
                     // ensure that relative path components e.g. fuu/../../bar
                     // cannot escape the work directory.
                     let resolved_path = relative_path.to_path(work_dir);
-                    if std::fs::metadata(&resolved_path).is_ok() {
+                    if tokio::fs::metadata(&resolved_path).await.is_ok() {
                         // file already exists, nothing to do
                         continue;
                     }
                     if let Some(parent_dir) = relative_path.parent() {
-                        std::fs::create_dir_all(parent_dir.to_path(work_dir))?;
+                        tokio::fs::create_dir_all(parent_dir.to_path(work_dir)).await?;
                     }
+                    tracing::info!("Downloading remote file: {:?}", resolved_path);
                     download_file(&resolved_path, url, false, args).await?;
                     modified = true
                 }
@@ -382,5 +409,32 @@ mod tests {
             )
             .await
             .unwrap());
+    }
+
+    /// Test to ensure key names are normalized
+    #[tokio::test]
+    pub async fn test_importer_normalized_key_names() {
+        let work_dir = tempdir().unwrap();
+        let tmp_dir = work_dir.path();
+        let excess_file_path = tmp_dir.join("content-2.txt");
+        std::fs::create_dir_all(excess_file_path.parent().unwrap()).unwrap();
+        std::fs::write(&excess_file_path, b"content-2").unwrap();
+
+        // this file should not be considered
+        let git_attributes_file_path = tmp_dir.join(".gitattributes");
+        std::fs::create_dir_all(git_attributes_file_path.parent().unwrap()).unwrap();
+        std::fs::write(&git_attributes_file_path, b"attributes content").unwrap();
+
+        let fs_tree = &FileTree::from_path(tmp_dir).unwrap();
+        let desired_tree = &FileTree::from_urls(&[RawFileURLMapping {
+            destination: RelativePathBuf::from_path(Path::new(".")).unwrap(),
+            url: Url::parse("http://example.org/content-2.txt").unwrap(),
+        }])
+        .unwrap();
+
+        println!("Local:\n{:?}", fs_tree);
+        println!("Desired:\n{:?}", desired_tree);
+
+        assert!(fs_tree == desired_tree);
     }
 }
