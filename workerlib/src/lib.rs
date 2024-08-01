@@ -238,7 +238,7 @@ async fn push_to_mirror_server(
 
     for ref_name in refs {
         let remote_url = url_to_push_to.to_string();
-        tracing::info!(
+        tracing::debug!(
             "Using git binary to push remote: {}",
             utils::redact::redact(&remote_url)
         );
@@ -351,9 +351,12 @@ pub async fn try_mirror(
         }
         LorrySpec::RawFiles(raw_files) => {
             tracing::info!("Fetching raw files from downstream to ensure consistency");
+            let mut lfs_url = downstream_url.clone();
+            lfs_url.set_path(&format!("{}/info/lfs", lfs_url.path()));
             let fetch_err = execute(
                 &raw_files::FetchDownstreamRawFiles {
                     url: downstream_url,
+                    lfs_url: &lfs_url,
                     worktree: workspace.lfs_data_path().as_path(),
                     config_path: arguments.git_config_path.as_path(),
                 },

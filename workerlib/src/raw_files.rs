@@ -68,7 +68,7 @@ impl CommandBuilder for CommitAll<'_> {
 /// directory.
 pub struct FetchDownstreamRawFiles<'a> {
     pub url: &'a url::Url,
-
+    pub lfs_url: &'a url::Url,
     pub worktree: &'a Path,
     // path to the global git configuration file
     pub config_path: &'a Path,
@@ -84,6 +84,8 @@ impl CommandBuilder for FetchDownstreamRawFiles<'_> {
         )]);
         cmd.args([
             "--bare",
+            "-c",
+            format!("lfs.url={}", self.lfs_url).as_str(),
             format!("--work-tree={}", self.worktree.to_string_lossy()).as_str(),
             "pull",
             self.url.as_str(),
