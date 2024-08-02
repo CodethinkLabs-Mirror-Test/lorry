@@ -489,7 +489,7 @@ mod tests {
     use crate::comms::{Interval, JobExitStatus, JobId, LorryPath, TimeStamp};
 
     use crate::executor::{Executor, Params};
-    use workerlib::MirroringError;
+    use workerlib::Error;
 
     #[derive(Clone, Default)]
     struct NoopExecutor {
@@ -500,7 +500,7 @@ mod tests {
 
     #[async_trait]
     impl Executor for NoopExecutor {
-        async fn run(&self, _params: &Params) -> Result<(), MirroringError> {
+        async fn run(&self, _params: &Params) -> Result<(), Error> {
             if let Some(runtime) = self.runtime {
                 sleep(runtime).await;
                 return Ok(());
@@ -509,7 +509,7 @@ mod tests {
                 panic!("runner has paniced");
             }
             if self.error {
-                return Err(MirroringError::TimeoutExceeded { seconds: 999 });
+                return Err(Error::TimeoutExceeded { seconds: 999 });
             }
             Ok(())
         }

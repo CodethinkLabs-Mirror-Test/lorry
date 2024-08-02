@@ -22,6 +22,7 @@ RUN useradd -m -c 'Lorry' lorry
 RUN mkdir -p /config /db /confgit /work-area
 
 COPY lorry-entrypoint /usr/local/bin/
+COPY contrib/lorry-askpass /usr/local/bin/
 
 RUN chmod +x /usr/local/bin/lorry-entrypoint
 

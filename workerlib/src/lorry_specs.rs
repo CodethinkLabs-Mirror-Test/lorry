@@ -36,7 +36,7 @@ pub struct SingleLorry {
     pub gc: Option<GCOptions>,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
 pub struct MultipleRawFiles {
     pub urls: Vec<RawFileURLMapping>,
 

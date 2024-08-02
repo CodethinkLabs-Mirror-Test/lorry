@@ -16,7 +16,7 @@ pub enum CommandExecutionError {
     /// The subprocess ran to completion but returned a failure code.
     #[error("Command {command:?} failed with STDERR: {stderr}")]
     CommandError {
-        command: Command,
+        command: String,
         status: std::process::ExitStatus,
         stderr: String,
     },
@@ -111,7 +111,7 @@ impl CommandBuilder {
             Err(CommandExecutionError::CommandError {
                 status: child_process_output.status,
                 stderr: err.to_string(),
-                command: self.internal,
+                command: format!("{:?}", self.internal),
             })
         } else {
             Ok((out.to_string(), err.to_string()))

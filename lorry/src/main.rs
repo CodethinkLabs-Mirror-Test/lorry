@@ -117,6 +117,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     };
 
+    // initialize the global git config
+    workerlib::git_config::Config(config.git_config_path.clone()).setup(
+        &config.email,
+        config.n_threads as i64,
+        config.insecure,
+        &config.askpass_program,
+    )?;
+
     tracing_subscriber::fmt()
         .compact()
         .with_line_number(true)
@@ -169,21 +177,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let mut workerlib_args = workerlib::Arguments {
-        repack: config.repack.is_some_and(|repack| repack),
         pack_threads: Some(config.clone.n_threads),
         use_git_binary: matches!(config.clone.engine, config::CloneEngine::GitBinary).into(),
+        git_config_path: config.git_config_path,
         ..Default::default()
     };
-    workerlib_args
-        .repack_window_size
-        .clone_from(&config.repack_window_size);
     workerlib_args.working_area.clone_from(&config.working_area);
     if let Some(maximum_redirects) = config.maximum_redirects {
         workerlib_args.maximum_redirects = maximum_redirects
     };
-    if let Some(keep_multiple_backups) = config.keep_multiple_backups {
-        workerlib_args.keep_multiple_backups = keep_multiple_backups;
-    }
     workerlib_args.check_ssl_certificates = !config.insecure;
 
     let mut tracker: Option<scheduler::Tracker> = None;

@@ -7,17 +7,6 @@ use thiserror::Error;
 
 use crate::Arguments;
 
-pub(crate) fn should_check_certificates(
-    global_check_certificates: bool,
-    per_lorry_check_certificates: bool,
-) -> bool {
-    global_check_certificates && per_lorry_check_certificates
-}
-
-pub(crate) fn missing_or_empty(file_destination: &Path) -> Result<bool, std::io::Error> {
-    Ok(!file_destination.is_file() || file_destination.metadata()?.len() == 0)
-}
-
 #[derive(Error, Debug)]
 pub enum FileDownloadError {
     #[error("Could not open the file")]
@@ -35,7 +24,8 @@ pub enum FileDownloadError {
     InvalidStatusCode { source: curl::Error, url: String },
 }
 
-///download the file from `url` to `file_destination`.
+/// Download the file from `url` to `file_destination`.
+/// FIXME: SHA verification is urgently needed here
 pub(crate) async fn download_file(
     file_destination: &Path,
     url: &url::Url,
@@ -55,23 +45,14 @@ pub(crate) async fn download_file(
         .url(url.as_str())
         .and_then(|_| {
             send_headers.append("User-Agent: Lorry <TODO PUT VERSION AND REPO INFO HERE>")
+            // FIXME
         })
         .and_then(|_| handle.http_headers(send_headers))
         .and_then(|_| handle.fail_on_error(true))
         .and_then(|_| handle.max_redirections(arguments.maximum_redirects))
         .and_then(|_| handle.follow_location(arguments.maximum_redirects > 0))
-        .and_then(|_| {
-            handle.ssl_verify_peer(should_check_certificates(
-                arguments.check_ssl_certificates,
-                check_certs,
-            ))
-        })
-        .and_then(|_| {
-            handle.ssl_verify_host(should_check_certificates(
-                arguments.check_ssl_certificates,
-                check_certs,
-            ))
-        })
+        .and_then(|_| handle.ssl_verify_peer(arguments.check_ssl_certificates && check_certs))
+        .and_then(|_| handle.ssl_verify_host(arguments.check_ssl_certificates && check_certs))
         .and_then(|_| {
             handle.write_function(
                 // This causes the function to signal an error becuase 0 bytes have been written.
@@ -172,17 +153,8 @@ mod test {
     fn setup(tmp_path: &Path, maximum_redirects: u32) -> Arguments {
         Arguments {
             working_area: tmp_path.join("working-area"),
-            pull_only: false,
-            verbose_logging: false,
-            repack: false,
-            repack_window_size: "128M".to_string(),
-            keep_multiple_backups: false,
-            push_options: vec![],
-            check_ssl_certificates: false,
             maximum_redirects,
-            log_level: None,
-            use_git_binary: None,
-            pack_threads: None,
+            ..Default::default()
         }
     }
 

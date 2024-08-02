@@ -3,8 +3,8 @@ use std::path::Path;
 use async_trait::async_trait;
 use url::Url;
 
-use crate::comms::{Job, TimeStamp};
-use workerlib::{mirror, MirroringError};
+use crate::comms::Job;
+use workerlib::{try_mirror, Error};
 
 /// Params passed into the runner
 pub struct Params<'a> {
@@ -20,7 +20,7 @@ pub struct Params<'a> {
 pub trait Executor {
     /// Run the Lorry job returning any failure that happened during the
     /// mirroring operation.
-    async fn run(&self, params: &Params) -> Result<(), MirroringError>;
+    async fn run(&self, params: &Params) -> Result<(), Error>;
 }
 
 /// Default mirror executor used for normal operation
@@ -29,35 +29,27 @@ pub struct DefaultExecutor;
 
 #[async_trait]
 impl Executor for DefaultExecutor {
-    async fn run(&self, params: &Params) -> Result<(), MirroringError> {
-        let lorry_working_area = params
-            .working_area
-            .join(params.job.lorry_name.replace('/', "_"));
-        for repo in ["git-a", "git-b"] {
-            let repo_path = lorry_working_area.join(repo);
-
-            if !repo_path.exists() {
-                break;
-            }
-            let fetch_head = repo_path.join("FETCH_HEAD");
-            let delete_this_internal = fetch_head
-                .metadata()
-                .and_then(|m| m.modified())
-                .map(|system_time| {
-                    TimeStamp::new(chrono::DateTime::<chrono::Utc>::from(system_time).timestamp())
-                })
-                .map(|last_modified| last_modified < params.job.purge_cutoff)
-                .unwrap_or(false); //err on the side of not doing anything
-
-            if delete_this_internal {
-                std::fs::remove_dir_all(repo_path).expect("failed to delete internal repo")
-            }
-        }
-
-        mirror(
-            &params.job.lorry_name,
+    async fn run(&self, params: &Params) -> Result<(), Error> {
+        // working area needs to always be an absolute path
+        std::fs::create_dir_all(params.working_area).unwrap();
+        let absolute_working_area = params.working_area.canonicalize().unwrap();
+        let workspace =
+            workerlib::workspace::Workspace::new(&absolute_working_area, &params.job.lorry_name);
+        workspace.init_if_missing(matches!(
+            params.job.lorry_spec,
+            workerlib::LorrySpec::RawFiles(_)
+        ))?;
+        tracing::info!("workspace initialized: {:?}", workspace);
+        let lorry_name = &params.job.lorry_name;
+        let downstream_url = params
+            .target_url
+            .join(&format!("{lorry_name}.git"))
+            .unwrap();
+        try_mirror(
             &params.job.lorry_spec,
-            params.target_url,
+            lorry_name,
+            &downstream_url,
+            &workspace,
             params.mirror_settings,
         )
         .await

@@ -1,0 +1,3 @@
+#!/bin/sh
+
+printenv "LORRY_GITLAB_PRIVATE_TOKEN"

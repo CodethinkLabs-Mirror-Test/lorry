@@ -11,22 +11,31 @@ use crate::state_db::StateDatabase;
 use crate::web::ControllerSettings;
 use crate::worker::JobResult;
 use async_trait::async_trait;
-use workerlib::lorry_specs::SingleLorry;
 
 /// issue a job for the given lorry
-/// FIXME: this operation needs to be moved into a transaction
 pub async fn issue_job(
     db: &state_db::StateDatabase,
     lorry_row: state_db::LorryEntry,
     app_settings: &ControllerSettings,
 ) -> Result<comms::Job, JobGivingError> {
-    let metadata = get_repo_metadata(&lorry_row)
-        .await
-        .map_err(|e| JobGivingError::FailedToGetUpstreamMetadata(e, lorry_row.path.clone()))?;
     let path = lorry_row.path;
+    // TODO: Due to the desired statelessness of the Lorry controller there is
+    // no way to infer the default branch of a given mirror because we would
+    // have to reach out either to the mirror on disk or the remote repository.
+    //
+    // Wire up the worker side to detect the HEAD of the mirror and then
+    // configure it here. Although the current use case is that of a single
+    // process with full Gitlab access there are security considerations once
+    // split between controllers and workers.
     app_settings
         .downstream
-        .prepare_repo(&path, metadata)
+        .prepare_repo(
+            &path,
+            downstream::RepoMetadata {
+                head: None,
+                description: Some(format!("Mirror: {}", lorry_row.lorry_name)),
+            },
+        )
         .await
         .map_err(|e| JobGivingError::PreparingDownstreamError(e, path.clone()))?;
     let new_job_id = db
@@ -48,127 +57,10 @@ pub async fn issue_job(
     })
 }
 
-//TODO This as well as a bunch of other functions needs a rename to be more descriptive
-async fn get_repo_metadata(
-    lorry_row: &state_db::LorryEntry,
-) -> Result<downstream::RepoMetadata, Box<dyn std::error::Error + Send>> {
-    let (host_name, metadata) = get_single_repo_metadata(&lorry_row.lorry_spec)
-        .await
-        .map(|(h, m)| (h.unwrap_or("".to_string()), m))?;
-
-    let metadata = if !host_name.is_empty() {
-        downstream::RepoMetadata {
-            head: metadata.head,
-            description: metadata
-                .description
-                .map(|d| format!("{}: {}", host_name, d)),
-        }
-    } else {
-        metadata
-    };
-
-    Ok(metadata)
-}
-
-//TODO this fn is a mess of repeatedly matching the same thing, clean it up...
-//TODO This is a source of a frustrating amount of Option<>s,
-async fn get_single_repo_metadata(
-    lorry_spec: &workerlib::LorrySpec,
-) -> Result<(Option<String>, downstream::RepoMetadata), Box<dyn std::error::Error + Send>> {
-    //TODO original asserts that  lorry_spec.from_trovehost was not set yet.
-
-    let url = match lorry_spec {
-        workerlib::LorrySpec::Git(SingleLorry {
-            url,
-            check_ssl_certificates: _,
-            refspecs: _,
-            lfs: _,
-            gc: _,
-        }) => Some(url),
-        workerlib::LorrySpec::RawFiles(_) => None,
-        workerlib::LorrySpec::Tarball(SingleLorry {
-            url,
-            check_ssl_certificates: _,
-            refspecs: _,
-            lfs: _,
-            gc: _,
-        }) => Some(url),
-    }; //TODO python code has .strip(): is that necessary or just defensive?
-
-    let (host_name, repo_path) = url
-        .and_then(|url| {
-            match lorry_spec {
-                workerlib::LorrySpec::Git(_) => {
-                    //test URL is a valid Git URL. This is of the form:
-                    //user@host:path, host:path.  Path must not start with '//' as that indicates a real URL.
-                    fancy_regex::Regex::new(r"^(?:[^:@/]+@)?([^:@/]+):(?!//)") //TODO precompile this so it isn't recompiled every request
-                        .unwrap()
-                        .captures(url).expect("Don't this this is supposed to throw an *error*; fails ot match are Ok(None)")
-                    .map(
-                       |matches|(
-                            matches.get(1).unwrap().as_str().to_string(), //TODO this probably needs some validation
-                            matches.get(0).unwrap().as_str().to_string(),
-                        ))
-                    },
-                _ => None,
-            }
-            .or_else(|| {
-                reqwest::Url::parse(url).ok().map(|url_obj| {
-                    (
-                        url_obj.host().unwrap().to_string(),
-                        url_obj.path().trim_matches('/').to_string(),
-                    )
-                })
-            })
-        })
-        .unzip();
-
-    let metadata = match lorry_spec {
-        workerlib::LorrySpec::Git(_) => match url {
-            None => downstream::RepoMetadata {
-                head: None,
-                description: None,
-            },
-            Some(url) => downstream::RepoMetadata {
-                head: utils::command_wrapper::CommandBuilder::new("git")
-                    .args(&["ls-remote", "--symref", "--"])
-                    .arg(url)
-                    .arg("HEAD")
-                    .execute(std::env::current_dir().unwrap())
-                    .await
-                    .ok()
-                    .and_then(|(o, _)| {
-                        fancy_regex::Regex::new(r"^ref: refs/heads/([^\s]+)\tHEAD\n")
-                            .expect("Static regex is maformed!") //TODO precompile these regii rather than recompile every request
-                            .captures(&o)
-                            .expect("Don't see how this can error on an non-malformed expression")
-                            .and_then(|m| m.get(1))
-                            .map(|m| m.as_str().to_string())
-                    }),
-                description: repo_path,
-            },
-        },
-
-        workerlib::LorrySpec::RawFiles(_) => downstream::RepoMetadata {
-            head: Some(workerlib::DEFAULT_BRANCH_NAME.to_string()),
-            description: repo_path,
-        },
-
-        workerlib::LorrySpec::Tarball(_) => downstream::RepoMetadata {
-            head: Some(workerlib::DEFAULT_BRANCH_NAME.to_string()),
-            description: repo_path,
-        },
-    };
-    Ok((host_name, metadata))
-}
-
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum JobGivingError {
     #[error("Database error occured for lorry {1} while issuing a job: {0}")]
     DBOperationErrorDuringIssue(sqlx::Error, comms::LorryPath),
-
-    #[error("Error occurred when trying to get metadata about the repo from upstream")]
-    FailedToGetUpstreamMetadata(Box<dyn std::error::Error + Send>, comms::LorryPath),
 
     #[error("Failed to prepare downstream repo")]
     PreparingDownstreamError(Box<dyn std::error::Error + Send>, comms::LorryPath),

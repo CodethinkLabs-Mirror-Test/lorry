@@ -13,6 +13,22 @@ use tracing::Level;
 
 use crate::downstream::Visibility;
 
+/// Lookup a program from the current PATH
+fn get_program(name: &Path) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .filter_map(|dir| {
+                let full_path = dir.join(name);
+                if full_path.is_file() {
+                    Some(full_path)
+                } else {
+                    None
+                }
+            })
+            .next()
+    })
+}
+
 #[derive(Error, Debug)]
 /// A configuration related error
 pub enum Error {
@@ -124,26 +140,6 @@ pub struct Configuration {
     /// Username for auth when pushing to git server
     #[serde(rename = "username")]
     pub username: Option<String>,
-    ///repack git repos when an import has been updated (default:enabled)
-    #[serde(rename = "repack")]
-    pub repack: Option<bool>,
-
-    ///repack window size (default:"128M")
-    #[serde(default = "self::default_repack_window_size")]
-    #[serde(rename = "repack-window-size")]
-    pub repack_window_size: String,
-
-    ///keep multiple timestamped backups (default:disabled)
-    #[serde(rename = "keep-multiple-backups")]
-    pub keep_multiple_backups: Option<bool>,
-
-    ///option for `git push` to pass to the downstream server
-    #[serde(rename = "push-options")]
-    pub push_options: Option<Vec<String>>,
-
-    ///validate SSL/TLS server certifications (default:enabled)
-    #[serde(rename = "check-certs")]
-    pub check_certs: Option<bool>,
 
     /// Maximum number of HTTP redirections to follow when downloading raw-files
     #[serde(rename = "maximum-redirects")]
@@ -155,6 +151,20 @@ pub struct Configuration {
     /// clone/fetch related options
     #[serde(default = "Clone::default")]
     pub clone: Clone,
+
+    ///  Email address used as the administrator contact as well as part of
+    ///  the global git configuration.
+    #[serde(default = "default_email")]
+    pub email: String,
+
+    /// Path to the managed git configuration file
+    #[serde(default = "default_git_config_path")]
+    pub git_config_path: PathBuf,
+
+    /// Path to the program that returns the basic authentication password
+    /// when pushing updates via LFS
+    #[serde(default = "default_askpass_program")]
+    pub askpass_program: PathBuf,
 }
 
 // default configuration values
@@ -180,12 +190,20 @@ fn default_n_threads() -> usize {
     n_cpus.get()
 }
 
-fn default_repack_window_size() -> String {
-    "128M".to_string()
-}
-
 fn default_working_area() -> PathBuf {
     PathBuf::from("workd")
+}
+
+fn default_email() -> String {
+    String::from("lorry@example.org")
+}
+
+fn default_askpass_program() -> PathBuf {
+    Path::new("lorry-askpass").to_path_buf()
+}
+
+fn default_git_config_path() -> PathBuf {
+    Path::new(workerlib::git_config::DEFAULT_GIT_CONFIG_PATH).to_path_buf()
 }
 
 pub fn load_str(config: &str) -> Result<Configuration, Error> {
@@ -193,11 +211,23 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
     // prefer the environment variable over the configuration value
     // if it is present. If the value is not set then crash.
     let gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
+
     if let Some(token) = gitlab_private_token {
         cfg.gitlab_private_token = Some(token);
     }
+
     if cfg.gitlab_private_token.is_none() {
         return Err(Error::RequiredValue("gitlab-private-token".to_string()));
+    }
+
+    // resolve the absolute path of the global git config file
+    cfg.git_config_path = std::path::absolute(cfg.git_config_path.as_path())?;
+
+    // read from path first, otherwises take it from the working directory
+    if let Some(program) = get_program(cfg.askpass_program.as_path()) {
+        cfg.askpass_program = program
+    } else {
+        cfg.askpass_program = std::path::absolute(cfg.askpass_program.as_path())?;
     }
 
     // you cannot specify a private token without a username
