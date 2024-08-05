@@ -141,7 +141,7 @@ where
                     };
                 });
 
-                while !handle.is_finished() {
+                'handle_loop: while !handle.is_finished() {
                     if now.elapsed() >= timeout {
                         tracing::warn!(
                             "job has exceeded it's allocated runtime [{:?}], terminating",
@@ -161,7 +161,7 @@ where
                             )
                             .await
                             .unwrap();
-                        return Ok(());
+                        break 'handle_loop;
                     };
                     let elapsed = now.elapsed();
                     let elapsed_seconds = elapsed.as_secs();

@@ -159,16 +159,21 @@ where
 {
     async fn record(&mut self) -> Result<(), SchedulerError> {
         let recorder = self.recorder.lock().await;
-
         tracing::info!("Initializing job recorder");
         loop {
-            let result = self.results.recv().await.unwrap();
-            let thread_id = result.0;
-            recorder
-                .record(&result)
-                .await
-                .map_err(|e| SchedulerError::Recorder(e.to_string()))?;
-            self.tracker.write().unwrap().insert(thread_id, State::Idle);
+            if let Some(result) = self.results.recv().await {
+                let thread_id = result.0;
+                recorder
+                    .record(&result)
+                    .await
+                    .map_err(|e| SchedulerError::Recorder(e.to_string()))?;
+                self.tracker.write().unwrap().insert(thread_id, State::Idle);
+            } else {
+                tracing::warn!("Results channel has been shutdown");
+                return Err(SchedulerError::Recorder(String::from(
+                    "Results channel has shutdown",
+                )));
+            }
         }
     }
 }
@@ -509,7 +514,10 @@ mod tests {
                 panic!("runner has paniced");
             }
             if self.error {
-                return Err(Error::TimeoutExceeded { seconds: 999 });
+                return Err(Error::AllRefspecsFailed {
+                    message: "All refspecs failed".to_string(),
+                    n_attempted: 1,
+                });
             }
             Ok(())
         }
@@ -657,6 +665,35 @@ mod tests {
         assert!(result.0 == ThreadId(0));
         // job fails
         assert!(result.1);
+
+        shutdown.shutdown().await;
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn scheduler_run_2_threads_5_jobs_all_blocking() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+
+        let scheduler = Builder::default().threads(2).build(
+            &Arguments::default(),
+            NoopPoller(None),
+            NoopRecorder(Some(tx)),
+            Some(NoopConfigReader {}),
+            NoopExecutor {
+                runtime: Some(Duration::from_secs(3)),
+                ..Default::default()
+            },
+        );
+
+        let (shutdown, _) = scheduler.schedule_all().await?;
+
+        assert!(rx.recv().await.unwrap().1);
+        assert!(rx.recv().await.unwrap().1);
+        assert!(rx.recv().await.unwrap().1);
+        assert!(rx.recv().await.unwrap().1);
+        assert!(rx.recv().await.unwrap().1);
 
         shutdown.shutdown().await;
 
