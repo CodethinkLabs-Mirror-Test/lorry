@@ -210,16 +210,16 @@ async fn push_to_mirror_server(
     // keep track of any refs that fail to push
     let mut rejected_refs: Vec<String> = Vec::new();
 
-    'outer: for ref_name in repository.references()? {
+    for ref_name in repository.references()? {
         let ref_name = ref_name?;
         let name = ref_name.name().unwrap();
         if !glob_patterns.is_empty() {
-            for pattern in glob_patterns.clone() {
+            'inner: for pattern in glob_patterns.clone() {
                 tracing::debug!("comparing {} {}", pattern.as_str(), name);
                 if pattern.matches(name) {
                     tracing::debug!("pattern {} matches {}", pattern.as_str(), name);
                     refs.push(name.to_string());
-                    break 'outer;
+                    break 'inner;
                 }
             }
             tracing::debug!("skipping ref since it has no matches: {}", name);
@@ -291,14 +291,14 @@ async fn push_to_mirror_server(
 ///
 /// Rough outline of the order of operations is:
 ///
-///     1. Attempt to fetch repository data from the downstream into the working
-///     directory of the local mirror.
+/// 1. Attempt to fetch repository data from the downstream into the working
+/// directory of the local mirror.
 ///
-///     2. Fetch the upstream repository on top of the working directory of the
-///     local mirror applying new updates.
+/// 2. Fetch the upstream repository on top of the working directory of the
+/// local mirror applying new updates.
 ///
-///     3. Push the local mirror back into the downstream updating it with new
-///     refs.
+/// 3. Push the local mirror back into the downstream updating it with new
+/// refs.
 ///
 /// Fetching the downstream repository initially ensures that Lorry can work
 /// in a stateless environment and will consider the downstream mirror the
