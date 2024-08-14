@@ -159,12 +159,13 @@ impl CommandBuilder for Push<'_> {
             crate::git_config::GIT_CONFIG_GLOBAL,
             self.config_path.to_string_lossy().as_ref(),
         )]);
-        cmd.args(["--bare", "push", "--tags", self.url.as_str(), self.ref_name]);
+        cmd.args(["--bare", "push", self.url.as_str(), self.ref_name]);
         cmd
     }
 }
 
 /// Push a git based mirror to the downstream server
+/// TODO: Add option to use libgit2 for push in addition to pull on git mirrors.
 async fn push_to_mirror_server(
     lorry_spec: &SingleLorry,
     lorry_name: &str,
@@ -290,14 +291,14 @@ async fn push_to_mirror_server(
 ///
 /// Rough outline of the order of operations is:
 ///
-/// 1. Attempt to fetch repository data from the downstream into the working
-/// directory of the local mirror.
+///     1. Attempt to fetch repository data from the downstream into the working
+///     directory of the local mirror.
 ///
-/// 2. Fetch the upstream repository on top of the working directory of the
-/// local mirror applying new updates.
+///     2. Fetch the upstream repository on top of the working directory of the
+///     local mirror applying new updates.
 ///
-/// 3. Push the local mirror back into the downstream updating it with new
-/// refs.
+///     3. Push the local mirror back into the downstream updating it with new
+///     refs.
 ///
 /// Fetching the downstream repository initially ensures that Lorry can work
 /// in a stateless environment and will consider the downstream mirror the
