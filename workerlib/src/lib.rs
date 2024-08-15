@@ -159,12 +159,13 @@ impl CommandBuilder for Push<'_> {
             crate::git_config::GIT_CONFIG_GLOBAL,
             self.config_path.to_string_lossy().as_ref(),
         )]);
-        cmd.args(["--bare", "push", "--tags", self.url.as_str(), self.ref_name]);
+        cmd.args(["--bare", "push", self.url.as_str(), self.ref_name]);
         cmd
     }
 }
 
 /// Push a git based mirror to the downstream server
+/// TODO: Add option to use libgit2 for push in addition to pull on git mirrors.
 async fn push_to_mirror_server(
     lorry_spec: &SingleLorry,
     lorry_name: &str,
@@ -209,16 +210,16 @@ async fn push_to_mirror_server(
     // keep track of any refs that fail to push
     let mut rejected_refs: Vec<String> = Vec::new();
 
-    'outer: for ref_name in repository.references()? {
+    for ref_name in repository.references()? {
         let ref_name = ref_name?;
         let name = ref_name.name().unwrap();
         if !glob_patterns.is_empty() {
-            for pattern in glob_patterns.clone() {
+            'inner: for pattern in glob_patterns.clone() {
                 tracing::debug!("comparing {} {}", pattern.as_str(), name);
                 if pattern.matches(name) {
                     tracing::debug!("pattern {} matches {}", pattern.as_str(), name);
                     refs.push(name.to_string());
-                    break 'outer;
+                    break 'inner;
                 }
             }
             tracing::debug!("skipping ref since it has no matches: {}", name);
