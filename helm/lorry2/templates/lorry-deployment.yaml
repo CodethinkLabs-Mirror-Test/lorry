@@ -89,7 +89,7 @@ spec:
             claimName: {{ .Values.lorry2.volumes.db.name }}
         - name: worker-volume
           persistentVolumeClaim:
-            claimName: {{ .Values.lorry2.volumes.workd.name }}
+            claimName: {{ .Values.lorry2.volumes.workdir.name }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
