@@ -125,20 +125,27 @@ async fn main() -> Result<(), Box<dyn Error>> {
         &config.askpass_program,
     )?;
 
+    let formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
+        let field_str = format!("{:?}", value);
+        write!(writer, "{}: {}", field, utils::redact::redact(&field_str))
+    });
+
     tracing_subscriber::fmt()
         .compact()
         .with_line_number(true)
         .with_level(true)
+        .with_thread_ids(true)
+        .fmt_fields(formatter)
         .with_max_level(args.log_level.unwrap_or(config.log_level))
         .init();
 
-    tracing::info!("logger initialized");
+    tracing::info!("Logger initialized");
 
     state_db::init_and_migrate(&config.state_db).await?;
 
     let db = StateDatabase::connect(&config.state_db, false).await?;
 
-    tracing::info!("database initialized");
+    tracing::info!("Database initialized");
 
     let hostname = match parse_hostname(&config.hostname, config.insecure) {
         Ok(hostname) => hostname,

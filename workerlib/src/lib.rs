@@ -114,6 +114,11 @@ pub enum Error {
     /// An error related to raw-file management occurred.
     #[error("Raw File Related Error: {0}")]
     RawFiles(#[from] raw_files::Error),
+
+    /// Indicates none of the refs in the mirror configuration matches those
+    /// that were available in the repository.
+    #[error("No Matching Refspecs")]
+    NoMatchingRefspecs,
 }
 
 impl Error {
@@ -237,6 +242,10 @@ async fn push_to_mirror_server(
     let mut n_succeeded = 0;
     let n_attempted = refs.len() as i64;
 
+    if n_attempted == 0 {
+        return Err(Error::NoMatchingRefspecs);
+    }
+
     for ref_name in refs {
         let remote_url = url_to_push_to.to_string();
         tracing::debug!(
@@ -264,8 +273,9 @@ async fn push_to_mirror_server(
 
     if !rejected_refs.is_empty() {
         tracing::warn!(
-            "{} references have failed: {:?}",
+            "{}/{} references have failed: {:?}",
             rejected_refs.len(),
+            n_attempted,
             rejected_refs
         );
     };
