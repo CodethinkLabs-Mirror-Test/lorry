@@ -85,7 +85,7 @@ lorry2:
       name: database-pv-claim
       class: standard
       capacity: 3Gi
-    workd:
-      name: workd-pv-claim
+    workdir:
+      name: workdir-pv-claim
       class: standard
       capacity: 3Gi
