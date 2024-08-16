@@ -606,8 +606,10 @@ WHERE running_job IS NOT NULL;
         job_id: i64,
         path: &str,
     ) -> Result<(), sqlx::Error> {
-        let output = error_message.clone().unwrap_or_default();
-        let last_error = error_message.clone();
+        let output = utils::redact::redact(&error_message.clone().unwrap_or_default());
+        let last_error = error_message
+            .clone()
+            .map(|message| utils::redact::redact(&message));
         let is_successful = error_message.is_none();
         let mut tx = self.0.begin().await?;
         sqlx::query!(
