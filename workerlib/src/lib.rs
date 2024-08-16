@@ -31,6 +31,10 @@ pub mod execute;
 /// downstream repository.
 mod raw_files;
 
+/// Internal server for various integration tests
+#[cfg(test)]
+mod test_server;
+
 use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
 pub use arguments::Arguments;
 pub use lorry_specs::extract_lorry_specs;
@@ -426,4 +430,80 @@ pub async fn try_mirror(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    use git2::Repository;
+    use tempfile::tempdir;
+
+    use crate::git_config::Config;
+    use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT_1};
+    use crate::workspace::Workspace;
+
+    #[tokio::test]
+    async fn test_try_mirror() {
+        let upstream_repo = TestRepo((
+            String::from("hello.git"),
+            vec![EXAMPLE_COMMIT_1.to_string()],
+        ));
+        let downstream_repo = TestRepo((String::from("hello.git"), vec![]));
+        let test_dir = tempdir().unwrap();
+        let mirror_workspace_dir = test_dir.path().join("workspace");
+        let git_config_path = test_dir.path().join("gitconfig");
+        let git_config = Config(git_config_path.to_path_buf());
+        git_config
+            .setup("hello@example.org", 1, false, Path::new("/dev/null"))
+            .unwrap();
+        let repos_upstream_dir = test_dir.path().join("repos_upstream");
+        let repos_downstream_dir = test_dir.path().join("repos_downstream");
+        let test_workspace =
+            Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
+        test_workspace.init_if_missing(false).unwrap();
+        // Upstream server
+        let upstream_address =
+            spawn_test_server(repos_upstream_dir.as_path(), &[upstream_repo.clone()])
+                .await
+                .unwrap();
+        // Downstream server
+        let downstream_address =
+            spawn_test_server(repos_downstream_dir.as_path(), &[downstream_repo.clone()])
+                .await
+                .unwrap();
+
+        let workspace = Workspace::new(mirror_workspace_dir.as_path(), "test-repo");
+        workspace.init_if_missing(false).unwrap();
+
+        try_mirror(
+            &LorrySpec::Git(SingleLorry {
+                url: upstream_repo.address(&upstream_address).to_string(),
+                refspecs: None,
+                check_ssl_certificates: false,
+                lfs: None,
+                gc: None,
+            }),
+            "test_lorry",
+            &downstream_repo.address(&downstream_address),
+            &workspace,
+            &Arguments {
+                working_area: test_dir.path().to_path_buf(),
+                use_git_binary: Some(true),
+                git_config_path,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        // ensure that downstream contains the git from the upstream
+        let repository = Repository::open_bare(repos_downstream_dir.join("hello.git")).unwrap();
+        let mut walk = repository.revwalk().unwrap();
+        walk.push_head().unwrap();
+        let last_commit_id = walk.next().unwrap().unwrap();
+        let last_commit = repository.find_commit(last_commit_id).unwrap();
+        let last_commit_message = last_commit.message().unwrap();
+        assert!(last_commit_message == "Test Commit: 1/1")
+    }
 }
