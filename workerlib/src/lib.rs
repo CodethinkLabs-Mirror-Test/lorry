@@ -1,5 +1,6 @@
 use std::io::Error as IoError;
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// Arguments used across all worker operations
 mod arguments;
@@ -31,11 +32,14 @@ pub mod execute;
 /// downstream repository.
 mod raw_files;
 
+/// Helper command builder for pushing mirrors downstream
+mod push;
+
 /// Internal server for various integration tests
 #[cfg(test)]
 mod test_server;
 
-use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
+use crate::execute::{execute, Error as ExecutionError};
 pub use arguments::Arguments;
 pub use lorry_specs::extract_lorry_specs;
 pub use lorry_specs::LorrySpec;
@@ -88,9 +92,8 @@ pub enum Error {
     Command(#[from] ExecutionError),
 
     /// Generic IO error
-    #[error("IO Error: {0}")]
-    Io(#[from] IoError),
-
+    #[error("IO Error")]
+    Io { command: String },
     /// Tried to access a repository on the local filesystem as the downstream,
     /// but the given path is not a valid one.
     #[error(
@@ -123,6 +126,11 @@ pub enum Error {
     /// that were available in the repository.
     #[error("No Matching Refspecs")]
     NoMatchingRefspecs,
+
+    /// Indicates that a push command failed and we could not understand the
+    /// the reason why. This may be due to a downstream server error.
+    #[error("Cannot parse push output: {0}")]
+    CannotParsePushOutput(String),
 }
 
 impl Error {
@@ -144,32 +152,11 @@ impl Error {
                     command: _,
                     status,
                     stderr: _,
+                    stdout: _,
                 } => Some(status.code().unwrap_or(-1)),
             },
             _ => None,
         }
-    }
-}
-
-/// Push the contents of a mirror directory into the downstream
-struct Push<'a> {
-    pub url: &'a url::Url,
-    // ref that should be pushed
-    pub ref_name: &'a str,
-    // path to the global git configuration file
-    pub config_path: &'a Path,
-}
-
-impl CommandBuilder for Push<'_> {
-    fn build(&self, current_dir: &Path) -> Command {
-        let mut cmd = Command::new("git");
-        cmd.current_dir(current_dir);
-        cmd.envs([(
-            crate::git_config::GIT_CONFIG_GLOBAL,
-            self.config_path.to_string_lossy().as_ref(),
-        )]);
-        cmd.args(["--bare", "push", self.url.as_str(), self.ref_name]);
-        cmd
     }
 }
 
@@ -216,9 +203,6 @@ async fn push_to_mirror_server(
     let mut refs: Vec<String> = Vec::new();
     let repository = Repository::open(active_repo.repository_path())?;
 
-    // keep track of any refs that fail to push
-    let mut rejected_refs: Vec<String> = Vec::new();
-
     for ref_name in repository.references()? {
         let ref_name = ref_name?;
         let name = ref_name.name().unwrap();
@@ -240,61 +224,54 @@ async fn push_to_mirror_server(
 
     tracing::info!("pushing {} refs", refs.len());
 
-    // walk through each reference and attempt to push them up one by one, if
-    // a reference fails append it's name to the rejected_refs array.
-
-    let mut n_succeeded = 0;
-    let n_attempted = refs.len() as i64;
-
-    if n_attempted == 0 {
+    if refs.is_empty() {
         return Err(Error::NoMatchingRefspecs);
     }
 
-    for ref_name in refs {
-        let remote_url = url_to_push_to.to_string();
-        tracing::debug!(
-            "Using git binary to push remote: {}",
-            utils::redact::redact(&remote_url)
-        );
-
-        let result = execute(
-            &Push {
-                url: url_to_push_to,
-                ref_name: &ref_name,
-                config_path: arguments.git_config_path.as_path(),
-            },
-            active_repo.repository_path().as_path(),
-        )
-        .await;
-
-        if let Some(err) = result.err() {
-            tracing::warn!("push failed: {}", err);
-            rejected_refs.push(ref_name);
-        } else {
-            n_succeeded += 1;
-        }
-    }
-
-    if !rejected_refs.is_empty() {
-        tracing::warn!(
-            "{}/{} references have failed: {:?}",
-            rejected_refs.len(),
-            n_attempted,
-            rejected_refs
-        );
+    let repository_path = active_repo.repository_path();
+    let push = &crate::push::Push {
+        url: url_to_push_to,
+        ref_names: refs.iter().map(|s| s.as_str()).collect(),
+        config_path: &arguments.git_config_path,
     };
 
-    tracing::info!("{} references have succeeded", n_succeeded);
+    if let Err(err) = execute(push, repository_path.as_path()).await {
+        match err {
+            ExecutionError::IO { command, source } => {
+                tracing::warn!("Command failed to spawn: {:?}", source.to_string());
+                return Err(Error::Io {
+                    command: command.clone(),
+                });
+            }
 
-    if n_succeeded == 0 {
-        return Err(Error::AllRefspecsFailed {
-            message: String::from("all references failed to push to downstream remote"),
-            n_attempted,
-        });
+            ExecutionError::CommandError {
+                command: _,
+                status: _,
+                stdout,
+                stderr: _,
+            } => match crate::push::Push::parse_output(stdout.as_str()) {
+                Ok(results) => {
+                    let failed_refspecs = results.failed().join("\n");
+                    if results.failed().len() == refs.len() {
+                        return Err(Error::AllRefspecsFailed {
+                            message: format!(
+                                "All of the following refspecs failed:\n{}",
+                                failed_refspecs
+                            ),
+                            n_attempted: refs.len() as i64,
+                        });
+                    }
+                    // TODO: Implement a "degraded" status where the mirror has not completely
+                    // failed but has encountered some errors when pushing refs.
+                    tracing::warn!("The following refspecs have failed:\n{}", failed_refspecs);
+                }
+                Err(message) => {
+                    tracing::warn!("Failed to parse git push output:\n{}", message);
+                    return Err(Error::CannotParsePushOutput(message));
+                }
+            },
+        };
     }
-
-    // TODO: Implement a "degraded" status where the mirror has not completely
-    // failed but has encountered some errors when pushing refs.
 
     Ok(())
 }
