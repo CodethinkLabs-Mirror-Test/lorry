@@ -18,6 +18,7 @@ pub enum Error {
         command: String,
         status: std::process::ExitStatus,
         stderr: String,
+        stdout: String,
     },
 }
 
@@ -28,6 +29,7 @@ impl Error {
             command: _,
             status,
             stderr: _,
+            stdout: _,
         } = self
         {
             status.code()
@@ -73,6 +75,7 @@ where
         );
         Err(Error::CommandError {
             status: child_process_output.status,
+            stdout: out.to_string(),
             stderr: err.to_string(),
             command: format!("{:?}", cmd),
         })
