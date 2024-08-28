@@ -76,7 +76,7 @@ impl Clone {
 impl Default for Clone {
     fn default() -> Self {
         Clone {
-            engine: CloneEngine::Libgit2,
+            engine: Clone::default_clone_engine(),
             n_threads: 1,
         }
     }
