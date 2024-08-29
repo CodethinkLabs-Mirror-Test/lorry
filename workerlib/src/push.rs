@@ -45,6 +45,21 @@ impl Push<'_> {
     /// =       refs/heads/asdf:refs/heads/asdf [up to date]
     /// !       refs/heads/main:refs/heads/main [rejected] (non-fast-forward)
     /// Done
+    ///
+    /// git-push porcelain flag documentation (see man git-push)
+    /// A single character indicating the status of the ref:
+    ///       (space)
+    ///           for a successfully pushed fast-forward;
+    ///       +
+    ///           for a successful forced update;
+    ///       -
+    ///           for a successfully deleted ref;
+    ///       *
+    ///           for a successfully pushed new ref;
+    ///       !
+    ///           for a ref that was rejected or failed to push; and
+    ///       =
+    ///           for a ref that was up to date and did not need pushing.
 
     pub fn parse_output(output: &str) -> Result<PushRefs, String> {
         tracing::debug!("Parsing push output: {}", output);
@@ -78,6 +93,9 @@ impl Push<'_> {
                         } else if line.starts_with("!") {
                             // failed
                             accm.1.push(refname)
+                        } else if line.starts_with(" ") {
+                            // fast-forward
+                            accm.0.push(refname)
                         } else {
                             return Err(format!("Unknown line format: {}", line));
                         };
@@ -137,6 +155,12 @@ haha yeah no
 Done
 "#;
 
+    const STDOUT_TEST_CASE_4: &str = r#"
+To http://127.0.0.1:20000/repo-a
+        refs/heads/asdf:refs/heads/asdf 7f96764..953422f
+Done
+"#;
+
     #[test]
     fn test_push_stdout_parsing_case_1() {
         let results = Push::parse_output(STDOUT_TEST_CASE_1).unwrap();
@@ -161,5 +185,13 @@ Done
     fn test_push_stdout_parsing_case_3() {
         let results = Push::parse_output(STDOUT_TEST_CASE_3);
         assert!(results.is_err_and(|err| err == "Unknown line format: haha yeah no"))
+    }
+
+    #[test]
+    fn test_push_stdout_parsing_case_4() {
+        let results = Push::parse_output(STDOUT_TEST_CASE_4).unwrap();
+        assert!(results.successful().len() == 1);
+        assert!(results.failed().is_empty());
+        assert!(results.successful().first().unwrap() == "refs/heads/asdf");
     }
 }
