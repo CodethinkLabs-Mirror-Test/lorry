@@ -56,6 +56,8 @@ impl Config {
         cfg.set_i64("pack.threads", n_threads)?;
         // if ssl cerficates from http sources should be verified
         cfg.set_bool("http.sslVerify", !no_ssl_verify)?;
+        // Extra header exposed by Lorry
+        cfg.set_str("http.extraHeader", crate::LORRY_VERSION_HEADER)?;
         // default branch when initializing repositories
         cfg.set_str("init.defaultBranch", DEFAULT_GIT_BRANCH)?;
         // global credential specifier used only for LFS operations with

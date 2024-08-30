@@ -50,6 +50,10 @@ use lorry_specs::SingleLorry;
 use thiserror::Error;
 use url::Url;
 
+/// Extra header exposed on Git fetch uperations to upstream servers and
+/// push operations on downstream.
+pub const LORRY_VERSION_HEADER: &str = concat!("Lorry-Version: ", env!("CARGO_PKG_VERSION"));
+
 pub const DEFAULT_BRANCH_NAME: &str = "main";
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 
