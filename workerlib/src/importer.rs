@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
-use std::fmt::Debug;
-use std::io::Error as IoError;
+use std::fmt::{Debug, Display};
+use std::fs::File;
 use std::path::Path;
+use std::{io, io::Error as IoError};
 
 use crate::download::FileDownloadError;
 use crate::Arguments;
@@ -11,6 +12,7 @@ use crate::{
 };
 
 use relative_path::{Component, RelativePathBuf};
+use sha2::{Digest, Sha256};
 use walkdir::{Error as WalkDirError, WalkDir};
 
 /// List of files to ignore when deleting data from the working directory
@@ -30,11 +32,43 @@ pub enum Error {
     /// could escape the working directory of the improter.
     #[error("Parent paths are prohibited: {0}")]
     ParentPathsProhibited(String),
+    #[error("Sha256sum does not match:\n{file_name}\n{expected} != {actual}")]
+    Sha256Sum {
+        file_name: String,
+        expected: String,
+        actual: String,
+    },
 }
+
+#[derive(Debug, PartialEq, PartialOrd)]
+struct Hash(pub String);
+
+impl Display for Hash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl TryFrom<&Path> for Hash {
+    type Error = IoError;
+
+    fn try_from(value: &Path) -> Result<Self, Self::Error> {
+        tracing::debug!("Reading sha256sum from file: {:?}", value);
+        let mut file = File::open(value)?;
+        let mut hasher = Sha256::new();
+        let n_bytes = io::copy(&mut file, &mut hasher)?;
+        tracing::debug!("Read {} bytes from file", n_bytes);
+        let hash = hasher.finalize();
+        let file_hash = Hash(format!("{:x}", hash));
+        tracing::debug!("Hash: {:?}", file_hash);
+        Ok(file_hash)
+    }
+}
+
 /// Either a remote URL or a local file
 enum FileEntry {
-    Metadata(std::fs::Metadata),
-    Remote(url::Url),
+    Metadata((std::fs::Metadata, Hash)),
+    Remote((url::Url, Option<Hash>)),
 }
 
 /// Not actually a tree but a map of file system entries
@@ -45,10 +79,16 @@ impl Debug for FileTree {
         for (key, entry) in self.0.iter() {
             match entry {
                 FileEntry::Metadata(metadata) => {
-                    writeln!(f, "{}: {:?}", key, metadata.file_type())?;
+                    writeln!(
+                        f,
+                        "{}: {:?} [{}]",
+                        key,
+                        metadata.0.file_type(),
+                        metadata.1 .0
+                    )?;
                 }
                 FileEntry::Remote(url) => {
-                    writeln!(f, "{}: {:?}", key, url.to_string())?;
+                    writeln!(f, "{}: {:?} [{:?}]", key, url.0.to_string(), url.1)?;
                 }
             }
         }
@@ -64,11 +104,49 @@ impl PartialEq for FileTree {
         if self.0.len() != other.0.len() {
             return false;
         }
+
         for key in other.0.keys() {
-            if !self.0.contains_key(key) {
+            if let Some(this_value) = self.0.get(key) {
+                let other_value = other.0.get(key).unwrap();
+                match this_value {
+                    FileEntry::Metadata(this_metadata) => match other_value {
+                        FileEntry::Metadata(other_metadata) => {
+                            if this_metadata.1 != other_metadata.1 {
+                                return false;
+                            }
+                        }
+                        FileEntry::Remote(other_remote) => {
+                            if let Some(other_remote_hash) = &other_remote.1 {
+                                if this_metadata.1 != *other_remote_hash {
+                                    return false;
+                                }
+                            }
+                        }
+                    },
+                    FileEntry::Remote(this_remote) => match other_value {
+                        FileEntry::Metadata(other_metadata) => {
+                            if let Some(this_remote_hash) = &this_remote.1 {
+                                if *this_remote_hash != other_metadata.1 {
+                                    return false;
+                                }
+                            }
+                        }
+                        FileEntry::Remote(other_remote) => {
+                            if this_remote.1.is_some() && other_remote.1.is_some() {
+                                let this_remote_hash = this_remote.1.as_ref().unwrap();
+                                let other_remote_hash = other_remote.1.as_ref().unwrap();
+                                if *this_remote_hash != *other_remote_hash {
+                                    return false;
+                                }
+                            }
+                        }
+                    },
+                }
+            } else {
                 return false;
             }
         }
+
         true
     }
 }
@@ -98,7 +176,12 @@ impl FileTree {
             if IGNORE_FILES.contains(&stripped.as_str()) {
                 continue;
             }
-            tree.insert(stripped.normalize(), FileEntry::Metadata(metadata.clone()));
+            let absolute_path = entry_path.as_path();
+            let file_hash: Hash = absolute_path.try_into()?;
+            tree.insert(
+                stripped.normalize(),
+                FileEntry::Metadata((metadata.clone(), file_hash)),
+            );
         }
         Ok(FileTree(tree))
     }
@@ -125,10 +208,13 @@ impl FileTree {
                 |name| Ok(name.to_string_lossy()),
             )?;
             let mut target_path = file_entry.destination.clone();
-            target_path.push(&file_name.to_string());
+            target_path.push(file_name.to_string());
             tree.insert(
                 target_path.normalize(),
-                FileEntry::Remote(file_entry.url.clone()),
+                FileEntry::Remote((
+                    file_entry.url.clone(),
+                    file_entry.sha256sum.clone().map(Hash),
+                )),
             );
         }
         Ok(FileTree(tree))
@@ -165,20 +251,35 @@ impl Importer {
                 tracing::debug!("Ignoring file: {:?}", relative_path);
                 continue;
             };
-            if !desired_tree.0.contains_key(&relative_path) {
-                let absolute_path = relative_path.to_path(work_dir);
-                match entry {
-                    FileEntry::Metadata(metadata) => {
+            match entry {
+                FileEntry::Metadata(metadata) => {
+                    let absolute_path = relative_path.to_path(work_dir);
+                    if let Some(desired_entry) = desired_tree.0.get(&relative_path) {
+                        match desired_entry {
+                            FileEntry::Metadata(_) => unreachable!(),
+                            FileEntry::Remote(desired_remote_entry) => {
+                                if let Some(desired_sha) = &desired_remote_entry.1 {
+                                    if metadata.1 != *desired_sha {
+                                        tracing::debug!(
+                                            "Removing file {} because it has differing sha256sum values:\n{:?} != {:?}", 
+                                            metadata.1.0, metadata.1, desired_sha);
+                                        tokio::fs::remove_file(absolute_path).await?;
+                                        modified = true;
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                         tracing::debug!("Removing file: {:?}", absolute_path);
-                        if metadata.is_file() || metadata.is_symlink() {
+                        if metadata.0.is_file() || metadata.0.is_symlink() {
                             tokio::fs::remove_file(absolute_path).await?;
                             modified = true;
-                        } else if metadata.is_dir() {
+                        } else if metadata.0.is_dir() {
                             // directories not considered
                         }
                     }
-                    FileEntry::Remote(_) => unreachable!(),
                 }
+                FileEntry::Remote(_) => unreachable!(),
             }
         }
 
@@ -197,7 +298,24 @@ impl Importer {
                         tokio::fs::create_dir_all(parent_dir.to_path(work_dir)).await?;
                     }
                     tracing::info!("Downloading remote file: {:?}", resolved_path);
-                    download_file(&resolved_path, url, false, args).await?;
+                    download_file(&resolved_path, &url.0, false, args).await?;
+                    if let Some(desired_hash) = &url.1 {
+                        let path = resolved_path.as_path();
+                        let actual_hash: Hash = path.try_into()?;
+                        if *desired_hash != actual_hash {
+                            tracing::warn!(
+                                "sha256sums do not match: [{:?}] {:?} != {:?}",
+                                resolved_path,
+                                desired_hash,
+                                actual_hash
+                            );
+                            return Err(Error::Sha256Sum {
+                                file_name: url.0.path().to_string(),
+                                expected: desired_hash.to_string(),
+                                actual: actual_hash.to_string(),
+                            });
+                        }
+                    }
                     modified = true
                 }
             }
@@ -232,6 +350,26 @@ mod tests {
         let remote_tree = FileTree::from_urls(&[RawFileURLMapping {
             destination: RelativePathBuf::from_path(Path::new("fuu/bar")).unwrap(),
             url: Url::parse("http://example.org/some/random/path/a.txt").unwrap(),
+            sha256sum: None,
+        }])
+        .unwrap();
+        assert!(fs_tree.eq(&remote_tree));
+    }
+
+    #[test]
+    pub fn test_importer_file_tree_sha256sum() {
+        let work_dir = tempdir().unwrap();
+        let fs_dir = work_dir.path();
+        let target_file = fs_dir.join("fuu/bar/a.txt");
+        std::fs::create_dir_all(fs_dir.join("fuu/bar")).unwrap();
+        std::fs::write(target_file, "hello".as_bytes()).unwrap();
+        let fs_tree = FileTree::from_path(work_dir.path()).unwrap();
+        let remote_tree = FileTree::from_urls(&[RawFileURLMapping {
+            destination: RelativePathBuf::from_path(Path::new("fuu/bar")).unwrap(),
+            url: Url::parse("http://example.org/some/random/path/a.txt").unwrap(),
+            sha256sum: Some(String::from(
+                "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            )),
         }])
         .unwrap();
         assert!(fs_tree.eq(&remote_tree));
@@ -242,6 +380,7 @@ mod tests {
         assert!(FileTree::from_urls(&[RawFileURLMapping {
             destination: RelativePathBuf::from_path(Path::new("../../etc/passwd")).unwrap(),
             url: Url::parse("http://example.org/some/random/path/a.txt").unwrap(),
+            sha256sum: None,
         }])
         .is_err_and(|e| matches!(e, Error::ParentPathsProhibited(_))))
     }
@@ -272,10 +411,12 @@ mod tests {
                 RawFileURLMapping {
                     destination: RelativePathBuf::from_path(Path::new("test")).unwrap(),
                     url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
+                    sha256sum: None,
                 },
                 RawFileURLMapping {
                     destination: RelativePathBuf::from_path(Path::new("a/b")).unwrap(),
                     url: Url::parse(&(server.url() + "/content-2.txt")).unwrap(),
+                    sha256sum: None,
                 },
             ],
             ..Default::default()
@@ -307,6 +448,107 @@ mod tests {
         assert!(content_2 == "content-2");
     }
 
+    ///
+    /// Desired file file structure within the repository is:
+    /// test/content-1.txt
+    /// a/b/content-2.txt
+    #[tokio::test]
+    pub async fn test_importer_invalid_sha256sum() {
+        let mut server = Server::new_async().await;
+
+        let content_url = server
+            .mock("GET", "/content.txt")
+            .with_body("content")
+            .with_status(200)
+            .create_async()
+            .await;
+
+        let importer = Importer(MultipleRawFiles {
+            urls: vec![RawFileURLMapping {
+                destination: RelativePathBuf::from_path(Path::new("a/b")).unwrap(),
+                url: Url::parse(&(server.url() + "/content.txt")).unwrap(),
+                sha256sum: Some(String::from("invalid sha")),
+            }],
+            ..Default::default()
+        });
+
+        let work_dir = tempdir().unwrap();
+        let err = importer
+            .ensure(
+                work_dir.path(),
+                &Arguments {
+                    working_area: work_dir.path().to_path_buf(),
+                    check_ssl_certificates: false,
+                    ..Default::default()
+                },
+            )
+            .await;
+
+        assert!(err.is_err_and(|e| {
+            match e {
+                Error::Sha256Sum {
+                    file_name,
+                    expected,
+                    actual,
+                } => {
+                    (file_name == "/content.txt")
+                        && (expected == "invalid sha")
+                        // SHA of 'content'
+                        && (actual
+                            == "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73")
+                }
+                _ => panic!("wrong error type"),
+            }
+        }));
+
+        content_url.assert_async().await;
+
+        let content_path = work_dir.path().join("a/b/content.txt");
+        let content = std::fs::read_to_string(content_path).unwrap();
+        assert!(content == "content");
+
+        // fix the SHA and run again
+
+        let mut server = Server::new_async().await;
+
+        let content_url = server
+            .mock("GET", "/content.txt")
+            .with_body("content")
+            .with_status(200)
+            .create_async()
+            .await;
+
+        let importer = Importer(MultipleRawFiles {
+            urls: vec![RawFileURLMapping {
+                destination: RelativePathBuf::from_path(Path::new("a/b")).unwrap(),
+                url: Url::parse(&(server.url() + "/content.txt")).unwrap(),
+                sha256sum: Some(String::from(
+                    "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73",
+                )),
+            }],
+            ..Default::default()
+        });
+
+        let work_dir = tempdir().unwrap();
+        assert!(importer
+            .ensure(
+                work_dir.path(),
+                &Arguments {
+                    working_area: work_dir.path().to_path_buf(),
+                    check_ssl_certificates: false,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap());
+
+        content_url.assert_async().await;
+
+        let content_path = work_dir.path().join("a/b/content.txt");
+        let content = std::fs::read_to_string(content_path).unwrap();
+        assert!(content == "content");
+    }
+
     /// Desired file file structure within the repository is:
     /// test/content-1.txt
     /// a/b/content-2.txt
@@ -335,10 +577,12 @@ mod tests {
                 RawFileURLMapping {
                     destination: RelativePathBuf::from_path(Path::new("content")).unwrap(),
                     url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
+                    sha256sum: None,
                 },
                 RawFileURLMapping {
                     destination: RelativePathBuf::from_path(Path::new("a/b")).unwrap(),
                     url: Url::parse(&(server.url() + "/content-2.txt")).unwrap(),
+                    sha256sum: None,
                 },
             ],
             ..Default::default()
@@ -386,6 +630,7 @@ mod tests {
             urls: vec![RawFileURLMapping {
                 destination: RelativePathBuf::from_path(Path::new("a/b")).unwrap(),
                 url: Url::parse("http://example.org/fuu/bar/content-2.txt").unwrap(),
+                sha256sum: None,
             }],
             ..Default::default()
         });
@@ -429,6 +674,7 @@ mod tests {
         let desired_tree = &FileTree::from_urls(&[RawFileURLMapping {
             destination: RelativePathBuf::from_path(Path::new(".")).unwrap(),
             url: Url::parse("http://example.org/content-2.txt").unwrap(),
+            sha256sum: None,
         }])
         .unwrap();
 

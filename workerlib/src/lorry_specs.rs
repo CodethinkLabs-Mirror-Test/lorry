@@ -57,6 +57,7 @@ pub struct RawFileURLMapping {
     #[serde(default = "empty_relative_path")]
     pub destination: RelativePathBuf,
     pub url: url::Url,
+    pub sha256sum: Option<String>,
 }
 
 fn empty_relative_path() -> RelativePathBuf {
