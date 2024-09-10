@@ -124,7 +124,7 @@ main-container:
     entrypoint:
       - /usr/bin/env
   before_script:
-    - apk update && apk add curl helm
+    - apk update && apk add curl helm git
   script:
     - echo $APP_VERSION
     - echo $CHART_VERSION
