@@ -144,7 +144,7 @@ where
                 'handle_loop: while !handle.is_finished() {
                     if now.elapsed() >= timeout {
                         tracing::warn!(
-                            "job has exceeded it's allocated runtime [{:?}], terminating",
+                            "job has exceeded its allocated runtime [{:?}], terminating",
                             timeout
                         );
                         handle.abort();

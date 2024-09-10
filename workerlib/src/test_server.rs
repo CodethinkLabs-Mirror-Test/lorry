@@ -52,7 +52,7 @@ impl TestRepo {
 
 /// Initialize the test dir with a vector or repositories and return a
 /// GitServer ready to serve them. The test_dir should be deleted after the
-/// test has been completed. The GitServer is expected to run in it's own
+/// test has been completed. The GitServer is expected to run in its own
 /// thread setup by the test caller.
 pub async fn spawn_test_server(
     test_dir: &Path,

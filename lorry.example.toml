@@ -18,7 +18,7 @@ maximum-redirects = 1
 # updated periodically.
 # confgit-url = "https://my-git-repository.example.org/lorry-config"
 # an optional branch to use as part of the remote git configuration
-# If specified Lorry will read it's configuration from this directory and 
+# If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
 configuration-directory = "./examples/controller"
 # Logging level 

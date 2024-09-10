@@ -359,7 +359,7 @@ pub async fn try_mirror(
             // exists or not but the code calling the Gitlab API needs work.
             // BUG: Be aware that if the downstream fails for some other reason
             // like the server being down that this will create a new
-            // repository and push it's contents up causing a rejection error.
+            // repository and push its contents up causing a rejection error.
             // If this happens then you need to manually delete the mirror
             // directory and on the next run it will properly import the
             // downstream sources.

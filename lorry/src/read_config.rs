@@ -197,7 +197,7 @@ pub fn read_config_file(
 /// resolved configuration
 pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
 
-/// resolve the global configuration into all it's underlying lorry specs
+/// resolve the global configuration into all its underlying lorry specs
 pub fn resolve(
     app_settings: &ControllerSettings,
 ) -> Result<Resolved, Box<dyn std::error::Error + Send + Sync>> {

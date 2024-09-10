@@ -17,7 +17,7 @@ Lorry is a multi-threaded server process that will map blocking git clone
 operations onto each available thread the server has configured. By default
 the server will spawn as many clone operations as it has cores available which
 is a reasonable default. Note that when using the Git binary for fetch and push
-operations that it has it's own concept of concurrency. If 8 threads are 
+operations that it has its own concept of concurrency. If 8 threads are 
 available on a Lorry host it is recommend to configure the git binary to use
 only a single thread.
 
@@ -55,7 +55,7 @@ maximum-redirects = 1
 # updated periodically.
 # confgit-url = "https://my-git-repository.example.org/lorry-config"
 # an optional branch to use as part of the remote git configuration
-# If specified Lorry will read it's configuration from this directory and 
+# If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
 configuration-directory = "./examples/controller"
 # Logging level 
@@ -76,7 +76,7 @@ username = "lorry@example.org"
 # An optional path to the gitconfig configuration file to use during commands
 # where Lorry shells out to the git binary such as fetch operations when 
 # engine = GitBinary. Lorry will dynamically modify this file changing settings
-# that are required for it's normal operation but will not clobber it.
+# that are required for its normal operation but will not clobber it.
 # git-config-path = "/etc/lorry/.gitconfig"
 
 # The number of threads that Lorry will spawn to mirror individual 

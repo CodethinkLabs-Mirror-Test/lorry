@@ -23,7 +23,7 @@ impl LocalDownstream {
         let cwd = std::env::current_dir()
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
         utils::command_wrapper::CommandBuilder::new("git")
-            //TODO this code is not ideal: (see how if metadata.head is None then we create the repo with the default branch but then only call git-dir if it was set...), I have a feeling in practice head should never be None and it's just defensive programming on the part of the old version; we can ascertain this when we implement concrete upstreams.
+            //TODO this code is not ideal: (see how if metadata.head is None then we create the repo with the default branch but then only call git-dir if it was set...), I have a feeling in practice head should never be None and its just defensive programming on the part of the old version; we can ascertain this when we implement concrete upstreams.
             .args(&[
                 "init",
                 "--bare",
