@@ -108,7 +108,7 @@ main-container:
     - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
     # Now publish a tag indexed by date. This is a stop gap till we publish
     # releases. At that point this should be revised.
-    - apk add git
+    - yum install -y git
     - COMMIT_DATE="$(git show -s --format=%cs HEAD)"
     - podman build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA" .
     - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
