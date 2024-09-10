@@ -33,4 +33,4 @@ server. Documentation content is located under `docs/content/`.
 ## API Documentation
 
 Lorry is not yet available on crates.io however its bleeding edge API 
-documentation can be found [here](/api/workerlib/index.html).
+documentation can be found [here](/lorry/lorry2/api/workerlib/index.html).
