@@ -1,101 +1,130 @@
-# CI for Lorry2
 variables:
   SQLX_OFFLINE: "true"
-include:
-  - project: "rust-ci/rust-ci"
-    ref: "v0.3.1"
-    file: "base-pipeline.yml"
-    inputs:
-      rust-image: "public.ecr.aws/docker/library/rust:1.79.0-bookworm"
-      test-args: "--workspace --verbose"
-      release-build-args: "--root .production-build --path distributed --locked"
+  RUST_BUILD_IMAGE: "public.ecr.aws/docker/library/rust:1.79.0-bookworm"
+  ALPINE_BASE_IMAGE: "public.ecr.aws/docker/library/alpine:3"
+  PODMAN_IMAGE: "quay.io/podman/stable:v5"
 
-# Add "deploy" to rust-ci stages (annoyingly you can't use reference tags here)
 stages:
-  - "lint"
-  - "test"
-  - "docs"
-  - "production"
-  - "packaging"
+  - lint
+  - test
+  - container
+  - helm
+  - e2e
+
+# rules where all conditions trigger an action
+.rules-all: &rules-all
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+## Lint & Testing
 
 helm-lint:
   stage: lint
   image:
-    name: registry.gitlab.com/codethinklabs/lorry/lorry2/alpine/helm:3.13.3
+    name: $ALPINE_BASE_IMAGE 
     entrypoint:
       - /usr/bin/env
+  before_script:
+    - apk update && apk add helm
   script:
     - helm lint ./helm/lorry2
+  <<: *rules-all
 
-"test (rust-ci)":
+cargo-lint:
+  stage: lint
+  image: $RUST_BUILD_IMAGE 
   before_script:
-    - !reference [.rust-ci, default, before_script]
-    - apt update -y
-    - apt install -y build-essential git git-lfs
-    - git config --global user.name "Test in CI"
-    - git config --global user.email "lorry@codethink.co.uk"
-    - git config --global init.defaultBranch main
-
+    - rustup component add rustfmt
   script:
-    - git lfs --version
-    - !reference [.rust-ci, test, script]
-  artifacts:
-    paths:
-      - target/tmp/tests
-    when: on_failure
+    - cargo fmt --check
+  <<: *rules-all
 
+cargo-clippy:
+  stage: test
+  image: $RUST_BUILD_IMAGE
+  before_script:
+    - rustup component add clippy
+  script:
+    - cargo clippy -- -Dwarnings
+  needs: ["cargo-lint"]
+  allow_failure: true
+  <<: *rules-all
+
+cargo-test:
+  stage: test
+  image: $RUST_BUILD_IMAGE
+  script:
+    - cargo test
+  needs: ["cargo-lint"]
+  <<: *rules-all
+
+cargo-build:
+  stage: test
+  image: $RUST_BUILD_IMAGE
+  script:
+    - cargo build --release
+  needs: ["cargo-test"]
+  <<: *rules-all
+
+mr-container:
+  stage: container
+  image: $PODMAN_IMAGE
+  before_script:
+    - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
+  script:
+    - podman build --pull -t "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" .
+    - podman push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
+  needs: ["cargo-build"]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
-.container-build:
-  stage: packaging
-  image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
-  services:
-    - docker:dind
+# Build a tagged container on a new version
+release-container:
+  stage: container
+  image: $PODMAN_IMAGE
   before_script:
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
-
-release-build:container:
-  extends: .container-build
+    - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}" .
-    - docker push "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}"
+    - podman build --pull -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}" .
+    - podman push "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}"
+  needs:
+    ["cargo-build"]
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
 
-main:container:
-  extends: .container-build
+# Build a "mainline" container on each commit to main
+main-container:
+  stage: container
+  image: $PODMAN_IMAGE
+  before_script:
+    - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"  -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH" .
-    - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
+    - podman build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"  -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH" .
+    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
     # In theory this is the latest version of default branch so push it as such
-    - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
+    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
     # Now publish a tag indexed by date. This is a stop gap till we publish
     # releases. At that point this should be revised.
     - apk add git
     - COMMIT_DATE="$(git show -s --format=%cs HEAD)"
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA" .
-    - docker push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
+    - podman build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA" .
+    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
+  needs:
+    ["cargo-build"]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-mr:container:
-  extends: .container-build
-  script:
-    - docker build --pull -t "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" .
-    - docker push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-  needs:
-    - "test (rust-ci)"
-
+ 
 .package-helm:
-  stage: packaging
+  stage: helm
   image:
-    name: registry.gitlab.com/codethinklabs/lorry/lorry2/alpine/helm:3.13.3
+    name: $ALPINE_BASE_IMAGE
     entrypoint:
       - /usr/bin/env
+  before_script:
+    - apk update && apk add curl helm
   script:
     - echo $APP_VERSION
     - echo $CHART_VERSION
@@ -116,10 +145,8 @@ mr:container:
   artifacts:
     reports:
       dotenv: package.env
-  needs:
-    - "helm-lint"
 
-mr:helm:
+mr-helm:
   extends: .package-helm
   variables:
     APP_VERSION: "dev-$CI_COMMIT_SHORT_SHA"
@@ -131,11 +158,10 @@ mr:helm:
     - !reference [.package-helm, script]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-  needs:
-    - mr:container
-    - !reference [.package-helm, needs]
+  needs: ["mr-container"]
 
-main:helm:
+
+main-helm:
   extends: .package-helm
   script:
     - APP_VERSION="main-$(git show -s --format=%cs HEAD)-$CI_COMMIT_SHORT_SHA"
@@ -146,11 +172,9 @@ main:helm:
     - !reference [.package-helm, script]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  needs:
-    - main:container
-    - !reference [.package-helm, needs]
+  needs: ["main-container"]
 
-release:helm:
+release-helm:
   extends: .package-helm
   script:
     # Strip 1 character to remove `v` prefix: v0.1.0 -> 0.1.0
@@ -160,12 +184,11 @@ release:helm:
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
-  needs:
-    - release-build:container
-    - !reference [.package-helm, needs]
+  needs: ["release-container"]
 
-.package-testing:
-  stage: packaging
+# TODO: Replace with a podman based test
+.e2e-testing:
+  stage: e2e
   image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
   services:
     - docker:24.0.9-dind
@@ -186,24 +209,24 @@ release:helm:
       --network host
       lorry-e2e:latest
 
-mr:test:
-  extends: .package-testing
+mr-e2e-testing:
+  extends: .e2e-testing
+  needs: ["mr-helm"]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-  needs:
-    - mr:helm
 
-main:test:
-  extends: .package-testing
+
+main-e2e-testing:
+  extends: .e2e-testing
+  needs:
+    - main-helm
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  needs:
-    - main:helm
 
-release:test:
-  extends: .package-testing
+release-e2e-testing:
+  extends: .e2e-testing
+  needs:
+    - release-helm
   rules:
     # The regex here matches any tag that starts with e.g. "v1.45.789"
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
-  needs:
-    - release:helm
