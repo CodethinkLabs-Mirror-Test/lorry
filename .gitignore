@@ -15,3 +15,5 @@ test-data
 .gitlab-container
 workd
 lorry.gitconfig
+docs/book
+public

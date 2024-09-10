@@ -9,6 +9,7 @@ stages:
   - test
   - container
   - helm
+  - docs
   - e2e
 
 # rules where all conditions trigger an action
@@ -17,8 +18,6 @@ stages:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-
-## Lint & Testing
 
 helm-lint:
   stage: lint
@@ -67,6 +66,29 @@ cargo-build:
     - cargo build --release
   needs: ["cargo-test"]
   <<: *rules-all
+
+docs-test:
+  stage: test
+  image: $RUST_BUILD_IMAGE
+  before_script:
+    - cargo install mdbook
+  script:
+    - PATH="$HOME/.cargo/bin:$PATH" scripts/gen_docs.sh
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+pages:
+  stage: docs
+  image: $RUST_BUILD_IMAGE
+  before_script:
+    - cargo install mdbook
+  script:
+    - PATH="$HOME/.cargo/bin:$PATH" scripts/gen_docs.sh
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 mr-container:
   stage: container
