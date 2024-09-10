@@ -2,7 +2,7 @@
 
 ## System Requirements
 
-Lorry is designed to run on an Linux distribution and should have at least
+Lorry is designed to run on a Linux distribution and should have at least
 two cores, 512mb of memory or more and adequate disk space to hold the 
 contents of each configured mirror and raw file remote.
 
@@ -19,7 +19,7 @@ components are embedded in Lorry's crate dependencies.
 
 ## From Source
 
-To install Lorry from source you simply need to clone it's Git repository
+To install Lorry from source you simply need to clone its Git repository
 and compile it with the standard Rust tool chain.
 
 ### Build Dependencies

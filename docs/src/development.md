@@ -32,5 +32,5 @@ server. Documentation content is located under `docs/content/`.
 
 ## API Documentation
 
-Lorry is not yet available on crates.io however it's bleeding edge API 
+Lorry is not yet available on crates.io however its bleeding edge API 
 documentation can be found [here](/api/workerlib/index.html).

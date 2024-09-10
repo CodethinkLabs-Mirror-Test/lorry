@@ -57,7 +57,7 @@ impl Workspace {
         Ok(())
     }
 
-    /// Determine if LFS is already setup on this repository by looking at it's
+    /// Determine if LFS is already setup on this repository by looking at its
     /// git configuration file to see if was setup.
     fn lfs_enabled(&self) -> Result<bool, Error> {
         let repository = Repository::open(self.repository_path())?;

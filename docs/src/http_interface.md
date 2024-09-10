@@ -1,6 +1,6 @@
 # HTTP Interface
 
-Lorry has a web interface as well as a REST API for doing various management.
+Lorry has a web interface as well as a REST API for configuration and management.
 
 Once Lorry has been launched by default it will be available at 
 [http://localhost:3000](http://localhost:3000).

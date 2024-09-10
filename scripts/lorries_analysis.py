@@ -13,7 +13,7 @@ def update_lorry_data(instance,details):
             f.write(response.content)
             print(f"Cached: {instance}_lorries.json")
     else:
-        print(f"{instance} declined to comment on it's lorries: {response.status_code}")
+        print(f"{instance} declined to comment on its lorries: {response.status_code}")
 
 def gen_stats(instance,lorries):
     stats = {
