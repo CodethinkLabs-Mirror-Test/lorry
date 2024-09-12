@@ -187,6 +187,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         pack_threads: Some(config.clone.n_threads),
         use_git_binary: matches!(config.clone.engine, config::CloneEngine::GitBinary).into(),
         git_config_path: config.git_config_path,
+        sha256sum_required: config.sha256sums_required.is_some_and(|required| required),
         ..Default::default()
     };
     workerlib_args.working_area.clone_from(&config.working_area);

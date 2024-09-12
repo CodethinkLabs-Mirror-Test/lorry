@@ -69,6 +69,9 @@ gitlab-insecure-http = true
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
 
+# If sha256sums are required for all raw file mirrors.
+sha256sums_required = true
+
 # Username which should be configured for automated commits of Lorry raw-file
 # mirrors. This name will show up in the Git log.
 username = "lorry@example.org"
@@ -170,6 +173,7 @@ When the mirror type is `raw-file`, the extra configuration options are:
   worker level `check-certificates` option is set to false, this will not turn the checking of certificates back on, it
   can only disable the checking of certificates for the current mirror.
 * `refspecs` Optional - String in format of https://git-scm.com/book/en/v2/Git-Internals-The-Refspec to mirror only matched refspecs
+* `sha256sum` Optional - The expected sha256sum of the raw file
 
 With the above, an example lorry mirror configuration could look like the following:
 
@@ -183,6 +187,7 @@ raw-files:
   urls:
     - destination: target-directory
       url: https://my-file-host.tld/directory/more-directory/file.tar
+      sha256sum: 3a1a7d59eb62f8710a46d86faea9ab9600f948660aed33acd4846658def0ef83
     - destination: another-target-directory
       url: https://my-file-host.tld/directory/another_file.tar
 ```

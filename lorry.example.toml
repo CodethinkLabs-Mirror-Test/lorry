@@ -32,6 +32,9 @@ gitlab-insecure-http = true
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
 
+# If sha256sums are required for all raw file mirrors.
+sha256sums-required = true
+
 # Username which should be configured for automated commits of Lorry raw-file
 # mirrors. This name will show up in the Git log.
 # username = "lorry@example.org"

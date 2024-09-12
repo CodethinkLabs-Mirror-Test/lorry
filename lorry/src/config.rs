@@ -165,6 +165,11 @@ pub struct Configuration {
     /// when pushing updates via LFS
     #[serde(default = "default_askpass_program")]
     pub askpass_program: PathBuf,
+
+    /// When enabled any raw-file mirror without a sha256sum will cause the
+    /// mirror operation to fail with a Sha256sumNotSpecified error.
+    #[serde(rename = "sha256sums-required")]
+    pub sha256sums_required: Option<bool>,
 }
 
 // default configuration values

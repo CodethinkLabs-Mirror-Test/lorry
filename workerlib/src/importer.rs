@@ -40,7 +40,7 @@ pub enum Error {
     },
 }
 
-#[derive(Debug, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, PartialEq, PartialOrd)]
 struct Hash(pub String);
 
 impl Display for Hash {
@@ -66,6 +66,7 @@ impl TryFrom<&Path> for Hash {
 }
 
 /// Either a remote URL or a local file
+#[derive(Clone)]
 enum FileEntry {
     Metadata((std::fs::Metadata, Hash)),
     Remote((url::Url, Option<Hash>)),
@@ -189,31 +190,33 @@ impl FileTree {
     /// Create a FileTree from an array of URL mappings.
     pub fn from_urls(files: &[RawFileURLMapping]) -> Result<FileTree, Error> {
         let mut tree: BTreeMap<RelativePathBuf, FileEntry> = BTreeMap::new();
-        for file_entry in files {
+        for raw_file_mapping in files {
             // relative parent paths are prohibited since they could escape the
             // working directory.
-            if file_entry
+            if raw_file_mapping
                 .destination
                 .components()
                 .any(|component| matches!(component, Component::ParentDir))
             {
                 return Err(Error::ParentPathsProhibited(
-                    file_entry.destination.to_string(),
+                    raw_file_mapping.destination.to_string(),
                 ));
             }
 
-            let url_path = Path::new(file_entry.url.path());
+            let url_path = Path::new(raw_file_mapping.url.path());
             let file_name = url_path.file_name().map_or(
-                Err(Error::InvalidFileName(file_entry.url.path().to_string())),
+                Err(Error::InvalidFileName(
+                    raw_file_mapping.url.path().to_string(),
+                )),
                 |name| Ok(name.to_string_lossy()),
             )?;
-            let mut target_path = file_entry.destination.clone();
+            let mut target_path = raw_file_mapping.destination.clone();
             target_path.push(file_name.to_string());
             tree.insert(
                 target_path.normalize(),
                 FileEntry::Remote((
-                    file_entry.url.clone(),
-                    file_entry.sha256sum.clone().map(Hash),
+                    raw_file_mapping.url.clone(),
+                    raw_file_mapping.sha256sum.clone().map(Hash),
                 )),
             );
         }
