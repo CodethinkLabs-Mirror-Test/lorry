@@ -20,7 +20,7 @@ maximum-redirects = 1
 # an optional branch to use as part of the remote git configuration
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
-configuration-directory = "./examples/controller"
+configuration-directory = "./example"
 # Logging level 
 log-level = "INFO"
 # The port that Lorry should listen to for incoming network connections on.
