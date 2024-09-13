@@ -77,7 +77,11 @@ impl<'a> Fetch<'a> {
             let mut remote = repository.remote_anonymous(&upstream_url_thread).unwrap();
             remote.fetch(
                 &["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
-                Some(FetchOptions::new().prune(FetchPrune::On)),
+                Some(
+                    FetchOptions::new()
+                        .prune(FetchPrune::On)
+                        .custom_headers(&[crate::LORRY_VERSION_HEADER]),
+                ),
                 None,
             )
         });
