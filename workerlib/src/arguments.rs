@@ -22,6 +22,9 @@ pub struct Arguments {
     /// Path to the global git configuration for use with git commands, must
     /// already be configured.
     pub git_config_path: PathBuf,
+    /// If sha256sums are required for all raw files. NOTE: This will default
+    /// to true in a future release.
+    pub sha256sum_required: bool,
 }
 
 impl Default for Arguments {
@@ -33,6 +36,7 @@ impl Default for Arguments {
             use_git_binary: None,
             pack_threads: None,
             git_config_path: Path::new(crate::git_config::DEFAULT_GIT_CONFIG_PATH).to_path_buf(),
+            sha256sum_required: false,
         }
     }
 }

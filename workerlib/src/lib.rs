@@ -1,7 +1,3 @@
-use std::io::Error as IoError;
-use std::path::Path;
-use std::sync::OnceLock;
-
 /// Arguments used across all worker operations
 mod arguments;
 
@@ -135,6 +131,11 @@ pub enum Error {
     /// the reason why. This may be due to a downstream server error.
     #[error("Cannot parse push output: {0}")]
     CannotParsePushOutput(String),
+
+    /// Indicates that the server requires Sha256sum values for all raw-files
+    /// but the file did not have one specified.
+    #[error("Sha256sums are missing: \n{0}")]
+    Sha256sumsNotSpecified(String),
 }
 
 impl Error {
@@ -346,6 +347,17 @@ pub async fn try_mirror(
             .await?;
         }
         LorrySpec::RawFiles(raw_files) => {
+            // check for missing sha256sums if configuration disallows them
+            if arguments.sha256sum_required {
+                let missing_sha256sums = raw_files.missing_sha256sums();
+                if !missing_sha256sums.is_empty() {
+                    let mut message = String::default();
+                    missing_sha256sums
+                        .iter()
+                        .for_each(|url| message.push_str(&format!("{}\n", url)));
+                    return Err(Error::Sha256sumsNotSpecified(message));
+                }
+            }
             tracing::info!("Fetching raw files from downstream to ensure consistency");
             let mut lfs_url = downstream_url.clone();
             lfs_url.set_path(&format!("{}/info/lfs", lfs_url.path()));
@@ -416,6 +428,7 @@ pub async fn try_mirror(
 #[cfg(test)]
 mod test {
     use super::*;
+    use std::path::Path;
 
     use git2::Repository;
     use tempfile::tempdir;

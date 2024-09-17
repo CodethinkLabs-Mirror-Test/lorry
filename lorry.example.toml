@@ -20,7 +20,7 @@ maximum-redirects = 1
 # an optional branch to use as part of the remote git configuration
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
-configuration-directory = "./examples/controller"
+configuration-directory = "./example"
 # Logging level 
 log-level = "INFO"
 # The port that Lorry should listen to for incoming network connections on.
@@ -31,6 +31,9 @@ gitlab-insecure-http = true
 # An optional path to a program which will return authentication credentials
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
+
+# If sha256sums are required for all raw file mirrors.
+sha256sums-required = true
 
 # Username which should be configured for automated commits of Lorry raw-file
 # mirrors. This name will show up in the Git log.

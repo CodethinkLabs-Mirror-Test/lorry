@@ -48,6 +48,22 @@ pub struct MultipleRawFiles {
     pub gc: Option<GCOptions>,
 }
 
+impl MultipleRawFiles {
+    /// Find the first missing sha256sum if any exist
+    pub fn missing_sha256sums(&self) -> Vec<String> {
+        self.urls
+            .iter()
+            .filter_map(|f| {
+                if f.sha256sum.is_none() {
+                    Some(f.url.to_string())
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+}
+
 fn trivially_true() -> bool {
     true
 }
@@ -57,6 +73,7 @@ pub struct RawFileURLMapping {
     #[serde(default = "empty_relative_path")]
     pub destination: RelativePathBuf,
     pub url: url::Url,
+    pub sha256sum: Option<String>,
 }
 
 fn empty_relative_path() -> RelativePathBuf {
