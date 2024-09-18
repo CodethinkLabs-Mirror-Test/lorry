@@ -20,7 +20,8 @@ pub(crate) async fn route(
     State(state): State<ControllerState>,
     Path(name): Path<String>,
 ) -> Result<Spec, WebError> {
-    let configs = resolve(&state.app_settings).map_err(|e| WebError::Message(e.to_string()))?;
+    let configs = resolve(&state.app_settings.configuration_directory)
+        .map_err(|e| WebError::Message(e.to_string()))?;
     for config in configs {
         match config.0 {
             Config::Lorries(cfg) => {
