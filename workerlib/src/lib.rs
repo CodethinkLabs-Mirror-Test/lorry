@@ -268,7 +268,9 @@ async fn push_to_mirror_server(
                     }
                     // TODO: Implement a "degraded" status where the mirror has not completely
                     // failed but has encountered some errors when pushing refs.
-                    tracing::warn!("The following refspecs have failed:\n{}", failed_refspecs);
+                    if !results.failed().is_empty() {
+                        tracing::warn!("The following refspecs have failed:\n{}", failed_refspecs);
+                    }
                 }
                 Err(message) => {
                     tracing::warn!("Failed to parse git push output:\n{}", message);
