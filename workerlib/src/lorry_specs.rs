@@ -3,8 +3,7 @@ use std::collections::BTreeMap;
 use relative_path::RelativePathBuf;
 use serde::{Deserialize, Serialize};
 
-/// Represents the contents of a single `.lorry` file. Is passed to the `mirror` function to specify the upstream, the form it takes, as well as other information like the namepace to place the mirror under.
-//TODO hoist the refspecs field up, given it's shared by all variants?
+/// The contents of a single .lorry configuration file
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(tag = "type")]
 pub enum LorrySpec {

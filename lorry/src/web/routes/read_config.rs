@@ -17,7 +17,8 @@ pub struct Spec<'a> {
 
 #[tracing::instrument(skip_all)]
 pub(crate) async fn route(State(state): State<ControllerState>) -> Result<Spec<'static>, WebError> {
-    let configs = resolve(&state.app_settings).map_err(|e| WebError::Message(e.to_string()))?;
+    let configs = resolve(&state.app_settings.configuration_directory)
+        .map_err(|e| WebError::Message(e.to_string()))?;
     let resolved = to_string(&configs).unwrap();
     Ok(Spec {
         stylesheet: include_str!("../../../assets/pico.min.css"),

@@ -15,6 +15,26 @@ use crate::scheduler::ConfigReader;
 use crate::{state_db::StateDatabase, web::ControllerSettings};
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 
+#[derive(thiserror::Error, Debug)]
+pub enum ReadConfigError {
+    #[error("An error occurred when trying to mirror the upstream configuration git repo")]
+    FailedToFetchConfgit(Box<dyn std::error::Error + Send + Sync>),
+    #[error("An error occurred removing unneeded lorries from config")]
+    FailedToRemoveLorries(sqlx::Error),
+    #[error("Glob Error: {0}")]
+    Glob(#[from] glob::GlobError),
+    #[error("Glob Pattern Invalid: {0}")]
+    GlobPattern(#[from] glob::PatternError),
+    #[error("IO error for file {0:?}: {1}")]
+    IOError(PathBuf, std::io::Error),
+    #[error("Failed to parse specs in {0}: {1}")]
+    SpecParse(PathBuf, serde_yaml::Error),
+    #[error("Failed to read config:\n{}", errors.iter().fold(String::new(), |mut acc, e| {let _ = writeln!(acc, "{e}"); acc}))]
+    MultipleReadFails { errors: Vec<ReadConfigError> },
+    #[error("DB transaction failed: {0}")]
+    DBOperationFailed(#[from] sqlx::Error),
+}
+
 /// Pull configuration from the remote configuration repository and update configuration based on it.
 #[tracing::instrument(skip_all)]
 pub async fn read_config(
@@ -24,10 +44,7 @@ pub async fn read_config(
     get_confgit(app_settings)
         .await
         .map_err(ReadConfigError::FailedToFetchConfgit)?;
-    let config_obj = match read_config_file(app_settings) {
-        Ok(v) => Ok(v),
-        Err(e) => Err(ReadConfigError::FailedToReadConfigFile(e)),
-    }?;
+    let config_obj = read_config_file(&app_settings.configuration_directory)?;
 
     let lorries_to_remove = db.get_lorries_paths().await?;
     let mut m = std::collections::HashSet::new();
@@ -39,9 +56,7 @@ pub async fn read_config(
     for section in config_obj {
         match section {
             Config::Lorries(l) => {
-                let added = add_matching_lorries_to_statedb(db, l, app_settings)
-                    .await
-                    .map_err(|e| ReadConfigError::FailedToAddLorriesToDB(Box::new(e)))?;
+                let added = add_matching_lorries_to_statedb(db, l, app_settings).await?;
                 lorries_to_remove = &lorries_to_remove - &added;
             }
         }
@@ -60,21 +75,12 @@ pub async fn read_config(
     Ok(())
 }
 
-#[derive(thiserror::Error, Debug)]
-enum AddLorryToDbError {
-    #[error("DB transaction failed: {0}")]
-    DBOperationFailed(sqlx::Error),
-
-    #[error("DB addition failed due to config: {0}")]
-    Config(#[from] ReadConfigError),
-}
-
 #[tracing::instrument(skip_all)]
 async fn add_matching_lorries_to_statedb(
     db: &StateDatabase,
     l: LorryConfig,
     app_settings: &ControllerSettings,
-) -> Result<std::collections::HashSet<super::comms::LorryPath>, AddLorryToDbError> {
+) -> Result<std::collections::HashSet<super::comms::LorryPath>, ReadConfigError> {
     let (filenames, errors): (Vec<_>, Vec<_>) = l
         .globs
         .into_iter()
@@ -113,11 +119,8 @@ async fn add_matching_lorries_to_statedb(
         let mut b = std::collections::BTreeMap::new();
         b.insert(&path, obj);
         let spec = b;
-        db.add_to_lorries(&path, &spec, interval, timeout)
-            .await
-            .map_err(AddLorryToDbError::DBOperationFailed)?; //TODO perhaps this fn should just take a single object?
-
-        Ok::<_, AddLorryToDbError>(path)
+        db.add_to_lorries(&path, &spec, interval, timeout).await?;
+        Ok::<_, ReadConfigError>(path)
     });
 
     let added_paths = futures::future::join_all(added_paths)
@@ -130,7 +133,7 @@ async fn add_matching_lorries_to_statedb(
         .collect::<std::collections::HashSet<_>>())
 }
 
-fn read_spec_files(
+pub fn read_spec_files(
     filenames: Vec<PathBuf>,
     config_lfs: Option<bool>,
 ) -> Result<Vec<(String, LorrySpec)>, ReadConfigError> {
@@ -172,10 +175,8 @@ fn get_valid_lorry_specs(
 }
 
 const CONFIG_FILENAME: &str = "lorry-controller.conf";
-pub fn read_config_file(
-    app_settings: &ControllerSettings,
-) -> Result<Vec<Config>, Box<dyn std::error::Error + Send + Sync>> {
-    let filename = app_settings.configuration_directory.join(CONFIG_FILENAME);
+pub fn read_config_file(configuration_directory: &Path) -> Result<Vec<Config>, ReadConfigError> {
+    let filename = configuration_directory.join(CONFIG_FILENAME);
     tracing::debug!("Reading configuration file {:?}", filename);
 
     match std::fs::read_to_string(&filename) {
@@ -183,13 +184,13 @@ pub fn read_config_file(
             Ok(j) => Ok(j),
             Err(e) => {
                 tracing::error!("Error parsing config: {}", e);
-                Err(Box::new(e)) //TODO test this error case
+                Err(ReadConfigError::SpecParse(filename.to_path_buf(), e))
             }
         },
         Err(e) => {
             tracing::error!(
                 "There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
-            Err(Box::new(e)) //TODO test this error case
+            Err(ReadConfigError::IOError(filename.to_path_buf(), e))
         }
     }
 }
@@ -198,27 +199,23 @@ pub fn read_config_file(
 pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
 
 /// resolve the global configuration into all its underlying lorry specs
-pub fn resolve(
-    app_settings: &ControllerSettings,
-) -> Result<Resolved, Box<dyn std::error::Error + Send + Sync>> {
-    let config = read_config_file(app_settings)?;
+pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigError> {
+    let config = read_config_file(configuration_directory)?;
     let mut results: Vec<(Config, BTreeMap<String, LorrySpec>)> = Vec::with_capacity(config.len());
     for cfg in config {
         match cfg {
             Config::Lorries(lorry_cfg) => {
                 let mut inner: BTreeMap<String, LorrySpec> = BTreeMap::new();
                 for pattern in lorry_cfg.globs.iter() {
-                    let config_dir = app_settings
-                        .configuration_directory
-                        .to_str()
-                        .unwrap()
-                        .to_string();
+                    let config_dir = configuration_directory.to_str().unwrap().to_string();
                     let target_glob = format!("{}/{}", config_dir, pattern);
                     let specs = glob::glob(&target_glob)?;
                     for path in specs {
                         let path = path?;
-                        let spec = read_to_string(path.as_path())?;
-                        let lorry_spec = extract_lorry_specs(spec)?;
+                        let spec = read_to_string(path.as_path())
+                            .map_err(|e| ReadConfigError::IOError(path.to_path_buf(), e))?;
+                        let lorry_spec = extract_lorry_specs(spec)
+                            .map_err(|e| ReadConfigError::SpecParse(path.to_path_buf(), e))?;
                         inner.extend(lorry_spec);
                     }
                 }
@@ -253,35 +250,8 @@ pub struct LorryConfig {
     pub lfs: Option<bool>,
 }
 
-#[derive(thiserror::Error, Debug)]
-pub enum ReadConfigError {
-    #[error("An error occurred when trying to mirror the upstream configuration git repo")]
-    FailedToFetchConfgit(Box<dyn std::error::Error + Send + Sync>),
-
-    #[error("An error occurred when trying to read and  parse the configurationo")]
-    FailedToReadConfigFile(Box<dyn std::error::Error + Send + Sync>),
-
-    #[error("An error occurred when trying to add a lorry config to the database")]
-    FailedToAddLorriesToDB(Box<dyn std::error::Error + Send + Sync>),
-
-    #[error("An error occurred removing unneeded lorries from config")]
-    FailedToRemoveLorries(sqlx::Error),
-
-    #[error(transparent)]
-    FailedDBTransaction(#[from] sqlx::Error),
-
-    #[error("IO error for file {0:?}: {1}")]
-    IOError(PathBuf, std::io::Error),
-
-    #[error("Failed to parse specs in {0}: {1}")]
-    SpecParse(PathBuf, serde_yaml::Error),
-
-    #[error("Failed to read config:\n{}", errors.iter().fold(String::new(), |mut acc, e| {let _ = writeln!(acc, "{e}"); acc}))]
-    MultipleReadFails { errors: Vec<ReadConfigError> },
-}
-
 #[tracing::instrument(skip_all)]
-async fn get_confgit(
+pub(crate) async fn get_confgit(
     app_settings: &ControllerSettings,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let confdir = &app_settings.configuration_directory;
@@ -305,13 +275,16 @@ async fn get_confgit(
     // nothing to do
     Ok(())
 }
+
 #[tracing::instrument(skip_all)]
 async fn update_confgit(
     _config_url: &str,
     config_branch: &str,
     confdir: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // FIXME: if the config_url changes you need to change the origin
+    // TODO: if the config_url changes you need to change the origin
+    // TODO: These system calls are no longer consistent with how we do things
+    // in workerlib, refactor this.
     tracing::info!("Updating CONFGIT in {:?}", &confdir);
 
     CommandBuilder::new("git")
@@ -479,7 +452,7 @@ mod tests {
             current_pid: 1,
         };
 
-        let resolved_config = resolve(&settings).unwrap();
+        let resolved_config = resolve(&settings.configuration_directory).unwrap();
         assert!(resolved_config.len() == 3);
 
         let first = resolved_config.first().unwrap();

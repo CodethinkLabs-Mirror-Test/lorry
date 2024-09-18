@@ -2,6 +2,7 @@ use std::error::Error;
 use std::panic::set_hook;
 use std::{net::SocketAddr, path::PathBuf};
 
+use ansi_term::Colour::{Green, Red};
 use axum::serve;
 use clap::{arg, Parser};
 use scheduler::ShutdownHandle;
@@ -17,6 +18,7 @@ mod downstream;
 mod executor;
 mod give_job;
 mod hosts;
+mod linter;
 mod read_config;
 mod scheduler;
 mod state_db;
@@ -39,20 +41,23 @@ const FAIL_FAST: bool = true;
 /// Lorry Controller
 struct ControllerCommandLineArguments {
     #[arg(long = "config")]
-    /// path to your configuration file
+    /// Path to your configuration file
     config_file: Option<PathBuf>,
     #[arg(long = "level")]
-    /// logging level
+    /// Logging level
     pub log_level: Option<Level>,
-    /// poll the configuration and update the database for scheduling
+    /// Poll the configuration and update the database for scheduling
     #[arg(long = "poll-config", default_value = "true")]
     pub poll_config: Option<bool>,
-    /// process jobs from the database
+    /// Process jobs from the database
     #[arg(long = "process-jobs", default_value = "true")]
     pub process_jobs: Option<bool>,
-    /// enable the http interface
+    /// Enable the http interface
     #[arg(long = "enable-http", default_value = "true")]
     pub enable_http: Option<bool>,
+    /// Validate a Lorry configuration file
+    #[arg(long = "validate")]
+    validate: Option<PathBuf>,
 }
 
 /// The `hostname` parameter in the config can contain only a name and a port
@@ -107,6 +112,32 @@ async fn main() -> Result<(), Box<dyn Error>> {
             default_handler(info);
             std::process::exit(1);
         }));
+    }
+
+    if let Some(validate_test_dir) = args.validate {
+        let mut has_error = false;
+        let linter = crate::linter::Linter::new(&validate_test_dir);
+        if let Some(errors) = linter.lint().err() {
+            has_error = true;
+            errors.iter().for_each(|e| match e {
+                linter::LinterError::Config(_) => {
+                    eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
+                }
+                linter::LinterError::DuplicateRawFiles(url, _) => {
+                    eprintln!("{}: Duplicate Raw File URL: {}", Red.paint("[ERROR]"), url);
+                }
+                linter::LinterError::DuplicateGitMirrors(url, _) => {
+                    eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
+                }
+            })
+        } else {
+            println!("Configuration: {}", Green.paint("[OK]"));
+            let _ = linter.stats().map(|stats| println!("{}", stats));
+        };
+        if has_error {
+            std::process::exit(1)
+        }
+        std::process::exit(0)
     }
 
     let config_path = args.config_file.unwrap_or("controller.conf".into());
