@@ -118,15 +118,12 @@ mod test {
     use tempfile::tempdir;
 
     use crate::git_config::Config;
-    use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT_1};
+    use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
     use crate::workspace::Workspace;
 
     #[tokio::test]
     async fn test_fetch_git_binary() {
-        let test_repo = TestRepo((
-            String::from("hello.git"),
-            vec![EXAMPLE_COMMIT_1.to_string()],
-        ));
+        let test_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
         let test_dir = tempdir().unwrap();
         let git_config_path = test_dir.path().join("gitconfig");
         let git_config = Config(git_config_path.to_path_buf());
@@ -151,10 +148,7 @@ mod test {
 
     #[tokio::test]
     async fn test_fetch_libgit2() {
-        let test_repo = TestRepo((
-            String::from("hello.git"),
-            vec![EXAMPLE_COMMIT_1.to_string()],
-        ));
+        let test_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
         let test_dir = tempdir().unwrap();
         let git_config_path = test_dir.path().join("gitconfig");
         let git_config = Config(git_config_path.to_path_buf());

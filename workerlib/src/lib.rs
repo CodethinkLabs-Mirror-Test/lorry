@@ -287,14 +287,13 @@ async fn push_to_mirror_server(
 ///
 /// Rough outline of the order of operations is:
 ///
-/// 1. Attempt to fetch repository data from the downstream into the working
-/// directory of the local mirror.
+/// * Attempt to fetch repository data from the downstream into the working
+///     directory of the local mirror.
 ///
-/// 2. Fetch the upstream repository on top of the working directory of the
-/// local mirror applying new updates.
+/// * Fetch the upstream repository on top of the working directory of the
+///     local mirror applying new updates.
 ///
-/// 3. Push the local mirror back into the downstream updating it with new
-/// refs.
+/// * Push the local mirror back into the downstream updating it with new refs.
 ///
 /// Fetching the downstream repository initially ensures that Lorry can work
 /// in a stateless environment and will consider the downstream mirror the
@@ -434,15 +433,12 @@ mod test {
     use tempfile::tempdir;
 
     use crate::git_config::Config;
-    use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT_1};
+    use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
     use crate::workspace::Workspace;
 
     #[tokio::test]
     async fn test_try_mirror() {
-        let upstream_repo = TestRepo((
-            String::from("hello.git"),
-            vec![EXAMPLE_COMMIT_1.to_string()],
-        ));
+        let upstream_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
         let downstream_repo = TestRepo((String::from("hello.git"), vec![]));
         let test_dir = tempdir().unwrap();
         let mirror_workspace_dir = test_dir.path().join("workspace");

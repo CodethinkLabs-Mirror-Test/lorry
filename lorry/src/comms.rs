@@ -36,11 +36,6 @@ pub struct JobInfo {
 #[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type)]
 #[sqlx(transparent)]
 pub struct DiskUsage(i64);
-impl DiskUsage {
-    pub fn new(usage: i64) -> Self {
-        Self(usage)
-    }
-}
 
 /// Sent by the worker to the controller to request a new job, if one exists
 #[derive(Serialize, Deserialize, Debug)]
