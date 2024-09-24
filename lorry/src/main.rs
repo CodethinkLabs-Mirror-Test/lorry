@@ -2,7 +2,7 @@ use std::error::Error;
 use std::panic::set_hook;
 use std::{net::SocketAddr, path::PathBuf};
 
-use ansi_term::Colour::{Green, Red};
+use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
 use scheduler::ShutdownHandle;
@@ -37,8 +37,8 @@ use crate::state_db::StateDatabase;
 /// panics for any reason.
 const FAIL_FAST: bool = true;
 
-#[derive(Parser)]
 /// Lorry Controller
+#[derive(Parser)]
 struct ControllerCommandLineArguments {
     #[arg(long = "config")]
     /// Path to your configuration file
@@ -58,6 +58,9 @@ struct ControllerCommandLineArguments {
     /// Validate a Lorry configuration file
     #[arg(long = "validate")]
     validate: Option<PathBuf>,
+    /// Allow duplicate mirrors and raw files in config validation
+    #[arg(long = "allow-duplicates", default_value = "false")]
+    validate_allow_duplicates: bool,
 }
 
 /// The `hostname` parameter in the config can contain only a name and a port
@@ -115,28 +118,43 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     if let Some(validate_test_dir) = args.validate {
-        let mut has_error = false;
         let linter = crate::linter::Linter::new(&validate_test_dir);
-        if let Some(errors) = linter.lint().err() {
-            has_error = true;
-            errors.iter().for_each(|e| match e {
-                linter::LinterError::Config(_) => {
-                    eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
+        match linter.lint() {
+            Ok(_) => {
+                let _ = linter.stats().map(|stats| println!("{}", stats));
+            }
+            Err(errors) => {
+                if errors.iter().any(|e| match e {
+                    linter::LinterError::Config(_) => {
+                        eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
+                        true
+                    }
+                    linter::LinterError::DuplicateRawFiles(url, _) => {
+                        if args.validate_allow_duplicates {
+                            eprintln!("{}: Duplicate Raw File: {}", Yellow.paint("[WARN]"), url);
+                            false
+                        } else {
+                            eprintln!("{}: Duplicate Raw File: {}", Red.paint("[ERROR]"), url);
+                            true
+                        }
+                    }
+                    linter::LinterError::DuplicateGitMirrors(url, _) => {
+                        if args.validate_allow_duplicates {
+                            eprintln!("{}: Duplicate Git Mirror: {}", Yellow.paint("[WARN]"), url);
+                            false
+                        } else {
+                            eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
+                            true
+                        }
+                    }
+                }) {
+                    std::process::exit(1)
+                } else {
+                    let _ = linter.stats().map(|stats| println!("{}", stats));
                 }
-                linter::LinterError::DuplicateRawFiles(url, _) => {
-                    eprintln!("{}: Duplicate Raw File URL: {}", Red.paint("[ERROR]"), url);
-                }
-                linter::LinterError::DuplicateGitMirrors(url, _) => {
-                    eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
-                }
-            })
-        } else {
-            println!("Configuration: {}", Green.paint("[OK]"));
-            let _ = linter.stats().map(|stats| println!("{}", stats));
+            }
         };
-        if has_error {
-            std::process::exit(1)
-        }
+        eprintln!("{}", Green.paint("[OK]"));
         std::process::exit(0)
     }
 
