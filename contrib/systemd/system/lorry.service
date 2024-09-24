@@ -1,0 +1,12 @@
+[Unit]
+Description=Lorry Mirroring Tool
+Documentation=https://lorry.software
+
+[Service]
+Type=simple
+ExecStart=lorry --config /etc/lorry/config.toml
+User=lorry
+Restart=always
+
+[Install]
+WantedBy=mutli-user.target

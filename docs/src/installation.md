@@ -17,6 +17,23 @@ components are embedded in Lorry's crate dependencies.
 | [libgit2](https://libgit2.org/)    | Used for various repository management  |
 | [sqlite3](https://www.sqlite.org/) | Stateful repository metadata            |
 
+## From Helm
+
+A Helm chart for running Lorry on Kubernetes is available [here](https://gitlab.com/CodethinkLabs/lorry/lorry2/-/tree/main/helm/lorry2)
+
+## From your Package Manager
+
+### Arch Linux
+
+A distribution package of Lorry is available on the [AUR](https://aur.archlinux.org/packages/lorry).
+
+### Other Operating Systems
+
+If you're Linux distribution doesn't have a system package please consider
+creating one, merge requests are most welcome in this regard. Please open up
+an issue to track your distributions progress 
+[here](https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/).
+
 ## From Source
 
 To install Lorry from source you simply need to clone its Git repository
@@ -45,12 +62,4 @@ target/release/lorry --help
 From this point you can modify the lorry.example.toml file to your liking
 pointing it at your gitlab instance.
 
-## From Helm
 
-A Helm chart for running Lorry on Kubernetes is available [here](https://gitlab.com/CodethinkLabs/lorry/lorry2/-/tree/main/helm/lorry2)
-
-## From your Package Manager
-
-Lorry does not yet have any distribution packages, merge requests are most
-welcome in this regard. Please open up an issue [here](https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/) 
-to track packaging for your preferred Linux distribution.
