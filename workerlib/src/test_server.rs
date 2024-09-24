@@ -7,7 +7,7 @@ use port_check::free_local_port;
 use tokio::sync::mpsc::channel;
 use url::Url;
 
-pub const EXAMPLE_COMMIT_1: &str = r#"
+pub const EXAMPLE_COMMIT: &str = r#"
 diff --git a/world.txt b/world.txt
 new file mode 100644
 index 0000000..4a881d8
@@ -15,16 +15,6 @@ index 0000000..4a881d8
 +++ b/world.txt
 @@ -0,0 +1 @@
 +Hello
-"#;
-
-pub const EXAMPLE_COMMIT_2: &str = r#"
-diff --git a/fuu.txt b/fuu.txt
-new file mode 100644
-index 0000000..4a881d8
---- /dev/null
-+++ b/fuu.txt
-@@ -0,0 +1 @@
-+bar
 "#;
 
 const USERNAME: &str = "lorry";

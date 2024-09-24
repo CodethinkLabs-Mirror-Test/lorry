@@ -48,7 +48,6 @@ cargo-clippy:
   script:
     - cargo clippy -- -Dwarnings
   needs: ["cargo-lint"]
-  allow_failure: true
   <<: *rules-all
 
 cargo-test:

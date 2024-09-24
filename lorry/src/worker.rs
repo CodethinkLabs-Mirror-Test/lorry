@@ -31,6 +31,8 @@ pub struct ThreadId(pub usize);
 pub type LocalJobQueue = LocalQueue<JobReady>;
 
 pub struct JobReady(pub LorryEntry, pub Sender<JobAccepted>);
+
+#[allow(dead_code)]
 pub struct JobAccepted(pub ThreadId, pub LorryEntry, pub Sender<Job>);
 /// A message to indicate the status of a particular job as returned from a
 /// worker thread.
@@ -192,9 +194,7 @@ mod tests {
     use work_queue::Queue;
     use workerlib::{lorry_specs::SingleLorry, LorrySpec};
 
-    use crate::comms::{
-        DiskUsage, Interval, JobExitStatus, JobFinishedResults, LorryPath, TimeStamp,
-    };
+    use crate::comms::{Interval, JobExitStatus, JobFinishedResults, LorryPath, TimeStamp};
 
     use super::*;
 

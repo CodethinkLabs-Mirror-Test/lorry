@@ -768,7 +768,7 @@ mod tests {
 
         let shutdown_val = rx.recv().await.unwrap();
 
-        assert!(shutdown_val == true);
+        assert!(shutdown_val);
 
         Ok(())
     }

@@ -1,4 +1,4 @@
-use std::{path::PathBuf, sync::Arc, sync::Mutex, time::Duration};
+use std::{path::PathBuf, sync::Arc, sync::Mutex};
 
 use axum::{
     routing::{get, post},
@@ -6,8 +6,6 @@ use axum::{
 };
 
 use prometheus_client::{metrics::gauge::Gauge, registry::Registry};
-
-use tracing::Level;
 
 pub mod error;
 pub mod filters;
@@ -53,11 +51,6 @@ pub struct ControllerSettings {
     pub confgit_url: Option<String>,
     /// Inspect the branch with this name when pulling in `confgit_url` for configuration files.
     pub confgit_branch: String,
-
-    pub confgit_update_period: Duration,
-
-    pub log_level: Option<Level>,
-    pub n_threads: usize,
     /// hostname of this system as resolved at startup
     pub hostname: String,
     /// the currently running process id

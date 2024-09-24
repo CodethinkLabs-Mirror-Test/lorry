@@ -8,10 +8,13 @@ use crate::execute::CommandBuilder;
 /// Results of a parsing refs from porcelain git push output
 /// example command:
 /// git push --porcelain origin 'refs/heads/*' 2>/dev/null
+
 #[derive(Debug)]
+#[allow(dead_code)]
 pub struct PushRefs(Vec<String>, Vec<String>);
 
 impl PushRefs {
+    #[allow(dead_code)]
     pub fn successful(&self) -> Vec<String> {
         self.0.clone()
     }
@@ -65,7 +68,7 @@ impl Push<'_> {
         tracing::debug!("Parsing push output: {}", output);
         let refs: Result<(Vec<String>, Vec<String>), String> =
             output
-                .split("\n")
+                .split('\n')
                 .try_fold((vec![], vec![]), |mut accm, line| {
                     if line.starts_with("To") {
                         return Ok(accm);
@@ -85,15 +88,15 @@ impl Push<'_> {
                     };
 
                     if let Some(refname) =
-                        refname.and_then(|refname| refname.split(":").next().map(|s| s.to_string()))
+                        refname.and_then(|refname| refname.split(':').next().map(|s| s.to_string()))
                     {
-                        if line.starts_with("*") || line.starts_with("=") {
+                        if line.starts_with('*') || line.starts_with('=') {
                             // success
                             accm.0.push(refname)
-                        } else if line.starts_with("!") {
+                        } else if line.starts_with('!') {
                             // failed
                             accm.1.push(refname)
-                        } else if line.starts_with(" ") {
+                        } else if line.starts_with(' ') {
                             // fast-forward
                             accm.0.push(refname)
                         } else {

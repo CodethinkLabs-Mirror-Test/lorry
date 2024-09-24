@@ -207,9 +207,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         configuration_directory: config.configuration_directory,
         confgit_url: config.confgit_url,
         confgit_branch: config.confgit_branch,
-        confgit_update_period: config.confgit_update_period.into(),
-        log_level: Some(config.log_level),
-        n_threads: config.n_threads,
         hostname: resolved_hostname,
         current_pid: std::process::id(),
     };

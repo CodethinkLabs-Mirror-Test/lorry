@@ -345,7 +345,6 @@ mod tests {
 
     use std::fs::{create_dir_all, remove_dir_all, write};
     use std::io::Write;
-    use std::time::Duration;
 
     use indoc::indoc;
     use rand::{distributions::Alphanumeric, thread_rng, Rng};
@@ -445,9 +444,6 @@ mod tests {
             configuration_directory: test_dir.to_path_buf(),
             confgit_url: None,
             confgit_branch: String::new(),
-            confgit_update_period: Duration::new(0, 0),
-            log_level: None,
-            n_threads: 5,
             hostname: String::new(),
             current_pid: 1,
         };
