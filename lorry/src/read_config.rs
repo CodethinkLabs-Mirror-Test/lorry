@@ -352,7 +352,7 @@ mod tests {
 
     use super::*;
     use crate::downstream::Downstream;
-    use crate::hosts::local::LocalDownstream;
+    use crate::downstream::local::LocalDownstream;
 
     #[test]
     fn test_config_resolve() {

@@ -17,7 +17,6 @@ mod config;
 mod downstream;
 mod executor;
 mod give_job;
-mod hosts;
 mod linter;
 mod read_config;
 mod scheduler;
@@ -27,7 +26,6 @@ mod web;
 mod worker;
 
 use crate::config::load;
-use crate::downstream::DownstreamSetup;
 use crate::executor::DefaultExecutor;
 use crate::give_job::{DBPoller, DBRecorder};
 use crate::read_config::DBConfigReader;
@@ -178,25 +176,32 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     tracing::info!("Database initialized");
 
-    let hostname = match parse_hostname(&config.hostname, config.insecure) {
-        Ok(hostname) => hostname,
-        Err(err) => panic!("failed to load controller config:\n{err}"),
-    };
-
-    let private_token = config
-        .gitlab_private_token
-        .clone()
-        .expect("gitlab private token not set");
-
-    // only gitlab is currently supported
-    let downstream =
-        async_convert::TryInto::<downstream::Downstream>::try_into(DownstreamSetup::Gitlab {
+    let downstream = match &config.downstream {
+        config::Downstream::Local { base_dir } => {
+            downstream::Downstream::Local(downstream::local::LocalDownstream {
+                base_dir: base_dir.clone(),
+            })
+        }
+        config::Downstream::Gitlab {
             hostname,
-            downstream_visibility: config.visibility,
-            private_token: private_token.clone(),
-            insecure: config.insecure,
-        })
-        .await?;
+            visibility,
+            private_token,
+            ..
+        } => {
+            let parsed_url = parse_hostname(hostname, config.insecure)?;
+            downstream::Downstream::GitLab(downstream::gitlab::GitLabDownstream {
+                downstream_visibility: visibility.into(),
+                gitlab_instance: downstream::connect_gitlab(
+                    &parsed_url,
+                    &private_token.clone().expect("private token not configured"),
+                    config.insecure,
+                )
+                .await?,
+                git_url: parsed_url,
+                insecure: config.insecure,
+            })
+        }
+    };
 
     // lookup the hostname of this system
     let resolved_hostname = hostname::get()?.into_string().unwrap();
@@ -250,19 +255,29 @@ async fn main() -> Result<(), Box<dyn Error>> {
         } else {
             tracing::info!("Launching standalone multi-threaded worker");
         };
-        let scheduler = scheduler::Builder::default()
-            .username(&config.username.unwrap())
-            .hostname(&config.hostname)
-            .private_token(&config.gitlab_private_token.unwrap())
+        let mut builder = scheduler::Builder::default()
             .threads(config.n_threads)
-            .config_reader_interval(config.confgit_update_period.into())
-            .build(
-                &workerlib_args,
-                DBPoller(db.clone(), settings.clone()),
-                DBRecorder(db.clone()),
-                config_reader,
-                DefaultExecutor {},
-            );
+            .config_reader_interval(config.confgit_update_period.into());
+
+        if let config::Downstream::Gitlab {
+            hostname,
+            private_token,
+            ..
+        } = &config.downstream
+        {
+            builder = builder
+                .hostname(hostname)
+                .username("oauth2")
+                .private_token(&private_token.clone().expect("private token not configured"));
+        };
+
+        let scheduler = builder.build(
+            &workerlib_args,
+            DBPoller(db.clone(), settings.clone()),
+            DBRecorder(db.clone()),
+            config_reader,
+            DefaultExecutor {},
+        );
         let (_shutdown, _tracker) = scheduler.schedule_all().await?;
         shutdown = Some(_shutdown);
         tracker = Some(_tracker);

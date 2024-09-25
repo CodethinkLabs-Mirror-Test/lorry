@@ -38,12 +38,6 @@ An annotated file is provided below.
 # Path to a SQLite database that is used to schedule mirroring operations and
 # store historical information.
 statedb = "./db/lorries.sqlite"
-# An optional username that is used as part of basic authentication on the
-# downstream Git mirror.
-username = "oauth2"
-# Hostname of the downstream mirror and optional port number. NOTE that
-# scheme e.g. https:// should not be included here.
-hostname = "127.0.0.1:9999"
 # Path to where Git repositories and raw-file assets will be stored on disk.
 # NOTE that this directory is safe to delete however doing so will require that
 # the mirrors be re-created causing extra CPU and network utilization.
@@ -57,29 +51,28 @@ maximum-redirects = 1
 # an optional branch to use as part of the remote git configuration
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
-configuration-directory = "./examples/controller"
+configuration-directory = "./example"
 # Logging level 
 log-level = "INFO"
 # The port that Lorry should listen to for incoming network connections on.
 port = 3000
 # If calls to the Gitlab API can be done over insecure HTTP. Not recommended
 # for production settings.
-gitlab-insecure-http = true
+insecure = true
 # An optional path to a program which will return authentication credentials
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
 
 # If sha256sums are required for all raw file mirrors.
-sha256sums_required = true
+sha256sums-required = true
 
-# Username which should be configured for automated commits of Lorry raw-file
-# mirrors. This name will show up in the Git log.
-username = "lorry@example.org"
+# Email address used for the administrator contact and also for git commits
+# email = "postmaster@example.org"
 
 # An optional path to the gitconfig configuration file to use during commands
 # where Lorry shells out to the git binary such as fetch operations when 
 # engine = GitBinary. Lorry will dynamically modify this file changing settings
-# that are required for its normal operation but will not clobber it.
+# that are required for it's normal operation but will not clobber it.
 # git-config-path = "/etc/lorry/.gitconfig"
 
 # The number of threads that Lorry will spawn to mirror individual 
@@ -87,19 +80,33 @@ username = "lorry@example.org"
 # currnetly running system.
 # n-threads = 8
 
-# git clone related configuration
+# Git clone related configuration
 [clone]
-# the engine to use for cloning (and fetching) operations. this setting can
-# either be gitbinary or libgit2. note that using the git binary for cloning
+# The engine to use for cloning (and fetching) operations. This setting can
+# either be GitBinary or Libgit2. NOTE that using the Git Binary for cloning
 # large repositories has considerably better performance than using the 
 # libgit2 bindings.
-engine = gitbinary
-# the number of threads to use for cloning remote repositories. note that this
-# settings only effects cloning when the gitbinary is in use. libgit2 does not
-# support multi-threaded operations. due to lorry being multi-threaded "1" is
+engine = "GitBinary"
+# The number of threads to use for cloning remote repositories. NOTE that this
+# settings only effects cloning when the GitBinary is in use. Libgit2 does not
+# support multi-threaded operations. Due to Lorry being multi-threaded "1" is
 # typically a good setting here because several concurrent clone operations
 # can degrade performance considerably.
 n-threads = 1
+# Downstream configuration, only Gitlab and Local are currently supported
+[downstream]
+# Gitlab downstream forge
+type = "gitlab"
+# Hostname (without the scheme) of the Gitlab server
+hostname = "127.0.0.1:9999"
+# Default visibility of mirrored repositories
+visibility = "private"
+# Local downstream will mirror repositories and raw-files onto a git
+# repository on the file system.
+# [downstream]
+# type = "local"
+# # Path where repositories should be mirrored
+# base_dir = "/tmp/repos"
 ```
 
 # Mirror Configuration

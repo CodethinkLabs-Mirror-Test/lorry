@@ -82,6 +82,32 @@ impl Default for Clone {
     }
 }
 
+/// Configuration for the connection to the downstream host.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[serde(tag = "type")]
+#[allow(dead_code)]
+pub enum Downstream {
+    /// Use the local filesystem to host mirror repositories.
+    Local {
+        /// The directory to the folder containing mirrors
+        base_dir: std::path::PathBuf,
+    },
+    /// Use a downstream git server running GitLab
+    Gitlab {
+        /// The base host name of the server.
+        /// Please do not include a scheme identifier.
+        hostname: String,
+
+        /// Visibility setting for the created repositories
+        visibility: Visibility,
+
+        /// Private access token to use for access to the GitLab API.
+        /// Make sure that this has full access to the server you are mirroring to!
+        private_token: Option<String>,
+    },
+}
+
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -97,6 +123,8 @@ pub struct Configuration {
     pub confgit_url: Option<String>,
     #[serde(default = "self::default_confgit_branch")]
     pub confgit_branch: String,
+    /// Downstream configuration (where to mirror assets to)
+    pub downstream: Downstream,
     /// The period between lorry's attempt to re-read the confgit
     ///
     /// Defaults to 2 minutes.
@@ -114,19 +142,8 @@ pub struct Configuration {
     pub log_level: Level,
     /// port to listen on for income HTTP connections
     pub port: u16,
-    // "gitlab downstream" hacks
-    // all there is support for is gitlab
-    // TODO: Support more targets
-    pub hostname: String,
     #[serde(default)]
-    pub visibility: Visibility,
-    #[serde(rename = "gitlab-private-token")]
-    /// Private token for use with Gitlab. NOTE that if this value is not
-    /// set Lorry will check for an environment variable named LORRY_GITLAB_PRIVATE_TOKEN
-    /// and if that is not specified crash the server.
-    pub gitlab_private_token: Option<String>,
-    #[serde(default)]
-    #[serde(rename = "gitlab-insecure-http")]
+    #[serde(rename = "insecure")]
     /// if enabled non-tls communication will be prefered (useful for
     /// development or testing purposes only).
     pub insecure: bool,
@@ -135,11 +152,6 @@ pub struct Configuration {
     /// number of workers to spawn that a responsible for cloning repositories
     /// defaults to the number of CPUs that are available on your system.
     pub n_threads: usize,
-
-    // worker/thread settings below
-    /// Username for auth when pushing to git server
-    #[serde(rename = "username")]
-    pub username: Option<String>,
 
     /// Maximum number of HTTP redirections to follow when downloading raw-files
     #[serde(rename = "maximum-redirects")]
@@ -213,16 +225,25 @@ fn default_git_config_path() -> PathBuf {
 
 pub fn load_str(config: &str) -> Result<Configuration, Error> {
     let mut cfg: Configuration = toml::from_str(config)?;
-    // prefer the environment variable over the configuration value
-    // if it is present. If the value is not set then crash.
-    let gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
 
-    if let Some(token) = gitlab_private_token {
-        cfg.gitlab_private_token = Some(token);
-    }
+    if let Downstream::Gitlab {
+        ref mut private_token,
+        ..
+    } = cfg.downstream
+    {
+        if private_token.is_none() {
+            // prefer the environment variable over the configuration value
+            // if it is present. If the value is not set then crash.
+            let gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
 
-    if cfg.gitlab_private_token.is_none() {
-        return Err(Error::RequiredValue("gitlab-private-token".to_string()));
+            if let Some(token) = gitlab_private_token {
+                *private_token = Some(token)
+            }
+
+            if private_token.is_none() {
+                return Err(Error::RequiredValue("gitlab-private-token".to_string()));
+            }
+        }
     }
 
     // resolve the absolute path of the global git config file
@@ -233,17 +254,6 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
         cfg.askpass_program = program
     } else {
         cfg.askpass_program = std::path::absolute(cfg.askpass_program.as_path())?;
-    }
-
-    // you cannot specify a private token without a username
-    if cfg
-        .gitlab_private_token
-        .as_ref()
-        .is_some_and(|_| cfg.username.is_none())
-    {
-        return Err(Error::RequiredValue(
-            "missing username since private token is provided".to_string(),
-        ));
     }
 
     Ok(cfg)
@@ -272,8 +282,11 @@ mod tests {
             confgit-branch = "hi/im/a/branch"
             port = 20
             log-level = "debug"
-            gitlab-private-token = "super-secret-token"
-            username = "oauth2"
+            [downstream]
+                type = "gitlab"
+                hostname = "http://localhost:9999"
+                visibility = "private"
+                private-token = "super-secret-token"
         "#;
 
         let config = load_str(config).unwrap();
