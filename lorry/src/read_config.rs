@@ -351,8 +351,8 @@ mod tests {
     use tempfile::NamedTempFile;
 
     use super::*;
-    use crate::downstream::Downstream;
     use crate::downstream::local::LocalDownstream;
+    use crate::downstream::Downstream;
 
     #[test]
     fn test_config_resolve() {

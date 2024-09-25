@@ -71,7 +71,6 @@ mod tests {
         assert!(target.to_string() == "http://oauth2:super-secret-token@localhost:8080/rsc/hello");
     }
 
-
     #[test]
     fn test_url_builder_local() {
         let base_url = Url::parse("file:///tmp/fuubar").unwrap();
