@@ -200,11 +200,10 @@ n-threads = 1
 
 # Mirror Configuration
 
-The mirror configuration is where the link between upstream repositories and downstream mirrors are defined. There are
-some basic requirements for this:
-
-* Must be a git repository
-* Must have a JSON file called `lorry-controller.conf` in the root of the repository.
+The mirror configuration is where the link between upstream repositories and 
+downstream mirrors are defined. The mirror configuration may be loaded either
+from a remote git repository or from a directory on the local file system. See
+the example configuration file above for details.
 
 The repository is specified in the `confgit-url` and `confgit-branch` settings for the controller, and is cloned or
 updated when the **Read Configuration** endpoint is accessed.
@@ -224,7 +223,15 @@ The main `lorry-controller.conf` file consists of a list of objects, containing 
   the `folder/*.lorry` example given will look for all `.lorry` files in the `folder` directory (
   relative to the `lorry-controller.conf` file)
 
-An example configuration file would look like this:
+This file may be specified in either JSON or YAML format, the following files
+will be attempted to load from disk:
+
+    * lorry-controller.conf
+    * lorry-controller.yaml
+    * lorry-controller.yml
+    * lorry-controller.json
+
+An example configuration file might look like this:
 
 ```json
 [

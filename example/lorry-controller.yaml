@@ -1,0 +1,5 @@
+- type: lorries
+  interval: PT1M
+  timeout: PT1M
+  prefix: example
+  globs: ["lorry.yaml", "assets.yaml"]
