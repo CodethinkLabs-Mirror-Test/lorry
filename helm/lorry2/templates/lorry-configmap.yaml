@@ -15,14 +15,8 @@ data:
 
           statedb = "sqlite:///db/lorries.sqlite"
           log-level = {{ .logLevel | quote }}
-          hostname = {{ .hostname | quote }}
-          visibility = {{ .visibility | quote }}
-          gitlab-private-token = {{ .gitlabPrivateToken | quote }}
-          gitlab-insecure-http = {{ .gitlabInsecureHttp }}
 
-          {{- if .downstreamUsername }}
-          username = {{ .downstreamUsername | quote }}
-          {{- end }}
+          insecure = {{ .gitlabInsecureHttp }}
 
           repack = {{ .repack }}
 
@@ -49,3 +43,9 @@ data:
 
           [clone]
           engine = "GitBinary"
+
+          [downstream]
+          type = "gitlab"
+          hostname = {{ .hostname | quote }}
+          visibility = {{ .visibility | quote }}
+          gitlab-private-token = {{ .gitlabPrivateToken | quote }}
