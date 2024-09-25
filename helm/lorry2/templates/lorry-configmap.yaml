@@ -48,4 +48,4 @@ data:
           type = "gitlab"
           hostname = {{ .hostname | quote }}
           visibility = {{ .visibility | quote }}
-          gitlab-private-token = {{ .gitlabPrivateToken | quote }}
+          private-token = {{ .gitlabPrivateToken | quote }}
