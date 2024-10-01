@@ -6,6 +6,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteQueryResult},
     Sqlite, SqlitePool,
 };
+use workerlib::PushRefs;
 
 use crate::comms;
 
@@ -26,10 +27,12 @@ pub mod models {
     use std::fmt::Display;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use workerlib::PushRefs;
+
     pub struct UnixTime(pub i64);
 
-    #[derive(Debug, Clone)]
     /// status of the lorry as seen by the scheduler
+    #[derive(Debug, Clone)]
     pub enum Status {
         /// The Lorry is actively working
         Running,
@@ -66,6 +69,65 @@ pub mod models {
         }
     }
 
+    /// The status of a given Job after it has executed
+    #[derive(Debug, Clone)]
+    pub enum JobStatus {
+        /// No job has been run
+        None,
+        /// Last job finished successfully mirroring all refs
+        Successful,
+        /// Last job fatally failed
+        Failed,
+        /// Last job mirrored at least some refs successfully
+        RefsFailed,
+    }
+
+    impl JobStatus {
+        pub fn from_push_refs(refs: &PushRefs) -> Self {
+            if !refs.0.is_empty() && refs.1.is_empty() {
+                JobStatus::Successful
+            } else if refs.0.is_empty() && !refs.1.is_empty() {
+                JobStatus::Failed
+            } else if !refs.0.is_empty() && !refs.1.is_empty() {
+                JobStatus::RefsFailed
+            } else {
+                JobStatus::None
+            }
+        }
+    }
+
+    impl Display for JobStatus {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                JobStatus::None => f.write_str("None"),
+                JobStatus::Successful => f.write_str("Successful"),
+                JobStatus::Failed => f.write_str("Failed"),
+                JobStatus::RefsFailed => f.write_str("RefsFailed"),
+            }
+        }
+    }
+
+    impl From<String> for JobStatus {
+        fn from(value: String) -> Self {
+            match value.as_str() {
+                "None" => JobStatus::None,
+                "Successful" => JobStatus::Successful,
+                "Failed" => JobStatus::Failed,
+                "RefsFailed" => JobStatus::RefsFailed,
+                _ => unreachable!(), // DB CHECK prohibits other text values
+            }
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    #[allow(dead_code)]
+    pub struct Ref {
+        pub id: i64,
+        pub name: String,
+        pub message: String,
+        pub successful: bool,
+    }
+
     #[derive(Debug, Clone)]
     pub struct Job {
         pub id: i64,
@@ -74,9 +136,11 @@ pub mod models {
         pub ended: Option<i64>,
         pub exit_code: Option<i64>,
         pub output: Option<String>,
+        pub status: JobStatus,
     }
 
     #[derive(Debug, Clone)]
+    #[allow(dead_code)]
     pub struct Lorry {
         pub path: String,
         pub interval: i64,
@@ -85,6 +149,7 @@ pub mod models {
         pub last_run: i64,
         pub last_successful_run: Option<i64>,
         pub last_exit_code: Option<i64>,
+        pub last_status: JobStatus,
     }
 }
 
@@ -126,7 +191,6 @@ impl Deref for StateDatabase {
     }
 }
 
-//TODO tear this one up into "queries" and "updates" submodules? Or some other organisation, anything over this single clump of code
 impl StateDatabase {
     #[tracing::instrument(skip_all)]
     pub async fn connect(db_url: &str, read_only: bool) -> Result<StateDatabase, sqlx::Error> {
@@ -200,6 +264,7 @@ ORDER BY
             ),
             last_successful_run: l.last_successful_run,
             last_exit_code: l.last_run_exit,
+            last_status: l.last_status.into(),
         })
         .fetch_all(&self.0)
         .await
@@ -207,6 +272,58 @@ ORDER BY
             tracing::error!("DB operation failed:{}", e);
             e
         })
+    }
+
+    // NOTE the use of nullability
+    // [overrides](https://docs.rs/sqlx/latest/sqlx/macro.query.html#overrides-cheatsheet)
+    #[tracing::instrument(skip_all)]
+    pub async fn get_latest_job(&self, path: &str) -> Result<models::Job, sqlx::Error> {
+        sqlx::query!(
+            r#"
+SELECT 
+	id AS "id!: i64",
+	path,
+	started,
+	ended,
+	exit,
+	output,
+  status
+FROM jobs WHERE path = ? ORDER BY ID DESC LIMIT 1
+"#,
+            path
+        )
+        .fetch_one(&self.0)
+        .await
+        .map(|r| models::Job {
+            id: r.id,
+            path: r.path.clone(),
+            started: r.started,
+            exit_code: r.exit,
+            ended: r.ended,
+            output: r.output.clone(),
+            status: models::JobStatus::from(r.status),
+        })
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn get_job_refs(&self, job_id: i64) -> Result<Vec<models::Ref>, sqlx::Error> {
+        Ok(sqlx::query!(
+            r#"
+SELECT id, name, message, successful
+FROM refs WHERE job_id = ?
+            "#,
+            job_id
+        )
+        .fetch_all(&self.0)
+        .await?
+        .iter()
+        .map(|r| models::Ref {
+            id: r.id,
+            name: r.name.clone(),
+            message: r.message.clone(),
+            successful: r.successful,
+        })
+        .collect())
     }
 
     #[tracing::instrument(skip_all)]
@@ -485,7 +602,7 @@ WHERE running_job IS NOT NULL;
     ) -> Result<Vec<models::Job>, sqlx::Error> {
         // FIXME: Add support for pagination
         sqlx::query!(
-            "SELECT id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY id DESC LIMIT 500",
+            "SELECT id, path, started, ended, exit, status FROM jobs WHERE path = ? ORDER BY id DESC LIMIT 500",
             mirror_path
         )
         .map(|r| models::Job {
@@ -495,6 +612,7 @@ WHERE running_job IS NOT NULL;
             ended: r.ended,
             exit_code: r.exit,
             output: None,
+            status: r.status.into()
         })
         .fetch_all(&self.0)
         .await
@@ -507,7 +625,7 @@ WHERE running_job IS NOT NULL;
     ) -> Result<Option<models::Job>, sqlx::Error> {
         // FIXME: Add support for pagination
         sqlx::query!(
-            "SELECT id, path, started, ended, exit, output FROM jobs WHERE id = ?",
+            "SELECT id, path, started, ended, exit, output, status FROM jobs WHERE id = ?",
             job_id
         )
         .fetch_one(&self.0)
@@ -520,6 +638,7 @@ WHERE running_job IS NOT NULL;
                 ended: r.ended,
                 exit_code: r.exit,
                 output: r.output,
+                status: r.status.into(),
             })
         })
     }
@@ -601,17 +720,16 @@ WHERE running_job IS NOT NULL;
     /// from the function call issue above.
     pub(crate) async fn record(
         &self,
-        error_message: Option<String>,
-        code: i32,
+        exit_code: i32,
         job_id: i64,
         path: &str,
+        output: &str,
+        status: &models::JobStatus,
+        push_refs: Option<&PushRefs>,
     ) -> Result<(), sqlx::Error> {
-        let output = utils::redact::redact(&error_message.clone().unwrap_or_default());
-        let last_error = error_message
-            .clone()
-            .map(|message| utils::redact::redact(&message));
-        let is_successful = error_message.is_none();
         let mut tx = self.0.begin().await?;
+        let is_successful = matches!(status, models::JobStatus::Successful);
+        let status_str = &status.to_string();
         sqlx::query!(
             r#"
     UPDATE jobs
@@ -619,7 +737,8 @@ WHERE running_job IS NOT NULL;
             output = ?,
             updated = STRFTIME('%s', 'NOW'),
             exit = ?,
-            ended = STRFTIME('%s', 'NOW')
+            ended = STRFTIME('%s', 'NOW'),
+            status = ?
     WHERE
         id = ?;
 
@@ -633,20 +752,46 @@ WHERE running_job IS NOT NULL;
                     STRFTIME('%s', 'NOW') 
                     ELSE last_successful_run
                 END,
-            last_run_error = ?
+            last_status = ?
         WHERE
             path = ?;
 "#,
             output,
-            code,
+            exit_code,
+            status_str,
             job_id,
-            code,
+            exit_code,
             is_successful,
-            last_error,
-            path
+            status_str,
+            path,
         )
         .execute(&mut *tx)
         .await?;
+        if let Some(push_refs) = push_refs {
+            let successful: Vec<(bool, (&String, &String))> =
+                push_refs.0.iter().map(|r| (true, (&r.0, &r.1))).collect();
+            let failed: Vec<(bool, (&String, &String))> =
+                push_refs.1.iter().map(|r| (false, (&r.0, &r.1))).collect();
+            for (successful, (name, message)) in [successful, failed].concat().iter() {
+                sqlx::query!(
+                    r#"
+INSERT INTO refs (
+    job_id,
+    name,
+    message,
+    successful
+) VALUES (?, ?, ?, ?)
+"#,
+                    job_id,
+                    name,
+                    message,
+                    successful,
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+        };
+
         tx.commit().await?;
         Ok(())
     }

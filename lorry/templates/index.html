@@ -4,16 +4,15 @@
 {% endblock %}
 
 {% block content %}
-<h2> Jobs </h2>
+<h2> Lorries </h2>
 <table>
   <tr>
-    <th>name</th>
-    <th>interval</th>
-    <th>timeout</th>
-    <th>last run</th>
-    <th>last successful run</th>
-    <th>last exit</th>
-    <th>status</th>
+    <th>Name</th>
+    <th>Interval</th>
+    <th>Timeout</th>
+    <th>Last Run</th>
+    <th>Last Job</th>
+    <th>Status</th>
   </tr>
 {% for lorry in lorries %}
 <tr>
@@ -21,16 +20,7 @@
   <td> {{ lorry.interval|friendly_duration }} </td>
   <td> {{ lorry.timeout|friendly_duration }} </td>
   <td> {{ lorry.last_run|friendly_time }} </td>
-  {% if let Some(last_successful_run) = lorry.last_successful_run %}
-  <td> {{ last_successful_run|friendly_time }} </td>
-  {% else %}
-  <td>?</td>
-  {% endif %}
-  {% if let Some(exit_code) = lorry.last_exit_code %}
-  <td> {{ exit_code|pretty_exit_code|safe }} </td>
-  {% else %}
-  <td> ? </td>
-  {% endif %}
+  <td> {{ lorry.last_status|pretty_job_status|safe }} </td>
   <td>{{ lorry.status|pretty_status|safe }}</td>
 <tr>
 {% endfor %}

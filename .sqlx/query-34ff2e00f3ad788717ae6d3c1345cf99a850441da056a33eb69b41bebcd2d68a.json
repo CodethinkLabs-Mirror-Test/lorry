@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, path, started, ended, exit, output FROM jobs WHERE id = ?",
+  "query": "\nSELECT \n\tid AS \"id!: i64\",\n\tpath,\n\tstarted,\n\tended,\n\texit,\n\toutput,\n  status\nFROM jobs WHERE path = ? ORDER BY ID DESC LIMIT 1\n",
   "describe": {
     "columns": [
       {
-        "name": "id",
+        "name": "id!: i64",
         "ordinal": 0,
         "type_info": "Int64"
       },
@@ -32,6 +32,11 @@
         "name": "output",
         "ordinal": 5,
         "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 6,
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -43,8 +48,9 @@
       false,
       true,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "bc18b309941b2db0db389551040eae3c458cfab622870f32290371149dc2b925"
+  "hash": "34ff2e00f3ad788717ae6d3c1345cf99a850441da056a33eb69b41bebcd2d68a"
 }

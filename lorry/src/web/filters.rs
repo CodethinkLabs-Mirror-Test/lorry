@@ -84,17 +84,21 @@ pub fn duration_between<T: Display>(start: T, end: T) -> Result<String> {
     Ok(format!("{}s", duration.num_seconds()))
 }
 
-pub fn pretty_exit_code<T: Display>(code_str: T) -> Result<String> {
-    let exit_code = get_i64(code_str)?;
-    if exit_code == 0 {
-        Ok(String::from(
+pub fn pretty_job_status<T: Display>(code_str: T) -> Result<String> {
+    match code_str.to_string().as_str() {
+        "None" => Ok(String::from(
+            r#"<span class="badge" style="background-color: Grey">None</span>"#,
+        )),
+        "Successful" => Ok(String::from(
             r#"<span class="badge" style="background-color: DarkGreen">Success</span>"#,
-        ))
-    } else {
-        Ok(format!(
-            r#"<span class="badge" style="background-color: DarkRed">Failure:{}</span>"#,
-            exit_code,
-        ))
+        )),
+        "Failed" => Ok(String::from(
+            r#"<span class="badge" style="background-color: DarkRed">Failed</span>"#,
+        )),
+        "RefsFailed" => Ok(String::from(
+            r#"<span class="badge" style="background-color: Indigo">RefsFailed</span>"#,
+        )),
+        _ => unreachable!(), // unreachable due to db constraints
     }
 }
 

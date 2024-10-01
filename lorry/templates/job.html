@@ -5,29 +5,37 @@
 
 {% block content %}
 <h4><a href="../jobs/{{path}}"><- {{path}}</a></h4>
-{% if success %}
-<span class="badge" style="background-color: DarkGreen">Success</span>
-{% endif %}
-{% if failed %}
-<span class="badge" style="background-color: DarkRed">Failed</span>
-{% endif %}
+{{ status|pretty_job_status|safe}}
 {% if let Some(ended) = ended %}
-<span class="badge" style="background-color: Grey">Runtime: {{ started|duration_between(ended) }}</span> </td>
+<span class="badge" style="background-color: Grey">Runtime: {{ started|duration_between(ended) }}</span>
 {% endif %}
-<br/>
-<br/>
-<pre>
-started = {{ started|timestamp }}
-path = {{ path }}
+<ul class="job-status">
+    <li>Start Time:<code>{{ started|timestamp }}</code></li>
+    <li>Path:<code>{{ path }}</code></li>
 {%- if let Some(code) = exit_code %}
-exit_code = {{ code }}
+<li>Exit Code:<code>{{ code }}</code></li>
 {%- else %}
-Exit code not set (job may still be running)
+<li>Exit Code:<code>Not Available</code></li>
 {%- endif -%}
-</pre>
-<pre>
-{%- for line in output %}
-{{line}}
-{%- endfor -%}
-</pre>
+</ul>
+<code>{{output}}</code>
+<h4>Refs ({{ n_refs }})</h4>
+<table>
+    <tr>
+        <th>Name</th>
+        <th>Status</th>
+        <th>Message</th>
+    </tr>
+    {% for ref in refs %}
+    <tr>
+        <td>{{ ref.0 }}</td>
+        {% if ref.1 %}
+        <td><span class="badge" style="background-color: DarkGreen">Success</span></td>
+        {% else %}
+        <td><span class="badge" style="background-color: Indigo">Failed</span></td>
+        {% endif %}
+        <td><code>{{ ref.2 }}</code></td>
+    </tr>
+    {% endfor %}
+</table>
 {% endblock %}

@@ -13,7 +13,7 @@ use crate::executor::{Executor, Params as ExecutorParams};
 use crate::scheduler::CHANNEL_TIMEOUT_MS;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
-use workerlib::Error;
+use workerlib::{Error, PushRefs};
 
 /// State of a given thread, can only be busy or idle.
 #[derive(Clone, Debug)]
@@ -36,7 +36,7 @@ pub struct JobReady(pub LorryEntry, pub Sender<JobAccepted>);
 pub struct JobAccepted(pub ThreadId, pub LorryEntry, pub Sender<Job>);
 /// A message to indicate the status of a particular job as returned from a
 /// worker thread.
-pub struct JobResult(pub ThreadId, pub Job, pub Option<Error>);
+pub struct JobResult(pub ThreadId, pub Job, pub Result<PushRefs, Error>);
 
 #[async_trait::async_trait]
 /// Runner is responsible for executing mirroring operations from within a
@@ -110,7 +110,8 @@ where
 
                 let handle = spawn(async move {
                     let runner = runner.lock().await;
-                    if let Err(err) = runner
+
+                    match runner
                         .run(&ExecutorParams {
                             working_area: working_area.as_path(),
                             job: &worker_job,
@@ -119,27 +120,42 @@ where
                         })
                         .await
                     {
-                        tracing::error!(
-                            "mirroring operation for {:?} has failed: {:?}",
-                            mirror_path,
-                            err
-                        );
-                        result_ch
-                            .send_timeout(
-                                JobResult(thread_id, worker_job, Some(err)),
-                                Duration::from_secs(CHANNEL_TIMEOUT_MS),
-                            )
-                            .await
-                            .unwrap();
-                    } else {
-                        tracing::info!("mirroring operation for {:?}, completed", mirror_path);
-                        result_ch
-                            .send_timeout(
-                                JobResult(thread_id, worker_job, None),
-                                Duration::from_secs(CHANNEL_TIMEOUT_MS),
-                            )
-                            .await
-                            .unwrap();
+                        Ok(refs) => {
+                            tracing::info!("mirroring operation for {:?}, completed", mirror_path);
+                            result_ch
+                                .send_timeout(
+                                    JobResult(thread_id, worker_job, Ok(refs)),
+                                    Duration::from_secs(CHANNEL_TIMEOUT_MS),
+                                )
+                                .await
+                                .unwrap();
+                        }
+                        Err(err) => {
+                            match err {
+                                Error::SomeRefspecsFailed { refs: _, n_failed } => {
+                                    tracing::info!(
+                                        "Mirroring operation for {:?} as {} failed refs",
+                                        mirror_path,
+                                        n_failed
+                                    );
+                                }
+                                _ => {
+                                    tracing::info!(
+                                        "Mirroring operation for {:?} has failed: {:?}",
+                                        mirror_path,
+                                        err
+                                    );
+                                }
+                            }
+
+                            result_ch
+                                .send_timeout(
+                                    JobResult(thread_id, worker_job, Err(err)),
+                                    Duration::from_secs(CHANNEL_TIMEOUT_MS),
+                                )
+                                .await
+                                .unwrap();
+                        }
                     };
                 });
 
@@ -155,7 +171,7 @@ where
                                 JobResult(
                                     thread_id,
                                     job,
-                                    Some(Error::TimeoutExceeded {
+                                    Err(Error::TimeoutExceeded {
                                         seconds: now.elapsed().as_secs(),
                                     }),
                                 ),
@@ -192,7 +208,7 @@ mod tests {
     use tokio::sync::mpsc::channel;
     use url::Url;
     use work_queue::Queue;
-    use workerlib::{lorry_specs::SingleLorry, LorrySpec};
+    use workerlib::{lorry_specs::SingleLorry, LorrySpec, PushRefs};
 
     use crate::comms::{Interval, JobExitStatus, JobFinishedResults, LorryPath, TimeStamp};
 
@@ -203,8 +219,8 @@ mod tests {
 
     #[async_trait]
     impl Executor for NoopRunner {
-        async fn run(&self, _params: &ExecutorParams) -> Result<(), Error> {
-            Ok(())
+        async fn run(&self, _params: &ExecutorParams) -> Result<PushRefs, Error> {
+            Ok(PushRefs::default())
         }
     }
 
@@ -280,6 +296,6 @@ mod tests {
         let result = result_rx.recv().await.unwrap();
         assert!(result.0 .0 == 0);
         assert!(result.1.lorry_name == "test lorry");
-        assert!(result.2.is_none());
+        assert!(result.2.is_ok());
     }
 }

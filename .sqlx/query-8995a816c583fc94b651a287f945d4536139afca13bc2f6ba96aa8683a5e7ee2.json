@@ -67,6 +67,11 @@
         "name": "priority",
         "ordinal": 12,
         "type_info": "Bool"
+      },
+      {
+        "name": "last_status",
+        "ordinal": 13,
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -85,6 +90,7 @@
       false,
       false,
       true,
+      false,
       false
     ]
   },

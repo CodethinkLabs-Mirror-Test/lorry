@@ -494,7 +494,7 @@ mod tests {
     use crate::comms::{Interval, JobExitStatus, JobId, LorryPath, TimeStamp};
 
     use crate::executor::{Executor, Params};
-    use workerlib::Error;
+    use workerlib::{Error, PushRefs};
 
     #[derive(Clone, Default)]
     struct NoopExecutor {
@@ -505,21 +505,21 @@ mod tests {
 
     #[async_trait]
     impl Executor for NoopExecutor {
-        async fn run(&self, _params: &Params) -> Result<(), Error> {
+        async fn run(&self, _params: &Params) -> Result<PushRefs, Error> {
             if let Some(runtime) = self.runtime {
                 sleep(runtime).await;
-                return Ok(());
+                return Ok(PushRefs::default());
             }
             if self.panic {
                 panic!("runner has paniced");
             }
             if self.error {
                 return Err(Error::AllRefspecsFailed {
-                    message: "All refspecs failed".to_string(),
+                    refs: PushRefs::default(),
                     n_attempted: 1,
                 });
             }
-            Ok(())
+            Ok(PushRefs::default())
         }
     }
 
@@ -583,7 +583,7 @@ mod tests {
     impl Recorder for NoopRecorder {
         async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
             if let Some(chan) = &self.0 {
-                chan.send((result.0, result.2.is_some())).await.unwrap();
+                chan.send((result.0, result.2.is_err())).await.unwrap();
             }
             Ok(())
         }

@@ -53,6 +53,13 @@ pub const LORRY_VERSION_HEADER: &str = concat!("Lorry-Version: ", env!("CARGO_PK
 pub const DEFAULT_BRANCH_NAME: &str = "main";
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 
+/// Results of a parsing refs from porcelain git push output
+/// example command:
+/// git push --porcelain origin 'refs/heads/*' 2>/dev/null
+#[derive(Clone, Debug, Default)]
+#[allow(dead_code)]
+pub struct PushRefs(pub Vec<(String, String)>, pub Vec<(String, String)>);
+
 #[derive(
     Copy, Clone, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, Debug, serde::Deserialize,
 )]
@@ -111,8 +118,13 @@ pub enum Error {
 
     /// Indicates that 100% of the desired refs failed to push to the
     /// downstream.
-    #[error("All refspecs failed")]
-    AllRefspecsFailed { message: String, n_attempted: i64 },
+    #[error("All ({n_attempted}) refspecs failed")]
+    AllRefspecsFailed { refs: PushRefs, n_attempted: i64 },
+
+    /// Indicates some but not all of the desired refspecs were not able to
+    /// be pushed downstream for some reason.
+    #[error("{n_failed} refspecs failed")]
+    SomeRefspecsFailed { refs: PushRefs, n_failed: i64 },
 
     /// Indicates a refspec was malformed
     #[error("Invalid Refspec")]
@@ -165,6 +177,31 @@ impl Error {
     }
 }
 
+fn get_refs(n_refs: usize, stdout: &str) -> Result<PushRefs, Error> {
+    match crate::push::Push::parse_output(stdout) {
+        Ok(results) => {
+            if results.1.len() == n_refs {
+                return Err(Error::AllRefspecsFailed {
+                    refs: results.clone(),
+                    n_attempted: n_refs as i64,
+                });
+            }
+            if !results.1.is_empty() {
+                Err(Error::SomeRefspecsFailed {
+                    refs: results.clone(),
+                    n_failed: results.1.len() as i64,
+                })
+            } else {
+                Ok(results)
+            }
+        }
+        Err(message) => {
+            tracing::warn!("Failed to parse git push output:\n{}", message);
+            Err(Error::CannotParsePushOutput(message))
+        }
+    }
+}
+
 /// Push a git based mirror to the downstream server
 /// TODO: Add option to use libgit2 for push in addition to pull on git mirrors.
 async fn push_to_mirror_server(
@@ -173,7 +210,7 @@ async fn push_to_mirror_server(
     url_to_push_to: &Url,
     active_repo: &workspace::Workspace,
     arguments: &arguments::Arguments,
-) -> Result<(), Error> {
+) -> Result<PushRefs, Error> {
     if url_to_push_to.scheme() == "file" {
         let url_to_push_to = url_to_push_to
             .to_file_path()
@@ -240,47 +277,23 @@ async fn push_to_mirror_server(
         config_path: &arguments.git_config_path,
     };
 
-    if let Err(err) = execute(push, repository_path.as_path()).await {
-        match err {
+    match execute(push, repository_path.as_path()).await {
+        Ok((stdout, _)) => get_refs(refs.len(), &stdout),
+        Err(err) => match err {
             ExecutionError::IO { command, source } => {
                 tracing::warn!("Command failed to spawn: {:?}", source.to_string());
-                return Err(Error::Io {
+                Err(Error::Io {
                     command: command.clone(),
-                });
+                })
             }
-
             ExecutionError::CommandError {
                 command: _,
                 status: _,
-                stdout,
                 stderr: _,
-            } => match crate::push::Push::parse_output(stdout.as_str()) {
-                Ok(results) => {
-                    let failed_refspecs = results.failed().join("\n");
-                    if results.failed().len() == refs.len() {
-                        return Err(Error::AllRefspecsFailed {
-                            message: format!(
-                                "All of the following refspecs failed:\n{}",
-                                failed_refspecs
-                            ),
-                            n_attempted: refs.len() as i64,
-                        });
-                    }
-                    // TODO: Implement a "degraded" status where the mirror has not completely
-                    // failed but has encountered some errors when pushing refs.
-                    if !results.failed().is_empty() {
-                        tracing::warn!("The following refspecs have failed:\n{}", failed_refspecs);
-                    }
-                }
-                Err(message) => {
-                    tracing::warn!("Failed to parse git push output:\n{}", message);
-                    return Err(Error::CannotParsePushOutput(message));
-                }
-            },
-        };
+                stdout,
+            } => get_refs(refs.len(), &stdout),
+        },
     }
-
-    Ok(())
 }
 
 /// Attempt to mirror a repository from an upstream host into the configured
@@ -316,7 +329,7 @@ pub async fn try_mirror(
     downstream_url: &url::Url,
     workspace: &workspace::Workspace,
     arguments: &Arguments,
-) -> Result<(), Error> {
+) -> Result<PushRefs, Error> {
     match lorry_details {
         LorrySpec::Git(single_lorry) => {
             tracing::info!("Ensuring local mirror is consistent with downstream");
@@ -345,7 +358,7 @@ pub async fn try_mirror(
                 workspace,
                 arguments,
             )
-            .await?;
+            .await
         }
         LorrySpec::RawFiles(raw_files) => {
             // check for missing sha256sums if configuration disallows them
@@ -418,12 +431,19 @@ pub async fn try_mirror(
                 workspace.repository_path().as_path(),
             )
             .await?;
+            // LFS breaks porcelain git output so we just fake it since we only
+            // supporting syncing to a single branch anyway.
+            Ok(PushRefs(
+                vec![(
+                    DEFAULT_BRANCH_NAME.to_string(),
+                    String::from("raw files pushed successfully"),
+                )],
+                vec![],
+            ))
         }
 
         LorrySpec::Tarball(_) => unimplemented!("This will be removed soon"),
     }
-
-    Ok(())
 }
 
 #[cfg(test)]
