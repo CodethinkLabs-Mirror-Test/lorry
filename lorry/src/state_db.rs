@@ -6,7 +6,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteQueryResult},
     Sqlite, SqlitePool,
 };
-use workerlib::PushRefs;
+use workerlib::{PushRefs, Warning};
 
 use crate::comms;
 
@@ -129,6 +129,26 @@ pub mod models {
     }
 
     #[derive(Debug, Clone)]
+    pub struct Warning {
+        pub id: i64,
+        pub warning: workerlib::Warning,
+    }
+
+    impl Warning {
+        pub fn from_row(id: i64, kind: &str, message: &str) -> Self {
+            match kind {
+                "NonMatchingRefSpecs" => Warning {
+                    id,
+                    warning: workerlib::Warning::NonMatchingRefSpecs {
+                        pattern: message.to_string(),
+                    },
+                },
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    #[derive(Debug, Clone)]
     pub struct Job {
         pub id: i64,
         pub path: String,
@@ -137,6 +157,7 @@ pub mod models {
         pub exit_code: Option<i64>,
         pub output: Option<String>,
         pub status: JobStatus,
+        pub warnings: i64,
     }
 
     #[derive(Debug, Clone)]
@@ -150,6 +171,7 @@ pub mod models {
         pub last_successful_run: Option<i64>,
         pub last_exit_code: Option<i64>,
         pub last_status: JobStatus,
+        pub last_warnings: i64,
     }
 }
 
@@ -265,6 +287,7 @@ ORDER BY
             last_successful_run: l.last_successful_run,
             last_exit_code: l.last_run_exit,
             last_status: l.last_status.into(),
+            last_warnings: l.last_warnings,
         })
         .fetch_all(&self.0)
         .await
@@ -281,14 +304,19 @@ ORDER BY
         sqlx::query!(
             r#"
 SELECT 
-	id AS "id!: i64",
-	path,
-	started,
-	ended,
-	exit,
-	output,
-  status
-FROM jobs WHERE path = ? ORDER BY ID DESC LIMIT 1
+    jobs.id AS "id!: i64", 
+    jobs.path, 
+    jobs.started, 
+    jobs.ended, 
+    jobs.exit, 
+    jobs.status,
+    jobs.output,
+    COUNT(warnings.id) as warnings
+FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
+WHERE path = ? 
+GROUP BY jobs.id
+ORDER BY jobs.id 
+DESC LIMIT 1
 "#,
             path
         )
@@ -301,6 +329,7 @@ FROM jobs WHERE path = ? ORDER BY ID DESC LIMIT 1
             exit_code: r.exit,
             ended: r.ended,
             output: r.output.clone(),
+            warnings: r.warnings,
             status: models::JobStatus::from(r.status),
         })
     }
@@ -323,6 +352,21 @@ FROM refs WHERE job_id = ?
             message: r.message.clone(),
             successful: r.successful,
         })
+        .collect())
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn get_job_warnings(&self, job_id: i64) -> Result<Vec<models::Warning>, sqlx::Error> {
+        Ok(sqlx::query!(
+            r#"
+SELECT id, kind, message FROM warnings WHERE job_id = ?
+            "#,
+            job_id
+        )
+        .fetch_all(&self.0)
+        .await?
+        .iter()
+        .map(|r| models::Warning::from_row(r.id, &r.kind, &r.message))
         .collect())
     }
 
@@ -602,7 +646,21 @@ WHERE running_job IS NOT NULL;
     ) -> Result<Vec<models::Job>, sqlx::Error> {
         // FIXME: Add support for pagination
         sqlx::query!(
-            "SELECT id, path, started, ended, exit, status FROM jobs WHERE path = ? ORDER BY id DESC LIMIT 500",
+            r#"
+SELECT 
+    jobs.id, 
+    jobs.path, 
+    jobs.started, 
+    jobs.ended, 
+    jobs.exit, 
+    jobs.status,
+    COUNT(warnings.id) as warnings
+FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
+WHERE path = ?
+GROUP BY jobs.id
+ORDER BY jobs.id 
+DESC LIMIT 500
+"#,
             mirror_path
         )
         .map(|r| models::Job {
@@ -612,7 +670,8 @@ WHERE running_job IS NOT NULL;
             ended: r.ended,
             exit_code: r.exit,
             output: None,
-            status: r.status.into()
+            status: r.status.into(),
+            warnings: r.warnings,
         })
         .fetch_all(&self.0)
         .await
@@ -625,7 +684,20 @@ WHERE running_job IS NOT NULL;
     ) -> Result<Option<models::Job>, sqlx::Error> {
         // FIXME: Add support for pagination
         sqlx::query!(
-            "SELECT id, path, started, ended, exit, output, status FROM jobs WHERE id = ?",
+            r#"
+SELECT 
+    jobs.id, 
+    jobs.path, 
+    jobs.started, 
+    jobs.ended, 
+    jobs.exit, 
+    jobs.status,
+    jobs.output,
+    COUNT(warnings.id) as warnings
+FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
+WHERE jobs.id = ?
+GROUP BY jobs.id
+"#,
             job_id
         )
         .fetch_one(&self.0)
@@ -638,6 +710,7 @@ WHERE running_job IS NOT NULL;
                 ended: r.ended,
                 exit_code: r.exit,
                 output: r.output,
+                warnings: r.warnings,
                 status: r.status.into(),
             })
         })
@@ -718,6 +791,7 @@ WHERE running_job IS NOT NULL;
 
     /// Record a job's result status within a transaction after issuing a job
     /// from the function call issue above.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn record(
         &self,
         exit_code: i32,
@@ -726,10 +800,16 @@ WHERE running_job IS NOT NULL;
         output: &str,
         status: &models::JobStatus,
         push_refs: Option<&PushRefs>,
+        warnings: Option<Vec<workerlib::Warning>>,
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.0.begin().await?;
         let is_successful = matches!(status, models::JobStatus::Successful);
         let status_str = &status.to_string();
+        let last_warnings = warnings
+            .as_ref()
+            .map(|warnings| warnings.len())
+            .unwrap_or_default() as i64;
+
         sqlx::query!(
             r#"
     UPDATE jobs
@@ -752,7 +832,8 @@ WHERE running_job IS NOT NULL;
                     STRFTIME('%s', 'NOW') 
                     ELSE last_successful_run
                 END,
-            last_status = ?
+            last_status = ?,
+            last_warnings = ?
         WHERE
             path = ?;
 "#,
@@ -763,6 +844,7 @@ WHERE running_job IS NOT NULL;
             exit_code,
             is_successful,
             status_str,
+            last_warnings,
             path,
         )
         .execute(&mut *tx)
@@ -791,6 +873,30 @@ INSERT INTO refs (
                 .await?;
             }
         };
+
+        if let Some(warnings) = warnings {
+            for warning in warnings {
+                let (kind, message) = match warning {
+                    Warning::NonMatchingRefSpecs { pattern } => {
+                        (String::from("NonMatchingRefSpecs"), pattern.clone())
+                    }
+                };
+                sqlx::query!(
+                    r#"
+INSERT INTO warnings (
+    job_id,
+    kind,
+    message
+) VALUES (?, ?, ?)
+"#,
+                    job_id,
+                    kind,
+                    message,
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
 
         tx.commit().await?;
         Ok(())

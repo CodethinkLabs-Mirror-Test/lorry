@@ -35,6 +35,8 @@ mod push;
 #[cfg(test)]
 mod test_server;
 
+use std::collections::BTreeMap;
+
 use crate::execute::{execute, Error as ExecutionError};
 pub use arguments::Arguments;
 pub use lorry_specs::extract_lorry_specs;
@@ -53,12 +55,46 @@ pub const LORRY_VERSION_HEADER: &str = concat!("Lorry-Version: ", env!("CARGO_PK
 pub const DEFAULT_BRANCH_NAME: &str = "main";
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 
+/// Non-fatal error encountered when running a Lorry.
+#[derive(Clone, Debug)]
+pub enum Warning {
+    /// Anytime a refspec is specified but it doesn't match any refs in the
+    /// upstream repository.
+    NonMatchingRefSpecs {
+        /// Pattern from the configuration that did not match any refs
+        pattern: String,
+    },
+}
+
+impl Warning {
+    /// Return a nicely formatted name
+    pub fn name(&self) -> String {
+        match self {
+            Warning::NonMatchingRefSpecs { pattern: _ } => String::from("NonMatchingRefSpec"),
+        }
+    }
+
+    /// Return the body of the error message
+    pub fn message(&self) -> String {
+        match self {
+            Warning::NonMatchingRefSpecs { pattern } => pattern.clone(),
+        }
+    }
+}
+
 /// Results of a parsing refs from porcelain git push output
 /// example command:
 /// git push --porcelain origin 'refs/heads/*' 2>/dev/null
 #[derive(Clone, Debug, Default)]
 #[allow(dead_code)]
 pub struct PushRefs(pub Vec<(String, String)>, pub Vec<(String, String)>);
+
+/// Contains the status of a single mirror operation
+#[derive(Default)]
+pub struct MirrorStatus {
+    pub push_refs: PushRefs,
+    pub warnings: Vec<Warning>,
+}
 
 #[derive(
     Copy, Clone, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, Debug, serde::Deserialize,
@@ -210,7 +246,7 @@ async fn push_to_mirror_server(
     url_to_push_to: &Url,
     active_repo: &workspace::Workspace,
     arguments: &arguments::Arguments,
-) -> Result<PushRefs, Error> {
+) -> Result<MirrorStatus, Error> {
     if url_to_push_to.scheme() == "file" {
         let url_to_push_to = url_to_push_to
             .to_file_path()
@@ -225,11 +261,13 @@ async fn push_to_mirror_server(
     }
 
     let mut glob_patterns: Vec<Pattern> = Vec::new();
+    let mut patterns_with_matches: BTreeMap<String, bool> = BTreeMap::new();
 
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
     if let Some(patterns) = &lorry_spec.refspecs {
         for pattern in patterns {
+            patterns_with_matches.insert(pattern.clone(), false);
             tracing::debug!("compiling glob pattern: {}", pattern);
             let glob_pattern = Pattern::new(pattern).map_err(|e| {
                 tracing::warn!("lorry spec contains an invalid pattern: {}", e.to_string());
@@ -252,6 +290,7 @@ async fn push_to_mirror_server(
             'inner: for pattern in glob_patterns.clone() {
                 tracing::debug!("comparing {} {}", pattern.as_str(), name);
                 if pattern.matches(name) {
+                    patterns_with_matches.insert(pattern.to_string(), true);
                     tracing::debug!("pattern {} matches {}", pattern.as_str(), name);
                     refs.push(name.to_string());
                     break 'inner;
@@ -277,7 +316,7 @@ async fn push_to_mirror_server(
         config_path: &arguments.git_config_path,
     };
 
-    match execute(push, repository_path.as_path()).await {
+    let push_refs = match execute(push, repository_path.as_path()).await {
         Ok((stdout, _)) => get_refs(refs.len(), &stdout),
         Err(err) => match err {
             ExecutionError::IO { command, source } => {
@@ -293,7 +332,24 @@ async fn push_to_mirror_server(
                 stdout,
             } => get_refs(refs.len(), &stdout),
         },
-    }
+    }?;
+
+    let warnings: Vec<Warning> =
+        patterns_with_matches
+            .iter()
+            .fold(vec![], |mut accm, (pattern, has_matches)| {
+                if !has_matches {
+                    accm.push(Warning::NonMatchingRefSpecs {
+                        pattern: pattern.clone(),
+                    });
+                }
+                accm
+            });
+
+    Ok(MirrorStatus {
+        push_refs,
+        warnings,
+    })
 }
 
 /// Attempt to mirror a repository from an upstream host into the configured
@@ -329,7 +385,7 @@ pub async fn try_mirror(
     downstream_url: &url::Url,
     workspace: &workspace::Workspace,
     arguments: &Arguments,
-) -> Result<PushRefs, Error> {
+) -> Result<MirrorStatus, Error> {
     match lorry_details {
         LorrySpec::Git(single_lorry) => {
             tracing::info!("Ensuring local mirror is consistent with downstream");
@@ -433,13 +489,16 @@ pub async fn try_mirror(
             .await?;
             // LFS breaks porcelain git output so we just fake it since we only
             // supporting syncing to a single branch anyway.
-            Ok(PushRefs(
-                vec![(
-                    DEFAULT_BRANCH_NAME.to_string(),
-                    String::from("raw files pushed successfully"),
-                )],
-                vec![],
-            ))
+            Ok(MirrorStatus {
+                push_refs: PushRefs(
+                    vec![(
+                        DEFAULT_BRANCH_NAME.to_string(),
+                        String::from("raw files pushed successfully"),
+                    )],
+                    vec![],
+                ),
+                warnings: vec![],
+            })
         }
 
         LorrySpec::Tarball(_) => unimplemented!("This will be removed soon"),

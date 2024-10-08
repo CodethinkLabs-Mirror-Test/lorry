@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, path, started, ended, exit, output, status FROM jobs WHERE id = ?",
+  "query": "\nSELECT \n    jobs.id, \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    jobs.output,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE jobs.id = ?\nGROUP BY jobs.id\n",
   "describe": {
     "columns": [
       {
@@ -29,14 +29,19 @@
         "type_info": "Int64"
       },
       {
-        "name": "output",
+        "name": "status",
         "ordinal": 5,
         "type_info": "Text"
       },
       {
-        "name": "status",
+        "name": "output",
         "ordinal": 6,
         "type_info": "Text"
+      },
+      {
+        "name": "warnings",
+        "ordinal": 7,
+        "type_info": "Int64"
       }
     ],
     "parameters": {
@@ -48,9 +53,10 @@
       false,
       true,
       true,
+      false,
       true,
       false
     ]
   },
-  "hash": "bc64aad88bde6a324330db5e6dbbe5ca4f55d39f17e32b80917e32a731582867"
+  "hash": "f588f24d22bdd4e5a72f607566d9b28809df353199022c205bed32cfda3d4e97"
 }

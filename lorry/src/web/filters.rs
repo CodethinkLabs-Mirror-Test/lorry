@@ -117,6 +117,38 @@ pub fn pretty_status<T: Display>(status: T) -> Result<String> {
     }
 }
 
+pub fn pretty_warning_badge<T: Display>(n_warnings: T) -> Result<String> {
+    match get_i64(n_warnings) {
+        Ok(count) => {
+            if count == 0 {
+                Ok(String::default())
+            } else {
+                Ok(format!(
+                    r#"<span class="badge" style="background-color: Peru">Warnings: {}</span>"#,
+                    count
+                ))
+            }
+        }
+        Err(e) => Ok(e.to_string()),
+    }
+}
+
+pub fn pretty_warning_count<T: Display>(n_warnings: T) -> Result<String> {
+    match get_i64(n_warnings) {
+        Ok(count) => {
+            if count == 0 {
+                Ok(String::default())
+            } else {
+                Ok(format!(
+                    r#"<span class="badge" style="background-color: Peru">Count: {}</span>"#,
+                    count
+                ))
+            }
+        }
+        Err(e) => Ok(e.to_string()),
+    }
+}
+
 pub fn thread_status<T: Display>(status: T) -> Result<String> {
     match status.to_string().as_str() {
         "Busy" => {

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use url::Url;
 
 use crate::comms::Job;
-use workerlib::{try_mirror, Error, PushRefs};
+use workerlib::{try_mirror, Error, MirrorStatus};
 
 /// Params passed into the runner
 pub struct Params<'a> {
@@ -20,7 +20,7 @@ pub struct Params<'a> {
 pub trait Executor {
     /// Run the Lorry job returning any failure that happened during the
     /// mirroring operation.
-    async fn run(&self, params: &Params) -> Result<PushRefs, Error>;
+    async fn run(&self, params: &Params) -> Result<MirrorStatus, Error>;
 }
 
 /// Default mirror executor used for normal operation
@@ -29,7 +29,7 @@ pub struct DefaultExecutor;
 
 #[async_trait]
 impl Executor for DefaultExecutor {
-    async fn run(&self, params: &Params) -> Result<PushRefs, Error> {
+    async fn run(&self, params: &Params) -> Result<MirrorStatus, Error> {
         // working area needs to always be an absolute path
         std::fs::create_dir_all(params.working_area).unwrap();
         let absolute_working_area = params.working_area.canonicalize().unwrap();

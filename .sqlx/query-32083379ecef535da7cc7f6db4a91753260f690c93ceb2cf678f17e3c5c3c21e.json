@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\nINSERT INTO warnings (\n    job_id,\n    kind,\n    message\n) VALUES (?, ?, ?)\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "32083379ecef535da7cc7f6db4a91753260f690c93ceb2cf678f17e3c5c3c21e"
+}

@@ -72,6 +72,11 @@
         "name": "last_status",
         "ordinal": 13,
         "type_info": "Text"
+      },
+      {
+        "name": "last_warnings",
+        "ordinal": 14,
+        "type_info": "Int64"
       }
     ],
     "parameters": {
@@ -90,6 +95,7 @@
       false,
       false,
       true,
+      false,
       false,
       false
     ]

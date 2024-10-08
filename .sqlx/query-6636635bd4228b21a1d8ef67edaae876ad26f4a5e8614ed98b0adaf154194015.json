@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\nSELECT \n\tid AS \"id!: i64\",\n\tpath,\n\tstarted,\n\tended,\n\texit,\n\toutput,\n  status\nFROM jobs WHERE path = ? ORDER BY ID DESC LIMIT 1\n",
+  "query": "\nSELECT \n    jobs.id AS \"id!: i64\", \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    jobs.output,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE path = ? \nGROUP BY jobs.id\nORDER BY jobs.id \nDESC LIMIT 1\n",
   "describe": {
     "columns": [
       {
@@ -29,14 +29,19 @@
         "type_info": "Int64"
       },
       {
-        "name": "output",
+        "name": "status",
         "ordinal": 5,
         "type_info": "Text"
       },
       {
-        "name": "status",
+        "name": "output",
         "ordinal": 6,
         "type_info": "Text"
+      },
+      {
+        "name": "warnings",
+        "ordinal": 7,
+        "type_info": "Int64"
       }
     ],
     "parameters": {
@@ -48,9 +53,10 @@
       false,
       true,
       true,
+      false,
       true,
       false
     ]
   },
-  "hash": "34ff2e00f3ad788717ae6d3c1345cf99a850441da056a33eb69b41bebcd2d68a"
+  "hash": "6636635bd4228b21a1d8ef67edaae876ad26f4a5e8614ed98b0adaf154194015"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n    UPDATE jobs\n        SET \n            output = ?,\n            updated = STRFTIME('%s', 'NOW'),\n            exit = ?,\n            ended = STRFTIME('%s', 'NOW'),\n            status = ?\n    WHERE\n        id = ?;\n\n    UPDATE lorries\n        SET\n            running_job = NULL,\n            last_run = STRFTIME('%s', 'NOW'),\n            last_run_exit = ?,\n            last_successful_run = CASE \n                WHEN ? = true THEN\n                    STRFTIME('%s', 'NOW') \n                    ELSE last_successful_run\n                END,\n            last_status = ?,\n            last_warnings = ?\n        WHERE\n            path = ?;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "56936bd9dec9ab052444633dd1f7b8856298a8bd1cb1b7df5db6f44a8c8df0ef"
+}

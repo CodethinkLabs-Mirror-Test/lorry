@@ -17,6 +17,7 @@
     <th> Started </th>
     <th> Runtime </th>
     <th> Status </th>
+    <th> Warnings </th>
   </tr>
 
 {% for job in jobs %}
@@ -29,6 +30,7 @@
   <td> <label>-</label> </td>
   {% endif %}
   <td>{{ job.status|pretty_job_status|safe }}</td>
+  <td>{{ job.warnings|pretty_warning_count|safe}}</td>
 </tr>
 {% endfor %}
 </table>

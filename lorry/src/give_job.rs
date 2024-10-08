@@ -75,8 +75,19 @@ impl Recorder for DBRecorder {
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
         let mut exit_code: i32 = 0;
         let mut output: Option<String> = None;
-        let (status, pushrefs) = match &result.2 {
-            Ok(refs) => (JobStatus::Successful, Some(refs)),
+        let (status, pushrefs, warnings) = match &result.2 {
+            Ok(result) => {
+                let warnings = if !result.warnings.is_empty() {
+                    Some(result.warnings.clone())
+                } else {
+                    None
+                };
+                (
+                    JobStatus::Successful,
+                    Some(result.push_refs.clone()),
+                    warnings,
+                )
+            }
             Err(err) => {
                 output = Some(err.to_string());
                 if let Some(code) = err.status() {
@@ -88,11 +99,11 @@ impl Recorder for DBRecorder {
                     workerlib::Error::AllRefspecsFailed {
                         refs,
                         n_attempted: _,
-                    } => (JobStatus::Failed, Some(refs)),
+                    } => (JobStatus::Failed, Some(refs.clone()), None),
                     workerlib::Error::SomeRefspecsFailed { refs, n_failed: _ } => {
-                        (JobStatus::from_push_refs(refs), Some(refs))
+                        (JobStatus::from_push_refs(refs), Some(refs.clone()), None)
                     }
-                    _ => (JobStatus::Failed, None),
+                    _ => (JobStatus::Failed, None, None),
                 }
             }
         };
@@ -103,7 +114,8 @@ impl Recorder for DBRecorder {
                 &result.1.path.to_string(),
                 &output.unwrap_or_default(),
                 &status,
-                pushrefs,
+                pushrefs.as_ref(),
+                warnings,
             )
             .await?;
         Ok(())

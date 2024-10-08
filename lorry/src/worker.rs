@@ -13,7 +13,7 @@ use crate::executor::{Executor, Params as ExecutorParams};
 use crate::scheduler::CHANNEL_TIMEOUT_MS;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
-use workerlib::{Error, PushRefs};
+use workerlib::{Error, MirrorStatus};
 
 /// State of a given thread, can only be busy or idle.
 #[derive(Clone, Debug)]
@@ -36,7 +36,7 @@ pub struct JobReady(pub LorryEntry, pub Sender<JobAccepted>);
 pub struct JobAccepted(pub ThreadId, pub LorryEntry, pub Sender<Job>);
 /// A message to indicate the status of a particular job as returned from a
 /// worker thread.
-pub struct JobResult(pub ThreadId, pub Job, pub Result<PushRefs, Error>);
+pub struct JobResult(pub ThreadId, pub Job, pub Result<MirrorStatus, Error>);
 
 #[async_trait::async_trait]
 /// Runner is responsible for executing mirroring operations from within a
@@ -120,11 +120,11 @@ where
                         })
                         .await
                     {
-                        Ok(refs) => {
+                        Ok(status) => {
                             tracing::info!("mirroring operation for {:?}, completed", mirror_path);
                             result_ch
                                 .send_timeout(
-                                    JobResult(thread_id, worker_job, Ok(refs)),
+                                    JobResult(thread_id, worker_job, Ok(status)),
                                     Duration::from_secs(CHANNEL_TIMEOUT_MS),
                                 )
                                 .await
@@ -208,7 +208,7 @@ mod tests {
     use tokio::sync::mpsc::channel;
     use url::Url;
     use work_queue::Queue;
-    use workerlib::{lorry_specs::SingleLorry, LorrySpec, PushRefs};
+    use workerlib::{lorry_specs::SingleLorry, LorrySpec};
 
     use crate::comms::{Interval, JobExitStatus, JobFinishedResults, LorryPath, TimeStamp};
 
@@ -219,8 +219,8 @@ mod tests {
 
     #[async_trait]
     impl Executor for NoopRunner {
-        async fn run(&self, _params: &ExecutorParams) -> Result<PushRefs, Error> {
-            Ok(PushRefs::default())
+        async fn run(&self, _params: &ExecutorParams) -> Result<MirrorStatus, Error> {
+            Ok(MirrorStatus::default())
         }
     }
 

@@ -494,7 +494,7 @@ mod tests {
     use crate::comms::{Interval, JobExitStatus, JobId, LorryPath, TimeStamp};
 
     use crate::executor::{Executor, Params};
-    use workerlib::{Error, PushRefs};
+    use workerlib::{Error, MirrorStatus, PushRefs};
 
     #[derive(Clone, Default)]
     struct NoopExecutor {
@@ -505,10 +505,10 @@ mod tests {
 
     #[async_trait]
     impl Executor for NoopExecutor {
-        async fn run(&self, _params: &Params) -> Result<PushRefs, Error> {
+        async fn run(&self, _params: &Params) -> Result<MirrorStatus, Error> {
             if let Some(runtime) = self.runtime {
                 sleep(runtime).await;
-                return Ok(PushRefs::default());
+                return Ok(MirrorStatus::default());
             }
             if self.panic {
                 panic!("runner has paniced");
@@ -519,7 +519,7 @@ mod tests {
                     n_attempted: 1,
                 });
             }
-            Ok(PushRefs::default())
+            Ok(MirrorStatus::default())
         }
     }
 
