@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\nINSERT INTO refs (\n    job_id,\n    name,\n    message,\n    successful\n) VALUES (?, ?, ?, ?)\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "0528a6765ccbb88ec019371d131b0a1b67c85f33969bea048d77ea2b77d58281"
+}

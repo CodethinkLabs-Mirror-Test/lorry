@@ -6,6 +6,7 @@ use crate::downstream;
 use crate::scheduler::JobPoller;
 use crate::scheduler::Recorder;
 use crate::state_db;
+use crate::state_db::models::JobStatus;
 use crate::state_db::LorryEntry;
 use crate::state_db::StateDatabase;
 use crate::web::ControllerSettings;
@@ -74,16 +75,48 @@ impl Recorder for DBRecorder {
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
         let mut exit_code: i32 = 0;
         let mut output: Option<String> = None;
-        if let Some(err) = &result.2 {
-            output = Some(err.to_string());
-            if let Some(code) = err.status() {
-                exit_code = code;
-            } else {
-                exit_code = -1;
-            };
-        }
+        let (status, pushrefs, warnings) = match &result.2 {
+            Ok(result) => {
+                let warnings = if !result.warnings.is_empty() {
+                    Some(result.warnings.clone())
+                } else {
+                    None
+                };
+                (
+                    JobStatus::Successful,
+                    Some(result.push_refs.clone()),
+                    warnings,
+                )
+            }
+            Err(err) => {
+                output = Some(err.to_string());
+                if let Some(code) = err.status() {
+                    exit_code = code;
+                } else {
+                    exit_code = -1;
+                };
+                match err {
+                    workerlib::Error::AllRefspecsFailed {
+                        refs,
+                        n_attempted: _,
+                    } => (JobStatus::Failed, Some(refs.clone()), None),
+                    workerlib::Error::SomeRefspecsFailed { refs, n_failed: _ } => {
+                        (JobStatus::from_push_refs(refs), Some(refs.clone()), None)
+                    }
+                    _ => (JobStatus::Failed, None, None),
+                }
+            }
+        };
         self.0
-            .record(output, exit_code, result.1.id.0, &result.1.path.to_string())
+            .record(
+                exit_code,
+                result.1.id.0,
+                &result.1.path.to_string(),
+                &output.unwrap_or_default(),
+                &status,
+                pushrefs.as_ref(),
+                warnings,
+            )
             .await?;
         Ok(())
     }

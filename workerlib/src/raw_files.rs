@@ -121,6 +121,7 @@ impl CommandBuilder for PushRawFiles<'_> {
             format!("lfs.url={}", self.lfs_url).as_str(),
             format!("--work-tree={}", self.worktree.to_string_lossy()).as_str(),
             "push",
+            "--porcelain",
             "--tags",
             self.url.as_str(),
             crate::git_config::DEFAULT_GIT_BRANCH,

@@ -4,25 +4,7 @@ use fancy_regex::Regex;
 use tokio::process::Command;
 
 use crate::execute::CommandBuilder;
-
-/// Results of a parsing refs from porcelain git push output
-/// example command:
-/// git push --porcelain origin 'refs/heads/*' 2>/dev/null
-
-#[derive(Debug)]
-#[allow(dead_code)]
-pub struct PushRefs(Vec<String>, Vec<String>);
-
-impl PushRefs {
-    #[allow(dead_code)]
-    pub fn successful(&self) -> Vec<String> {
-        self.0.clone()
-    }
-
-    pub fn failed(&self) -> Vec<String> {
-        self.1.clone()
-    }
-}
+use crate::PushRefs;
 
 fn get_match_regex() -> &'static Regex {
     static EXPRESSIONS: OnceLock<Regex> = OnceLock::new();
@@ -66,50 +48,44 @@ impl Push<'_> {
 
     pub fn parse_output(output: &str) -> Result<PushRefs, String> {
         tracing::debug!("Parsing push output: {}", output);
-        let refs: Result<(Vec<String>, Vec<String>), String> =
-            output
-                .split('\n')
-                .try_fold((vec![], vec![]), |mut accm, line| {
-                    if line.starts_with("To") {
-                        return Ok(accm);
-                    }
-                    if line.starts_with("Done") {
-                        return Ok(accm);
-                    }
-                    if line.is_empty() {
-                        return Ok(accm);
-                    }
-                    let refname = match get_match_regex().captures(line).ok() {
-                        Some(Some(group)) => {
-                            group.get(1).map(|matched| matched.as_str().to_string())
-                        }
-                        Some(None) => None,
-                        None => None,
-                    };
+        output
+            .split('\n')
+            .try_fold(PushRefs(vec![], vec![]), |mut accm, line| {
+                if line.starts_with("To") {
+                    return Ok(accm);
+                }
+                if line.starts_with("Done") {
+                    return Ok(accm);
+                }
+                if line.is_empty() {
+                    return Ok(accm);
+                }
+                let refname = match get_match_regex().captures(line).ok() {
+                    Some(Some(group)) => group.get(1).map(|matched| matched.as_str().to_string()),
+                    Some(None) => None,
+                    None => None,
+                };
 
-                    if let Some(refname) =
-                        refname.and_then(|refname| refname.split(':').next().map(|s| s.to_string()))
-                    {
-                        if line.starts_with('*') || line.starts_with('=') {
-                            // success
-                            accm.0.push(refname)
-                        } else if line.starts_with('!') {
-                            // failed
-                            accm.1.push(refname)
-                        } else if line.starts_with(' ') {
-                            // fast-forward
-                            accm.0.push(refname)
-                        } else {
-                            return Err(format!("Unknown line format: {}", line));
-                        };
-                        Ok(accm)
+                if let Some(refname) =
+                    refname.and_then(|refname| refname.split(':').next().map(|s| s.to_string()))
+                {
+                    if line.starts_with('*') || line.starts_with('=') {
+                        // success
+                        accm.0.push((refname.clone(), line.to_string()))
+                    } else if line.starts_with('!') {
+                        // failed
+                        accm.1.push((refname.clone(), line.to_string()))
+                    } else if line.starts_with(' ') {
+                        // fast-forward
+                        accm.0.push((refname.clone(), line.to_string()))
                     } else {
-                        Err(format!("Bad line: {}", line))
-                    }
-                });
-
-        let refs = refs?;
-        Ok(PushRefs(refs.0, refs.1))
+                        return Err(format!("Unknown line format: {}", line));
+                    };
+                    Ok(accm)
+                } else {
+                    Err(format!("Bad line: {}", line))
+                }
+            })
     }
 }
 
@@ -167,21 +143,21 @@ Done
     #[test]
     fn test_push_stdout_parsing_case_1() {
         let results = Push::parse_output(STDOUT_TEST_CASE_1).unwrap();
-        assert!(results.successful().len() == 2);
-        assert!(results.failed().len() == 1);
-        assert!(results.successful().first().unwrap() == "refs/heads/a");
-        assert!(results.successful().get(1).unwrap() == "refs/heads/asdf");
-        assert!(results.failed().first().unwrap() == "refs/heads/main");
+        assert!(results.0.len() == 2);
+        assert!(results.1.len() == 1);
+        assert!(results.0.first().unwrap().0 == "refs/heads/a");
+        assert!(results.0.get(1).unwrap().0 == "refs/heads/asdf");
+        assert!(results.1.first().unwrap().0 == "refs/heads/main");
     }
 
     #[test]
     fn test_push_stdout_parsing_case_2() {
         let results = Push::parse_output(STDOUT_TEST_CASE_2).unwrap();
-        assert!(results.successful().len() == 2);
-        assert!(results.failed().len() == 1);
-        assert!(results.successful().first().unwrap() == "refs/heads/a");
-        assert!(results.successful().get(1).unwrap() == "refs/heads/asdf");
-        assert!(results.failed().first().unwrap() == "refs/heads/main");
+        assert!(results.0.len() == 2);
+        assert!(results.1.len() == 1);
+        assert!(results.0.first().unwrap().0 == "refs/heads/a");
+        assert!(results.0.get(1).unwrap().0 == "refs/heads/asdf");
+        assert!(results.1.first().unwrap().0 == "refs/heads/main");
     }
 
     #[test]
@@ -193,8 +169,8 @@ Done
     #[test]
     fn test_push_stdout_parsing_case_4() {
         let results = Push::parse_output(STDOUT_TEST_CASE_4).unwrap();
-        assert!(results.successful().len() == 1);
-        assert!(results.failed().is_empty());
-        assert!(results.successful().first().unwrap() == "refs/heads/asdf");
+        assert!(results.0.len() == 1);
+        assert!(results.1.is_empty());
+        assert!(results.0.first().unwrap().0 == "refs/heads/asdf");
     }
 }

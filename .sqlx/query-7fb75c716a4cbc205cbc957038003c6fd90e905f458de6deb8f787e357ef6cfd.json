@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, path, started, ended, exit FROM jobs WHERE path = ? ORDER BY id DESC LIMIT 500",
+  "query": "\nSELECT \n    jobs.id, \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE path = ?\nGROUP BY jobs.id\nORDER BY jobs.id \nDESC LIMIT 500\n",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,16 @@
         "name": "exit",
         "ordinal": 4,
         "type_info": "Int64"
+      },
+      {
+        "name": "status",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "warnings",
+        "ordinal": 6,
+        "type_info": "Int64"
       }
     ],
     "parameters": {
@@ -37,8 +47,10 @@
       false,
       false,
       true,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "d2ea4ae744aa2fc9d50235f181efb37b1f0d9cb774c84d722bf621120183b9ed"
+  "hash": "7fb75c716a4cbc205cbc957038003c6fd90e905f458de6deb8f787e357ef6cfd"
 }

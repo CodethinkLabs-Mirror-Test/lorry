@@ -13,10 +13,11 @@
 
 <table>
   <tr>
-    <th> id </th>
-    <th> started </th>
-    <th> runtime </th>
-    <th> exit_code </th>
+    <th> Id </th>
+    <th> Started </th>
+    <th> Runtime </th>
+    <th> Status </th>
+    <th> Warnings </th>
   </tr>
 
 {% for job in jobs %}
@@ -28,11 +29,8 @@
   {% else %}
   <td> <label>-</label> </td>
   {% endif %}
-  {% if let Some(exit_code) = job.exit_code %}
-  <td>{{ exit_code|pretty_exit_code|safe }}</td>
-  {% else %}
-  <td><label>?</label></td>
-  {% endif %}
+  <td>{{ job.status|pretty_job_status|safe }}</td>
+  <td>{{ job.warnings|pretty_warning_count|safe}}</td>
 </tr>
 {% endfor %}
 </table>
