@@ -15,6 +15,9 @@ pub enum LinterError {
     /// Indicates the configuration has a git mirror specified twice
     #[error("Duplicate Git Mirror: {0}:\n{1:?}")]
     DuplicateGitMirrors(String, LorrySpec),
+    /// Indicates configuration contains deprecated fields
+    #[error("Configuration Deprecated: {0}\n{1:?}")]
+    DeprecatedConfiguration(String, LorrySpec),
 }
 
 /// Configuration stats
@@ -60,6 +63,7 @@ impl<'a> Linter<'a> {
         }))
     }
 
+    #[allow(deprecated)]
     pub fn lint(&self) -> Result<(), Vec<LinterError>> {
         let resolved = crate::read_config::resolve(self.path).map_err(|e| vec![e.into()])?;
         let mut git_mirrors_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
@@ -68,6 +72,12 @@ impl<'a> Linter<'a> {
         resolved.iter().for_each(|(_, specs)| {
             specs.values().for_each(|spec| match spec {
                 workerlib::LorrySpec::Git(git_spec) => {
+                    if git_spec.refspecs.is_some() {
+                        linter_errors.push(LinterError::DeprecatedConfiguration(
+                            String::from("refspecs"),
+                            spec.clone(),
+                        ));
+                    }
                     if let Some(other) =
                         git_mirrors_by_url.insert(git_spec.url.clone(), spec.clone())
                     {

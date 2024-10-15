@@ -139,7 +139,7 @@ pub mod models {
             match kind {
                 "NonMatchingRefSpecs" => Warning {
                     id,
-                    warning: workerlib::Warning::NonMatchingRefSpecs {
+                    warning: workerlib::Warning::NonMatchingRefPattern {
                         pattern: message.to_string(),
                     },
                 },
@@ -877,7 +877,7 @@ INSERT INTO refs (
         if let Some(warnings) = warnings {
             for warning in warnings {
                 let (kind, message) = match warning {
-                    Warning::NonMatchingRefSpecs { pattern } => {
+                    Warning::NonMatchingRefPattern { pattern } => {
                         (String::from("NonMatchingRefSpecs"), pattern.clone())
                     }
                 };

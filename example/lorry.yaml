@@ -1,6 +1,7 @@
 lorry:
   type: git
   url: https://gitlab.com/CodethinkLabs/lorry/lorry2.git 
-  refspecs:
+  # ref names to match and mirror
+  ref-patterns:
     - '(main|master)'
     - 'v(1|2|3).*'

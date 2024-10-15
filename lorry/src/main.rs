@@ -61,6 +61,8 @@ struct ControllerCommandLineArguments {
     /// Allow duplicate mirrors and raw files in config validation
     #[arg(long = "allow-duplicates", default_value = "false")]
     validate_allow_duplicates: bool,
+    #[arg(long = "allow-deprecated", default_value = "false")]
+    validate_allow_deprecated: bool,
 }
 
 /// The `hostname` parameter in the config can contain only a name and a port
@@ -125,6 +127,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             Err(errors) => {
                 if errors.iter().any(|e| match e {
+                    linter::LinterError::DeprecatedConfiguration(field, _) => {
+                        if args.validate_allow_deprecated {
+                            eprintln!(
+                                "{}: Deprecated configuration field: {}",
+                                Yellow.paint("[WARN]"),
+                                field
+                            );
+                            false
+                        } else {
+                            eprintln!(
+                                "{}: Deprecated configuration field: {}",
+                                Red.paint("[ERROR]"),
+                                field
+                            );
+                            true
+                        }
+                    }
                     linter::LinterError::Config(_) => {
                         eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
                         true

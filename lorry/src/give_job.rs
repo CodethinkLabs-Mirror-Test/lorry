@@ -96,11 +96,11 @@ impl Recorder for DBRecorder {
                     exit_code = -1;
                 };
                 match err {
-                    workerlib::Error::AllRefspecsFailed {
+                    workerlib::Error::AllRefPatternsFailed {
                         refs,
                         n_attempted: _,
                     } => (JobStatus::Failed, Some(refs.clone()), None),
-                    workerlib::Error::SomeRefspecsFailed { refs, n_failed: _ } => {
+                    workerlib::Error::SomeRefPatternsFailed { refs, n_failed: _ } => {
                         (JobStatus::from_push_refs(refs), Some(refs.clone()), None)
                     }
                     _ => (JobStatus::Failed, None, None),

@@ -514,7 +514,7 @@ mod tests {
                 panic!("runner has paniced");
             }
             if self.error {
-                return Err(Error::AllRefspecsFailed {
+                return Err(Error::AllRefPatternsFailed {
                     refs: PushRefs::default(),
                     n_attempted: 1,
                 });
@@ -531,13 +531,7 @@ mod tests {
             Ok(Some(LorryEntry {
                 path: LorryPath::new(String::new()),
                 lorry_name: String::new(),
-                lorry_spec: LorrySpec::Git(SingleLorry {
-                    url: String::new(),
-                    check_ssl_certificates: false,
-                    refspecs: None,
-                    lfs: None,
-                    gc: None,
-                }),
+                lorry_spec: LorrySpec::Git(SingleLorry::default()),
                 running_job: None,
                 last_run: TimeStamp::new(0),
                 last_attempted: TimeStamp::new(0),
@@ -554,13 +548,7 @@ mod tests {
         async fn issue(&self, _entry: &LorryEntry) -> Result<Job, Box<dyn StdError>> {
             Ok(Job {
                 lorry_name: String::new(),
-                lorry_spec: LorrySpec::Git(SingleLorry {
-                    url: String::new(),
-                    check_ssl_certificates: false,
-                    refspecs: None,
-                    lfs: None,
-                    gc: None,
-                }),
+                lorry_spec: LorrySpec::Git(SingleLorry::default()),
                 id: JobId::new(0),
                 path: LorryPath::new(String::new()),
                 purge_cutoff: TimeStamp::new(0),

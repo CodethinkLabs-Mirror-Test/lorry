@@ -60,7 +60,7 @@ pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 pub enum Warning {
     /// Anytime a refspec is specified but it doesn't match any refs in the
     /// upstream repository.
-    NonMatchingRefSpecs {
+    NonMatchingRefPattern {
         /// Pattern from the configuration that did not match any refs
         pattern: String,
     },
@@ -70,14 +70,14 @@ impl Warning {
     /// Return a nicely formatted name
     pub fn name(&self) -> String {
         match self {
-            Warning::NonMatchingRefSpecs { pattern: _ } => String::from("NonMatchingRefSpec"),
+            Warning::NonMatchingRefPattern { pattern: _ } => String::from("NonMatchingRefSpec"),
         }
     }
 
     /// Return the body of the error message
     pub fn message(&self) -> String {
         match self {
-            Warning::NonMatchingRefSpecs { pattern } => pattern.clone(),
+            Warning::NonMatchingRefPattern { pattern } => pattern.clone(),
         }
     }
 }
@@ -155,16 +155,16 @@ pub enum Error {
     /// Indicates that 100% of the desired refs failed to push to the
     /// downstream.
     #[error("All ({n_attempted}) refspecs failed")]
-    AllRefspecsFailed { refs: PushRefs, n_attempted: i64 },
+    AllRefPatternsFailed { refs: PushRefs, n_attempted: i64 },
 
     /// Indicates some but not all of the desired refspecs were not able to
     /// be pushed downstream for some reason.
     #[error("{n_failed} refspecs failed")]
-    SomeRefspecsFailed { refs: PushRefs, n_failed: i64 },
+    SomeRefPatternsFailed { refs: PushRefs, n_failed: i64 },
 
     /// Indicates a refspec was malformed
-    #[error("Invalid Refspec")]
-    InvalidRefspec { pattern: String, error: String },
+    #[error("Invalid Refpattern {pattern}: {error}")]
+    InvalidRefPattern { pattern: String, error: String },
 
     /// An error related to raw-file management occurred.
     #[error("Raw File Related Error: {0}")]
@@ -172,8 +172,8 @@ pub enum Error {
 
     /// Indicates none of the refs in the mirror configuration matches those
     /// that were available in the repository.
-    #[error("No Matching Refspecs")]
-    NoMatchingRefspecs,
+    #[error("No Matching RefPattern")]
+    NoMatchingRefPattern,
 
     /// Indicates that a push command failed and we could not understand the
     /// the reason why. This may be due to a downstream server error.
@@ -217,13 +217,13 @@ fn get_refs(n_refs: usize, stdout: &str) -> Result<PushRefs, Error> {
     match crate::push::Push::parse_output(stdout) {
         Ok(results) => {
             if results.1.len() == n_refs {
-                return Err(Error::AllRefspecsFailed {
+                return Err(Error::AllRefPatternsFailed {
                     refs: results.clone(),
                     n_attempted: n_refs as i64,
                 });
             }
             if !results.1.is_empty() {
-                Err(Error::SomeRefspecsFailed {
+                Err(Error::SomeRefPatternsFailed {
                     refs: results.clone(),
                     n_failed: results.1.len() as i64,
                 })
@@ -253,7 +253,7 @@ fn parse_refs(
                     accm.push(regex);
                     Ok(accm)
                 }
-                Err(e) => Err(Error::InvalidRefspec {
+                Err(e) => Err(Error::InvalidRefPattern {
                     pattern: pattern.clone(),
                     error: e.to_string(),
                 }),
@@ -329,11 +329,11 @@ async fn push_to_mirror_server(
         })?;
 
     tracing::debug!("Repository contains {} refs", ref_names.len());
-    let (refs, missing) = parse_refs(ref_names.as_slice(), lorry_spec.refspecs.clone())?;
+    let (refs, missing) = parse_refs(ref_names.as_slice(), lorry_spec.patterns.clone())?;
     tracing::info!("pushing {} refs", refs.len());
 
     if refs.is_empty() {
-        return Err(Error::NoMatchingRefspecs);
+        return Err(Error::NoMatchingRefPattern);
     }
 
     let repository_path = active_repo.repository_path();
@@ -366,7 +366,7 @@ async fn push_to_mirror_server(
         push_refs,
         warnings: missing
             .iter()
-            .map(|pattern| Warning::NonMatchingRefSpecs {
+            .map(|pattern| Warning::NonMatchingRefPattern {
                 pattern: pattern.clone(),
             })
             .collect(),
@@ -595,10 +595,7 @@ mod test {
         try_mirror(
             &LorrySpec::Git(SingleLorry {
                 url: upstream_repo.address(&upstream_address).to_string(),
-                refspecs: None,
-                check_ssl_certificates: false,
-                lfs: None,
-                gc: None,
+                ..Default::default()
             }),
             "test_lorry",
             &downstream_repo.address(&downstream_address),

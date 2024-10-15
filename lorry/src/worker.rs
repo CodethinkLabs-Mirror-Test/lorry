@@ -132,7 +132,7 @@ where
                         }
                         Err(err) => {
                             match err {
-                                Error::SomeRefspecsFailed { refs: _, n_failed } => {
+                                Error::SomeRefPatternsFailed { refs: _, n_failed } => {
                                     tracing::info!(
                                         "Mirroring operation for {:?} as {} failed refs",
                                         mirror_path,
@@ -246,18 +246,11 @@ mod tests {
             worker.work(local_job_queue).await.unwrap();
         });
 
-        // TODO: implement defaults
         queue.push(JobReady(
             LorryEntry {
                 path: LorryPath::new(String::new()),
                 lorry_name: String::new(),
-                lorry_spec: LorrySpec::Git(SingleLorry {
-                    url: String::new(),
-                    check_ssl_certificates: false,
-                    refspecs: None,
-                    lfs: None,
-                    gc: None,
-                }),
+                lorry_spec: LorrySpec::Git(SingleLorry::default()),
                 running_job: None,
                 last_run: TimeStamp::new(0),
                 last_attempted: TimeStamp::new(0),
@@ -277,13 +270,7 @@ mod tests {
         start_ch
             .send(Job {
                 lorry_name: String::from("test lorry"),
-                lorry_spec: LorrySpec::Git(SingleLorry {
-                    url: String::new(),
-                    check_ssl_certificates: false,
-                    refspecs: None,
-                    lfs: None,
-                    gc: None,
-                }),
+                lorry_spec: LorrySpec::Git(SingleLorry::default()),
                 id: JobId(0),
                 path: LorryPath::new(String::new()),
                 purge_cutoff: TimeStamp::new(0),

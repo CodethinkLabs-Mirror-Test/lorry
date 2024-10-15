@@ -162,7 +162,8 @@ When the mirror type is `git`, the extra configuration options are:
 * `check-certificates` Default: `true` - Boolean if the SSL/TLS certificate for the specific repository should be
   checked. If the worker level `check-certificates` option is set to false, this will not turn the checking of
   certificates back on, it can only disable the checking of certificates for the current mirror.
-* `refspecs` Optional - String in format of https://git-scm.com/book/en/v2/Git-Internals-The-Refspec to mirror only matched refspecs
+* `patterns` Optional - Regular expressions matching repository references e.g. `refs/heads/main` or `refs/tags/v1.0.0`.
+* `refspecs` Deprecated - please use `patterns`
 
 When the mirror type is `raw-file`, the extra configuration options are:
 
@@ -172,7 +173,6 @@ When the mirror type is `raw-file`, the extra configuration options are:
 * `check-certificates` Default: `true` - Boolean if the SSL/TLS certificate for the files should be checked. If the
   worker level `check-certificates` option is set to false, this will not turn the checking of certificates back on, it
   can only disable the checking of certificates for the current mirror.
-* `refspecs` Optional - String in format of https://git-scm.com/book/en/v2/Git-Internals-The-Refspec to mirror only matched refspecs
 * `sha256sum` Optional - The expected sha256sum of the raw file
 
 With the above, an example lorry mirror configuration could look like the following:
