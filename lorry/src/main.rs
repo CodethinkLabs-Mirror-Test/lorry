@@ -233,6 +233,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         confgit_branch: config.confgit_branch,
         hostname: resolved_hostname,
         current_pid: std::process::id(),
+        namespace_depth: config.namespace_depth,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let mut workerlib_args = workerlib::Arguments {

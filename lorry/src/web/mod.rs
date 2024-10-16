@@ -5,7 +5,7 @@ use axum::{
     Router,
 };
 
-use prometheus_client::{metrics::gauge::Gauge, registry::Registry};
+use prometheus_client::{metrics::family::Family, metrics::gauge::Gauge, registry::Registry};
 
 pub mod error;
 pub mod filters;
@@ -23,11 +23,14 @@ pub struct ControllerState {
     tracker: Tracker,
     metrics_registry: Arc<Mutex<Registry>>,
     total_lorries: Gauge,
-    total_jobs: Gauge,
     total_lorries_errors: Gauge,
-    total_jobs_errors: Gauge,
-    successful_lorries: Gauge,
-    successful_jobs: Gauge,
+    total_lorries_successful: Gauge,
+    total_lorries_degraded: Gauge,
+    // same as the lorries above but split into namespaces to allow custom
+    // alert rules for specific "groups".
+    total_lorries_errors_namespaced: Family<Vec<(String, String)>, Gauge>,
+    total_lorries_successful_namespaced: Family<Vec<(String, String)>, Gauge>,
+    total_lorries_degraded_namespaced: Family<Vec<(String, String)>, Gauge>,
 }
 
 /// Concatenation of the major sub-components of the controller.
@@ -55,6 +58,8 @@ pub struct ControllerSettings {
     pub hostname: String,
     /// the currently running process id
     pub current_pid: u32,
+    /// depth at which to expose namespaced metrics
+    pub namespace_depth: usize,
 }
 
 //TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
@@ -68,19 +73,15 @@ pub async fn app(
     tracker: Tracker,
 ) -> ControllerComponents {
     let total_lorries: Gauge = Gauge::default();
-    let total_jobs: Gauge = Gauge::default();
     let total_lorries_errors: Gauge = Gauge::default();
-    let total_jobs_errors: Gauge = Gauge::default();
-    let successful_lorries: Gauge = Gauge::default();
-    let successful_jobs: Gauge = Gauge::default();
+    let total_lorries_successful: Gauge = Gauge::default();
+    let total_lorries_degraded: Gauge = Gauge::default();
+
+    let total_lorries_errors_namespaced = Family::<Vec<(String, String)>, Gauge>::default();
+    let total_lorries_successful_namespaced = Family::<Vec<(String, String)>, Gauge>::default();
+    let total_lorries_degraded_namespaced = Family::<Vec<(String, String)>, Gauge>::default();
 
     let mut metrics_registry: Registry = Registry::default();
-
-    metrics_registry.register(
-        "lorry2_total_jobs",
-        "The total amount of jobs",
-        total_jobs.clone(),
-    );
 
     metrics_registry.register(
         "lorry2_total_lorries",
@@ -89,9 +90,9 @@ pub async fn app(
     );
 
     metrics_registry.register(
-        "lorry2_total_jobs_errors",
-        "The total amount of failed jobs",
-        total_jobs_errors.clone(),
+        "lorry2_total_lorries_degraded",
+        "The total amount of lorries partially failed",
+        total_lorries_degraded.clone(),
     );
 
     metrics_registry.register(
@@ -101,15 +102,27 @@ pub async fn app(
     );
 
     metrics_registry.register(
-        "lorry2_successful_lorries",
+        "lorry2_total_lorries_successful",
         "The total amount of successful mirrors",
-        successful_lorries.clone(),
+        total_lorries_successful.clone(),
     );
 
     metrics_registry.register(
-        "lorry2_successful_jobs",
-        "The total amount of successful jobs",
-        successful_jobs.clone(),
+        "lorry2_total_lorries_degraded_namespaced",
+        "The total amount of lorries partially failed",
+        total_lorries_degraded_namespaced.clone(),
+    );
+
+    metrics_registry.register(
+        "lorry2_total_lorries_errors_namespaced",
+        "The total amount of lorries in a failed state",
+        total_lorries_errors_namespaced.clone(),
+    );
+
+    metrics_registry.register(
+        "lorry2_total_lorries_successful_namespaced",
+        "The total amount of successful mirrors",
+        total_lorries_successful_namespaced.clone(),
     );
 
     let state = ControllerState {
@@ -118,11 +131,12 @@ pub async fn app(
         tracker,
         metrics_registry: Arc::new(Mutex::new(metrics_registry)),
         total_lorries,
-        total_jobs,
         total_lorries_errors,
-        total_jobs_errors,
-        successful_lorries,
-        successful_jobs,
+        total_lorries_successful,
+        total_lorries_degraded,
+        total_lorries_errors_namespaced,
+        total_lorries_successful_namespaced,
+        total_lorries_degraded_namespaced,
     };
 
     let router = Router::new()

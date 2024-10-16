@@ -50,6 +50,9 @@ sha256sums-required = true
 # currnetly running system.
 # n-threads = 8
 
+# Depth of lorry namespaces to expose via Prometheus metrics
+namespace_depth = 4
+
 # Git clone related configuration
 [clone]
 # The engine to use for cloning (and fetching) operations. This setting can

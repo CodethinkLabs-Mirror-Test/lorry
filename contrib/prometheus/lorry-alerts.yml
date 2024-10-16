@@ -1,0 +1,15 @@
+groups:
+- name: Lorry
+  rules:
+  - alert: LorriesGroupDegraded
+    expr: lorry2_total_lorries_degraded_namespaced{namespace="lorry/lorry"} > 0
+    for: 1m
+    annotations:
+      summary: "Lorry group has a mirror with warnings: {{ $labels.namespace }}"
+      description: "{{ $labels.namespace }} Lorry group has mirrors with warnings: {{ $value }})"
+  - alert: LorriesGroupErrors
+    expr: lorry2_total_lorries_errors_namespaced{namespace="lorry/lorry"} > 0
+    for: 1m
+    annotations:
+      summary: "Lorry group has failed mirrors {{ $labels.namespace }}"
+      description: "{{ $labels.namespace }} Lorry group has failing mirrors: {{ $value }}"

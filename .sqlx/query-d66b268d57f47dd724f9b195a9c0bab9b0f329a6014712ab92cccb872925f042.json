@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS count FROM jobs WHERE exit != 0",
+  "query": "SELECT COUNT(*) AS count FROM jobs WHERE exit != 0 OR status != 'Successful'",
   "describe": {
     "columns": [
       {
@@ -16,5 +16,5 @@
       false
     ]
   },
-  "hash": "5fcba4a51e4a7ef3fce3bfa4dcd68316a18d7f046cfc0e241e668632d2a13a72"
+  "hash": "d66b268d57f47dd724f9b195a9c0bab9b0f329a6014712ab92cccb872925f042"
 }
