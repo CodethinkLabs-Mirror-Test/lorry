@@ -109,6 +109,12 @@ async fn init_config(
 async fn main() -> Result<(), Box<dyn Error>> {
     let args = ControllerCommandLineArguments::parse();
 
+    std::panic::set_hook(Box::new(|info| {
+        eprintln!("=====💣=¡Don't panic, Lorry has panicked!=💣=====");
+        eprintln!("{}", utils::redact::redact(info));
+        eprintln!("=================================================");
+    }));
+
     if FAIL_FAST {
         let default_handler = std::panic::take_hook();
         set_hook(Box::new(move |info| {
