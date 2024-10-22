@@ -17,20 +17,22 @@ pub enum LorrySpec {
     Tarball(SingleLorry),
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 pub struct GCOptions {
     pub enabled: bool,
     pub window_size: Option<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 pub struct SingleLorry {
     pub url: String,
 
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
+    #[deprecated]
     pub refspecs: Option<Vec<String>>,
+    pub ref_patterns: Option<Vec<String>>,
+    pub ignore_patterns: Option<Vec<String>>,
     pub lfs: Option<bool>,
     pub gc: Option<GCOptions>,
 }
@@ -42,8 +44,6 @@ pub struct MultipleRawFiles {
     //TODO should this be per file or per-entry?
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
-
-    pub refspecs: Option<Vec<String>>,
     pub gc: Option<GCOptions>,
 }
 
@@ -104,9 +104,7 @@ fn lorries_extract() {
         LorrySpec::Git(SingleLorry {
             url: "https://gitlab.com/CodethinkLabs/lorry/lorry.git".to_string(),
             check_ssl_certificates: true,
-            refspecs: None,
-            lfs: None,
-            gc: None,
+            ..Default::default()
         }),
     );
     assert_eq!(extracted, correct);
@@ -239,7 +237,6 @@ fn extract_raw_file_lorries() {
             LorrySpec::RawFiles(MultipleRawFiles {
                 urls,
                 check_ssl_certificates: _,
-                refspecs: _,
                 gc: _,
             }) => urls.len(),
             _ => panic!("non-rawfiles parsed as raw-files!"),

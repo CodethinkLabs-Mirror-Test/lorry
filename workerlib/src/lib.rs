@@ -163,8 +163,8 @@ pub enum Error {
     SomeRefspecsFailed { refs: PushRefs, n_failed: i64 },
 
     /// Indicates a refspec was malformed
-    #[error("Invalid Refspec")]
-    InvalidRefspec { pattern: String, error: String },
+    #[error("Invalid Glob: {pattern} - {error}")]
+    InvalidGlobPattern { pattern: String, error: String },
 
     /// An error related to raw-file management occurred.
     #[error("Raw File Related Error: {0}")]
@@ -184,6 +184,10 @@ pub enum Error {
     /// but the file did not have one specified.
     #[error("Sha256sums are missing: \n{0}")]
     Sha256sumsNotSpecified(String),
+
+    /// Indicates the ignore pattern was not a valid regular expression
+    #[error("Invalid ignore pattern: {0}")]
+    InvalidIgnorePattern(String),
 }
 
 impl Error {
@@ -238,8 +242,95 @@ fn get_refs(n_refs: usize, stdout: &str) -> Result<PushRefs, Error> {
     }
 }
 
+/// Given all of the refs return a vec of those with some matches and a vec of
+/// any patterns that didn't result in any matches at all.
+fn parse_refs(
+    refs: &[String],
+    ref_patterns: Option<&[String]>,
+    ignore_patterns: Option<&[String]>,
+) -> Result<(Vec<String>, Vec<String>), Error> {
+    let ignore_globs = ignore_patterns
+        .as_ref()
+        .map(|ignore_patterns| {
+            ignore_patterns
+                .iter()
+                .try_fold(Vec::new(), |mut accm, pattern| {
+                    let glob_pattern =
+                        Pattern::new(pattern).map_err(|e| Error::InvalidGlobPattern {
+                            pattern: pattern.clone(),
+                            error: e.to_string(),
+                        })?;
+                    accm.push(glob_pattern);
+                    Ok::<Vec<Pattern>, Error>(accm)
+                })
+        })
+        .transpose()?;
+
+    let refs: Vec<String> = refs
+        .iter()
+        .filter_map(|ref_name| {
+            if ignore_globs.as_ref().is_some_and(|ignore_globs| {
+                ignore_globs.iter().any(|pattern| pattern.matches(ref_name))
+            }) {
+                None
+            } else {
+                Some(ref_name.clone())
+            }
+        })
+        .collect();
+
+    if let Some(ref_specs) = ref_patterns {
+        let mut patterns_with_matches: BTreeMap<String, bool> = BTreeMap::new();
+        let globs: Vec<Pattern> = ref_specs.iter().try_fold(Vec::new(), |mut accm, pattern| {
+            match Pattern::new(pattern) {
+                Ok(regex) => {
+                    patterns_with_matches.insert(pattern.clone(), false);
+                    accm.push(regex);
+                    Ok(accm)
+                }
+                Err(e) => Err(Error::InvalidGlobPattern {
+                    pattern: pattern.clone(),
+                    error: e.to_string(),
+                }),
+            }
+        })?;
+
+        return Ok((
+            refs.iter().fold(Vec::new(), |mut accm, ref_name| {
+                if let Some(matching_glob) = globs.iter().find_map(|glob_pattern| {
+                    if glob_pattern.matches(ref_name)
+                        || glob_pattern.matches(ref_name.trim_start_matches("refs/heads/"))
+                        || glob_pattern.matches(ref_name.trim_start_matches("refs/tags/"))
+                    {
+                        Some(glob_pattern.as_str().to_string())
+                    } else {
+                        None
+                    }
+                }) {
+                    patterns_with_matches.insert(matching_glob, true);
+                    accm.push(ref_name.clone());
+                };
+                accm
+            }),
+            patterns_with_matches
+                .iter()
+                .filter_map(|(pattern, had_match)| {
+                    if !had_match {
+                        Some(pattern.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+        ));
+    } else {
+        Ok((refs.to_vec(), vec![]))
+    }
+}
+
 /// Push a git based mirror to the downstream server
 /// TODO: Add option to use libgit2 for push in addition to pull on git mirrors.
+#[allow(deprecated)]
 async fn push_to_mirror_server(
     lorry_spec: &SingleLorry,
     lorry_name: &str,
@@ -260,49 +351,28 @@ async fn push_to_mirror_server(
         }
     }
 
-    let mut glob_patterns: Vec<Pattern> = Vec::new();
-    let mut patterns_with_matches: BTreeMap<String, bool> = BTreeMap::new();
-
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
-    if let Some(patterns) = &lorry_spec.refspecs {
-        for pattern in patterns {
-            patterns_with_matches.insert(pattern.clone(), false);
-            tracing::debug!("compiling glob pattern: {}", pattern);
-            let glob_pattern = Pattern::new(pattern).map_err(|e| {
-                tracing::warn!("lorry spec contains an invalid pattern: {}", e.to_string());
-                Error::InvalidRefspec {
-                    pattern: pattern.to_string(),
-                    error: e.to_string(),
-                }
-            })?;
-            glob_patterns.push(glob_pattern);
-        }
-    }
-
-    let mut refs: Vec<String> = Vec::new();
     let repository = Repository::open(active_repo.repository_path())?;
-
-    for ref_name in repository.references()? {
-        let ref_name = ref_name?;
-        let name = ref_name.name().unwrap();
-        if !glob_patterns.is_empty() {
-            'inner: for pattern in glob_patterns.clone() {
-                tracing::debug!("comparing {} {}", pattern.as_str(), name);
-                if pattern.matches(name) {
-                    patterns_with_matches.insert(pattern.to_string(), true);
-                    tracing::debug!("pattern {} matches {}", pattern.as_str(), name);
-                    refs.push(name.to_string());
-                    break 'inner;
+    let ref_names = repository
+        .references()?
+        .try_fold(Vec::new(), |mut accm, reference| {
+            let ref_name = match reference {
+                Ok(ref_name) => {
+                    let name = ref_name.name().unwrap();
+                    name.to_string()
                 }
-            }
-            tracing::debug!("skipping ref since it has no matches: {}", name);
-        } else {
-            // match all refs if none are specified
-            refs.push(name.to_string());
-        }
-    }
+                Err(err) => return Err(err),
+            };
+            accm.push(ref_name);
+            Ok(accm)
+        })?;
 
+    let (refs, missing) = parse_refs(
+        ref_names.as_slice(),
+        lorry_spec.ref_patterns.as_deref(),
+        lorry_spec.ignore_patterns.as_deref(),
+    )?;
     tracing::info!("pushing {} refs", refs.len());
 
     if refs.is_empty() {
@@ -334,21 +404,14 @@ async fn push_to_mirror_server(
         },
     }?;
 
-    let warnings: Vec<Warning> =
-        patterns_with_matches
-            .iter()
-            .fold(vec![], |mut accm, (pattern, has_matches)| {
-                if !has_matches {
-                    accm.push(Warning::NonMatchingRefSpecs {
-                        pattern: pattern.clone(),
-                    });
-                }
-                accm
-            });
-
     Ok(MirrorStatus {
         push_refs,
-        warnings,
+        warnings: missing
+            .iter()
+            .map(|pattern| Warning::NonMatchingRefSpecs {
+                pattern: pattern.clone(),
+            })
+            .collect(),
     })
 }
 
@@ -517,6 +580,35 @@ mod test {
     use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
     use crate::workspace::Workspace;
 
+    #[test]
+    fn test_parse_refs() {
+        let (refs, missing) = parse_refs(
+            &[
+                String::from("refs/heads/master"),
+                String::from("refs/tags/v1.0.0"),
+                String::from("refs/tags/v1.0.1"),
+                String::from("refs/tags/v1.0.2-rc1"),
+                String::from("some-random-string"),
+            ],
+            Some(&[
+                String::from("refs/heads/ma*"),
+                String::from("v1.0.1"),
+                String::from("refs/tags/v*"),
+                String::from("notgonnamatch"),
+            ]),
+            // ignore RC releases
+            Some(&[String::from("refs/tags/*-rc*")]),
+        )
+        .unwrap();
+        assert!(refs.iter().any(|key| *key == "refs/heads/master"));
+        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.0"));
+        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.1"));
+        assert!(!refs.iter().any(|key| *key == "some-random-string"));
+        assert!(!refs.iter().any(|key| *key == "refs/tags/v1.0.2-rc1"));
+        assert!(missing.first().unwrap() == "notgonnamatch");
+        assert!(missing.len() == 1);
+    }
+
     #[tokio::test]
     async fn test_try_mirror() {
         let upstream_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
@@ -550,10 +642,7 @@ mod test {
         try_mirror(
             &LorrySpec::Git(SingleLorry {
                 url: upstream_repo.address(&upstream_address).to_string(),
-                refspecs: None,
-                check_ssl_certificates: false,
-                lfs: None,
-                gc: None,
+                ..Default::default()
             }),
             "test_lorry",
             &downstream_repo.address(&downstream_address),
