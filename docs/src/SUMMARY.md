@@ -11,4 +11,5 @@ repository which will be periodically updated.
 - [HTTP Interface](./http_interface.md)
 - [Development](./development.md)
 - [Troubleshooting](./troubleshooting.md)
+- [Migrate From Lorry 1](./lorry-1-migration.md)
 - [License](./license.md)
