@@ -446,6 +446,7 @@ mod tests {
             confgit_branch: String::new(),
             hostname: String::new(),
             current_pid: 1,
+            namespace_depth: 2,
         };
 
         let resolved_config = resolve(&settings.configuration_directory).unwrap();

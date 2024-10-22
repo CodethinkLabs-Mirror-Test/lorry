@@ -87,34 +87,42 @@ Example Output:
 Returns information of jobs and lorries exported as metrics for 
 [Prometheus](https://prometheus.io):
 
-- Total jobs number: how many mirroring jobs have been run from starting of lorry, this can only go up
-  - successful jobs number: how many mirroring jobs have been successfully run from starting of lorry, this can only go up
-  - failed jobs number: how many mirroring jobs have been failed from starting of lorry, this can only go up
-
-- Total lorries number: how many mirroring jobs are running right now, this can go up and down
-  - successful lorries number: how many mirroring jobs are succeeding right now, this can go up and down
-  - failed lorries number: how many mirroring jobs are failing right now, this can go up and down
-
 Example Output:
 
 ```text
-# HELP lorry2_total_jobs The total amount of jobs.
-# TYPE lorry2_total_jobs gauge
-lorry2_total_jobs 404596
 # HELP lorry2_total_lorries The total amount of lorries.
 # TYPE lorry2_total_lorries gauge
-lorry2_total_lorries 523
-# HELP lorry2_total_jobs_errors The total amount of failed jobs.
-# TYPE lorry2_total_jobs_errors gauge
-lorry2_total_jobs_errors 36100
+lorry2_total_lorries 2
+# HELP lorry2_total_lorries_degraded The total amount of lorries partially failed.
+# TYPE lorry2_total_lorries_degraded gauge
+lorry2_total_lorries_degraded 0
 # HELP lorry2_total_lorries_errors The total amount of lorries in a failed state.
 # TYPE lorry2_total_lorries_errors gauge
-lorry2_total_lorries_errors 9
-# HELP lorry2_successful_lorries The total amount of successful mirrors.
-# TYPE lorry2_successful_lorries gauge
-lorry2_successful_lorries 514
-# HELP lorry2_successful_jobs The total amount of successful jobs.
-# TYPE lorry2_successful_jobs gauge
-lorry2_successful_jobs 368494
+lorry2_total_lorries_errors 0
+# HELP lorry2_total_lorries_successful The total amount of successful mirrors.
+# TYPE lorry2_total_lorries_successful gauge
+lorry2_total_lorries_successful 2
+# HELP lorry2_total_lorries_degraded_namespaced The total amount of lorries partially failed.
+# TYPE lorry2_total_lorries_degraded_namespaced gauge
+# HELP lorry2_total_lorries_errors_namespaced The total amount of lorries in a failed state.
+# TYPE lorry2_total_lorries_errors_namespaced gauge
+# HELP lorry2_total_lorries_successful_namespaced The total amount of successful mirrors.
+# TYPE lorry2_total_lorries_successful_namespaced gauge
+lorry2_total_lorries_successful_namespaced{namespace="lorry-mirrors/lorry"} 1
+lorry2_total_lorries_successful_namespaced{namespace="raw-assets/lorry-assets"} 1
 # EOF
 ```
+
+#### Alerting & Metric Namespacing
+
+Lorry configures mirrors with a concatenated path name such as `sources/nvidia`
+or `sources/github/google`. Lorry can expose the status of mirrors such as 
+number of errors or warnings based on these names. With this approach it is 
+possible to use Prometheus's 
+[alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/) to
+send notifications to groups of users who are responsible for maintaining
+a particular set of mirrors from an organization.
+
+It's possible to configure the "depth", i.e. number of sub directories that
+are exposed by Lorry. The default number of mirror namespaces that will be 
+exposed is `4`.

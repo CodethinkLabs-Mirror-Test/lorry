@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "\nSELECT \n\tordered.id AS \"job_id!: i64\",\n\tordered.path AS path,\n\tordered.status AS status,\n\t(\n\t\tSELECT COUNT(*) FROM warnings \n\t\tWHERE warnings.job_id = ordered.id\n\t) AS \"warnings: i64\"\nFROM (\n\tSELECT \n    id, \n    path, \n    status \n  FROM jobs\n  WHERE jobs.started > (SELECT unixepoch() - 86400)\n  ORDER BY jobs.id DESC\n) AS ordered\nGROUP BY ordered.path\n",
+  "describe": {
+    "columns": [
+      {
+        "name": "job_id!: i64",
+        "ordinal": 0,
+        "type_info": "Int64"
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "warnings: i64",
+        "ordinal": 3,
+        "type_info": "Int"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "f4322af5966f90123cfeceb3b16b6110eb47cd2cdb0a07944284f687ba2ec8ec"
+}

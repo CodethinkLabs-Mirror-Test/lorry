@@ -170,12 +170,24 @@ pub struct Configuration {
     /// mirror operation to fail with a Sha256sumNotSpecified error.
     #[serde(rename = "sha256sums-required")]
     pub sha256sums_required: Option<bool>,
+
+    /// The "depth" at which to expose namespaced metrics. Lorrys have a
+    /// concatanated path name associated with them e.g. sources/github/fuu.
+    /// Metrics are exposed via prometheus to based on this value so that
+    /// "mirror owners" can be alerted when failures or miss-configurations
+    /// occur in mirrors that they are responsible for.
+    #[serde(default = "default_namespace_depth")]
+    pub namespace_depth: usize,
 }
 
 // default configuration values
 
 fn default_log_level() -> Level {
     Level::INFO
+}
+
+fn default_namespace_depth() -> usize {
+    4
 }
 
 fn default_confgit_branch() -> String {

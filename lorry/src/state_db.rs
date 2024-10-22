@@ -70,9 +70,10 @@ pub mod models {
     }
 
     /// The status of a given Job after it has executed
-    #[derive(Debug, Clone)]
+    #[derive(Default, Debug, Clone)]
     pub enum JobStatus {
         /// No job has been run
+        #[default]
         None,
         /// Last job finished successfully mirroring all refs
         Successful,
@@ -172,6 +173,15 @@ pub mod models {
         pub last_exit_code: Option<i64>,
         pub last_status: JobStatus,
         pub last_warnings: i64,
+    }
+
+    #[derive(Default, Debug, Clone)]
+    #[allow(dead_code)]
+    pub struct LorryStatus {
+        pub last_job_id: i64,
+        pub path: String,
+        pub status: JobStatus,
+        pub warnings: i64,
     }
 }
 
@@ -368,6 +378,47 @@ SELECT id, kind, message FROM warnings WHERE job_id = ?
         .iter()
         .map(|r| models::Warning::from_row(r.id, &r.kind, &r.message))
         .collect())
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn get_latest_lorry_statuses(&self) -> Result<Vec<models::LorryStatus>, sqlx::Error> {
+        let statuses: Vec<models::LorryStatus> = sqlx::query!(
+            r#"
+SELECT 
+	ordered.id AS "job_id!: i64",
+	ordered.path AS path,
+	ordered.status AS status,
+	(
+		SELECT COUNT(*) FROM warnings 
+		WHERE warnings.job_id = ordered.id
+	) AS "warnings: i64"
+FROM (
+	SELECT 
+    id, 
+    path, 
+    status 
+  FROM jobs
+  WHERE jobs.started > (SELECT unixepoch() - 86400)
+  ORDER BY jobs.id DESC
+) AS ordered
+GROUP BY ordered.path
+"#
+        )
+        .fetch_all(&self.0)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })?
+        .iter()
+        .map(|r| models::LorryStatus {
+            last_job_id: r.job_id,
+            path: r.path.clone(),
+            status: models::JobStatus::from(r.status.clone()),
+            warnings: r.warnings.unwrap_or(0),
+        })
+        .collect();
+        Ok(statuses)
     }
 
     #[tracing::instrument(skip_all)]
@@ -617,7 +668,7 @@ WHERE running_job IS NOT NULL;
 
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_amount_of_failing_jobs(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!("SELECT COUNT(*) AS count FROM jobs WHERE exit != 0")
+        sqlx::query!("SELECT COUNT(*) AS count FROM jobs WHERE exit != 0 OR status != 'Successful'")
             .fetch_one(&self.0)
             .await
             .map(|r| r.count)
@@ -629,6 +680,20 @@ WHERE running_job IS NOT NULL;
 
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_amount_of_successful_jobs(&self) -> Result<i32, sqlx::Error> {
+        sqlx::query!(
+            "SELECT COUNT(*) AS count FROM jobs WHERE exit == 0 AND status == 'Successful'"
+        )
+        .fetch_one(&self.0)
+        .await
+        .map(|r| r.count)
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub(crate) async fn get_latest_errors(&self) -> Result<i32, sqlx::Error> {
         sqlx::query!("SELECT COUNT(*) AS count FROM jobs WHERE exit == 0")
             .fetch_one(&self.0)
             .await
