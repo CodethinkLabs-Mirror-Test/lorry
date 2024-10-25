@@ -3,7 +3,7 @@ Lorry is licensed under the [Apache Licence 2.0](https://www.apache.org/licenses
 See the full license text in the [Lorry repository](https://gitlab.com/CodethinkLabs/lorry/lorry2/-/blob/main/LICENSE).
 
 ```
-Copyright 2024 CodethinkLabs
+Copyright 2024 Codethink Ltd.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
