@@ -18,7 +18,7 @@ choice.
 
 ### Upstream Code Can Disapear
 
-Upstream software repositories can disapear for various reasons which can 
+Upstream software repositories can disappear for various reasons which can 
 cause disruption in the supply chain. Lorry maintains mirrors of software so 
 that if an upstream becomes unavailable due to an outage or other means the
 code is still available to you.
@@ -33,11 +33,11 @@ the isolated environment and the generally available internet.
 
 Using Lorry with a `confgit` configuration source: A lorry configuration stored
 within a Git repository allows auditing and the implementation of change 
-control practices around the adding and removing of software dependecies.
+control practices around the adding and removing of software dependencies.
 
 ### Seperation of Concerns
 
-It is often desierable to seperate the roles responsibilities of operations 
+It is often desirable to separate the roles responsibilities of operations 
 teams with those of software developers. Using Lorry in combination with the
 security policies of Gitlab allow developers with appropriate repository
 access to be able to manage creation of software mirrors independent of 
@@ -46,8 +46,8 @@ operations teams.
 ### Avoiding Re-written History
 
 Although a discouraged practice some software repositories "force push" changes 
-to their main branches disrupting the verifible integrity of their codebase. 
-In worse cases a neferious actor can even "force push" mallicious code into at
+to their main branches disrupting the verifiable integrity of their codebase. 
+In worse cases a nefarious actor can even "force push" malicious code into at
 Git repository and software that depends on it will pull it down by default.
 Lorry disallows mirroring git references that contain re-written history by
 default which provides a safe-guard against bad changes.
@@ -59,6 +59,6 @@ public servers.
 
 ## Architecture Diagram
 
-A simple diagram illistrating the various components of a Lorry installation.
+A simple diagram illustrating the various components of a Lorry installation.
 
 ![Architecture Diagram](images/diagram.png)
