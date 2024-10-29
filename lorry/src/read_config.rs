@@ -133,6 +133,7 @@ async fn add_matching_lorries_to_statedb(
         .collect::<std::collections::HashSet<_>>())
 }
 
+#[allow(deprecated)]
 pub fn read_spec_files(
     filenames: Vec<PathBuf>,
     config_lfs: Option<bool>,
@@ -152,6 +153,10 @@ pub fn read_spec_files(
         .flat_map(|b| b.into_iter())
         .map(|(name, mut spec)| {
             if let LorrySpec::Git(ref mut single_lorry) = spec {
+                if let Some(refspecs) = single_lorry.refspecs.as_ref() {
+                    tracing::warn!("Deprecated refspecs field in use, use ref_patterns instead. This will be removed in a future version of Lorry");
+                    single_lorry.ref_patterns = Some(refspecs.clone());
+                }
                 if single_lorry.lfs.is_none() {
                     single_lorry.lfs = config_lfs;
                 }

@@ -1,6 +1,8 @@
 lorry:
   type: git
   url: https://gitlab.com/CodethinkLabs/lorry/lorry2.git 
-  refspecs:
-    - 'refs/heads/main'
+  ref_patterns:
+    - 'ma*'
     - 'refs/tags/*'
+  ignore_patterns:
+    - 'refs/heads/ks/*'
