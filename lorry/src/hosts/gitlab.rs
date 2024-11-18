@@ -313,7 +313,7 @@ impl GitLabDownstream {
                             // Looking at the docs, it seems we can get the "group not found" message in several different enum variants
                             // i.e GitLabService allowed me to specify an error code!
                             // so in conclusion TODO Make sure that we cover all the possible ways Gitlab can tell us we need to create this group
-                            gitlab::api::ApiError::Gitlab { msg: _ } => {
+                            gitlab::api::ApiError::GitlabWithStatus { .. } => {
                                 tracing::debug!("trying to create group {group_path}...");
                                 let r: types::Group = {
                                     let mut b = gitlab::api::groups::CreateGroup::builder();
