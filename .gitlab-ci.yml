@@ -1,8 +1,8 @@
 variables:
   SQLX_OFFLINE: "true"
-  RUST_BUILD_IMAGE: "public.ecr.aws/docker/library/rust:1.79.0-bookworm"
-  ALPINE_BASE_IMAGE: "public.ecr.aws/docker/library/alpine:3"
-  PODMAN_IMAGE: "quay.io/podman/stable:v5"
+  RUST_BUILD_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.82-bookworm"
+  ALPINE_BASE_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/alpine:3"
+  PODMAN_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/podman:v5"
 
 stages:
   - lint
