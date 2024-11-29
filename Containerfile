@@ -1,6 +1,4 @@
-FROM public.ecr.aws/docker/library/rust:1.79.0-bookworm AS builder
-
-RUN apt update && apt install -y pkg-config libssl-dev
+FROM registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.82-bookworm AS builder
 
 RUN mkdir /build /inst
 
@@ -8,7 +6,7 @@ COPY ./ /build/
 
 RUN cd /build && SQLX_OFFLINE=true cargo install --path lorry --root /inst
 
-FROM public.ecr.aws/docker/library/debian:bookworm-20240722
+FROM registry.gitlab.com/codethinklabs/lorry/lorry2/debian:bookworm
 
 RUN apt update && apt install -y libssl3 libcurl4 curl git git-lfs iputils-ping && rm -rf /var/cache/apt
 

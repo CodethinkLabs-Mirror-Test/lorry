@@ -34,3 +34,18 @@ server. Documentation content is located under `docs/content/`.
 
 Lorry is not yet available on crates.io however its bleeding edge API 
 documentation can be found [here](/api/workerlib/index.html).
+
+## Development Containers
+
+Lorry uses several containers during it's CI process. To update the version
+of Rust for example that is used to compile Lorry you should modify the
+appropriate variable in `scripts/setup_build_containers.sh` and then execute
+that script (assuming you have appropriate permissions to access Lorry's
+Gitlab container registry).
+
+## Changing the version of Rust in CI / Containers
+
+To change the version of Rust bump the version number defined in 
+`scripts/setup_build_containers.sh` and then run the script to mirror the new
+version. Additionally set the version defined in `.gitlab-ci.yml` to match the
+container / tag you mirrored in the previous step.

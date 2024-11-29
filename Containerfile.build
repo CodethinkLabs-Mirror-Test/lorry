@@ -1,0 +1,9 @@
+# This image is used as part of our build process and needs to be based on
+# an image with a rust compiler. See scripts/setup_build_containers.sh for
+# more details.
+
+ARG BASE_BUILD_IMAGE
+
+FROM $BASE_BUILD_IMAGE
+
+RUN apt install -y pkg-config libssl-dev
