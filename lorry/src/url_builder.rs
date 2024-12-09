@@ -4,13 +4,28 @@ use url::Url;
 pub struct UrlBuilder {
     pub username: Option<String>,
     pub private_token: Option<String>,
+    pub token_file: Option<std::path::PathBuf>,
     pub hostname: Option<String>,
     pub port: Option<u16>,
 }
 
 impl UrlBuilder {
     pub fn build(&self, base_url: &Url, insecure: Option<bool>) -> Url {
-        let mut mirror_server_base_url = if let Some(ref token) = self.private_token {
+        let token = if self.private_token.is_some() {
+            self.private_token.clone()
+        } else {
+            self.token_file.as_ref().map(|path| {
+                {
+                    std::fs::read_to_string(path).unwrap_or_else(|_| {
+                        panic!("Could not read the token file: {}", path.display())
+                    })
+                }
+                .trim()
+                .to_string()
+            })
+        };
+
+        let mut mirror_server_base_url = if let Some(ref token) = token {
             let mut url = base_url.clone();
             if insecure.expect("Internal error: It looks like you want to use a remote downstream but `insecure` hasn't been specified") {
             tracing::info!("Using http to push to mirror");
@@ -63,6 +78,7 @@ mod tests {
         let builder = UrlBuilder {
             username: Some(String::from("oauth2")),
             private_token: Some(String::from("super-secret-token")),
+            token_file: None,
             hostname: Some(String::from("localhost")),
             port: Some(8080),
         };

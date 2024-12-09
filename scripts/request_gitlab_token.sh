@@ -15,4 +15,11 @@ GITLAB_ROOT_PAT=$(curl \
 
 printf "setting lorry pat as %s\n" "$GITLAB_ROOT_PAT"
 
-export LORRY_GITLAB_PRIVATE_TOKEN="$GITLAB_ROOT_PAT"
+case "$1" in
+    "file")
+        echo "$GITLAB_ROOT_PAT" > .token
+        ;;
+    *)
+        export LORRY_GITLAB_PRIVATE_TOKEN="$GITLAB_ROOT_PAT"
+        ;;
+esac

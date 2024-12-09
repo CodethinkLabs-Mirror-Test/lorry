@@ -10,7 +10,11 @@ use gitlab::api::projects::EditProjectBuilderError;
 use gitlab::api::projects::ProjectBuilderError;
 use gitlab::api::ApiError;
 use gitlab::api::AsyncQuery;
+use gitlab::AsyncGitlab;
+use gitlab::GitlabError;
 use gitlab::RestError;
+use std::path::PathBuf;
+use tokio::fs;
 use url::Url;
 
 /// Implements minimal structs needed to construct projects and group
@@ -42,6 +46,9 @@ pub(crate) enum PrepareRepoError {
     #[error("Project path contains less than two components: This would attempt to create a project outside a group.")]
     ProjectPathTooShort,
 
+    #[error("Failure building GitLab client: {0}")]
+    GitlabBuilder(#[from] GitlabError),
+
     #[error("Failure preparing project builder: {0}")]
     GitlabProjectBuilder(#[from] ProjectBuilderError),
 
@@ -62,6 +69,9 @@ pub(crate) enum PrepareRepoError {
 
     #[error("Failure in API: {0}")]
     GitlabApi(#[from] ApiError<RestError>),
+
+    #[error("Could not read token file: {0}")]
+    TokenFileCouldNotBeRead(#[from] std::io::Error),
 }
 
 trait GitlabErrorReport {
@@ -81,26 +91,58 @@ where
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum TokenSource {
+    Token(String),
+    Path(PathBuf),
+}
+
 #[derive(Clone, Debug)]
 pub struct GitLabDownstream {
     pub downstream_visibility: gitlab::api::common::VisibilityLevel,
-    pub gitlab_instance: gitlab::AsyncGitlab,
+    pub token_source: TokenSource,
     pub git_url: Url,
     pub insecure: bool,
 }
 
 impl GitLabDownstream {
+    async fn get_current_client(&self) -> Result<AsyncGitlab, PrepareRepoError> {
+        let token = match &self.token_source {
+            TokenSource::Token(t) => t.to_owned(),
+            TokenSource::Path(p) => fs::read_to_string(p)
+                .await
+                .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?
+                .trim()
+                .to_string(),
+        };
+        if self.insecure {
+            tracing::debug!("url: {}", self.git_url.authority());
+            Ok(gitlab::GitlabBuilder::new(self.git_url.authority(), token)
+                .insecure()
+                .build_async()
+                .await
+                .report("Error creating client")?)
+        } else {
+            Ok(gitlab::GitlabBuilder::new(self.git_url.authority(), token)
+                .build_async()
+                .await
+                .report("Error creating client")?)
+        }
+    }
+
     #[tracing::instrument(skip_all)]
     pub(crate) async fn prepare_repo(
         &self,
         repo_path: &comms::LorryPath,
         metadata: downstream::RepoMetadata,
     ) -> Result<(), PrepareRepoError> {
+        let gitlab_instance = self.get_current_client().await?;
+
         match gitlab::api::projects::Project::builder()
             .project(repo_path)
             .build()
             .report(format!("building project {repo_path}"))?
-            .query_async(&self.gitlab_instance)
+            .query_async(&gitlab_instance)
             .await
             .report(format!("querying project {repo_path}"))
         {
@@ -119,7 +161,7 @@ impl GitLabDownstream {
                             )) {
                             Ok(query) => {
                                 query
-                                    .query_async(&self.gitlab_instance)
+                                    .query_async(&gitlab_instance)
                                     .await
                                     .report(format!(
                                         "running editproject for {repo_path}: {new_description}"
@@ -157,7 +199,7 @@ impl GitLabDownstream {
                         {
                             Ok(q) => {
                                 let _branch: Option<types::RepoBranch> = q
-                                    .query_async(&self.gitlab_instance)
+                                    .query_async(&gitlab_instance)
                                     .await
                                     .report(format!("running createbranch {repo_path}:{new_head}"))
                                     .ok();
@@ -176,7 +218,7 @@ impl GitLabDownstream {
                         {
                             Ok(q) => {
                                 let _proj: Option<types::Project> = q
-                                    .query_async(&self.gitlab_instance)
+                                    .query_async(&gitlab_instance)
                                     .await
                                     .report(format!("running editproject {repo_path}:{new_head}"))
                                     .ok();
@@ -220,7 +262,7 @@ impl GitLabDownstream {
                             .project(repo_path)
                             .build()
                             .report(format!("building project for get {repo_path}"))?
-                            .query_async(&self.gitlab_instance)
+                            .query_async(&gitlab_instance)
                             .await
                             .report(format!("getting project {repo_path}"));
                     match existing_project {
@@ -243,7 +285,7 @@ impl GitLabDownstream {
                                     .branch(&head)
                                     .build()
                                     .report(format!("build createbranch for new project {repo_path}:{head}"))?
-                                    .query_async(&self.gitlab_instance)
+                                    .query_async(&gitlab_instance)
                                     .await
                                     .report(format!("run createbranch for new project {repo_path}:{head}"))
                                     .ok();
@@ -264,7 +306,7 @@ impl GitLabDownstream {
                             b
                                 .build()
                                 .report(format!("build createproject for new project {repo_path}"))?
-                                .query_async(&self.gitlab_instance)
+                                .query_async(&gitlab_instance)
                                 .await
                                 .report(format!("run createproject for new project {repo_path}"))
                         }
@@ -284,7 +326,7 @@ impl GitLabDownstream {
                     .snippets_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .build()
                     .report(format!("building editproject for {repo_path}"))?
-                    .query_async(&self.gitlab_instance)
+                    .query_async(&gitlab_instance)
                     .await
                     .report(format!("Running editproject for {repo_path}"))?;
 
@@ -314,6 +356,9 @@ impl GitLabDownstream {
                 }, // These are dummy placeholder values that will be replaced in the first iteration of the fold.
                 // TODO THIS IS STILL A GUARD VALUE THOUGH FIX IT UP TO BE CLEARER
                 |parent_group: InnerGroup, &group_name| async move {
+                    // FIXME This is very not ideal, as this rereads the token and recreates the api object for every path component
+                    let gitlab_instance = self.get_current_client().await?;
+
                     let group_path = if parent_group.full_path.is_empty() {
                         group_name.to_string()
                     } else {
@@ -326,7 +371,7 @@ impl GitLabDownstream {
                         .group(group_path.as_str())
                         .build()
                         .report(format!("building group get for {group_path}"))?
-                        .query_async(&self.gitlab_instance)
+                        .query_async(&gitlab_instance)
                         .await
                         .report(format!("running group get for {group_path}"))
                     {
@@ -356,7 +401,7 @@ impl GitLabDownstream {
 
                                     b.build()
                                         .report(format!("Building creategroup for {group_name}"))?
-                                        .query_async(&self.gitlab_instance)
+                                        .query_async(&gitlab_instance)
                                         .await
                                         .report(format!("Running creategroup for {group_name}"))
                                 }?;
@@ -412,16 +457,10 @@ mod tests {
 
         let downstream = GitLabDownstream {
             downstream_visibility: gitlab::api::common::VisibilityLevel::Public,
-            gitlab_instance: gitlab::GitlabBuilder::new(server.host_with_port(), "gplat-FAKE")
-                .insecure()
-                .build_async()
-                .await
-                .unwrap(),
+            token_source: TokenSource::Token("gplat-FAKE".to_string()),
             git_url: Url::parse(&server.url()).unwrap(),
             insecure: true,
         };
-
-        login.assert();
 
         downstream
             .prepare_repo(
@@ -433,6 +472,8 @@ mod tests {
             )
             .await
             .unwrap();
+
+        login.assert();
 
         project.assert()
     }

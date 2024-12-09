@@ -286,9 +286,15 @@ impl Builder {
         self
     }
 
-    /// Private Access Token (PAT) for downstream git forge
-    pub fn private_token(mut self, token: &str) -> Self {
-        self.url_builder.private_token = Some(token.to_string());
+    /// Personal Access Token (PAT) for downstream git forge
+    pub fn private_token(mut self, token: Option<String>) -> Self {
+        self.url_builder.private_token = token;
+        self
+    }
+
+    /// A path to a file that contains a token for downstream git forge
+    pub fn token_file(mut self, file: Option<std::path::PathBuf>) -> Self {
+        self.url_builder.token_file = file;
         self
     }
 

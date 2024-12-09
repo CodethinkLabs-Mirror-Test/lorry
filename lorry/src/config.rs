@@ -124,6 +124,10 @@ pub struct Configuration {
     #[serde(rename = "gitlab-private-token")]
     pub gitlab_private_token: Option<String>,
 
+    /// A file that contains a private token for Gitlab
+    #[serde(rename = "gitlab-private-token-file")]
+    pub gitlab_private_token_file: Option<PathBuf>,
+
     /// If enabled non-TLS communication will be prefered (useful for
     /// development or testing purposes only)
     #[serde(default)]
@@ -249,8 +253,18 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
         cfg.gitlab_private_token = Some(token);
     }
 
-    if cfg.gitlab_private_token.is_none() {
-        return Err(Error::RequiredValue("gitlab-private-token".to_string()));
+    if cfg.gitlab_private_token.is_none() && cfg.gitlab_private_token_file.is_none() {
+        return Err(Error::RequiredValue(
+            "gitlab-private-token or gitlab-private-token-file".to_string(),
+        ));
+    }
+
+    if cfg.gitlab_private_token.is_some() && cfg.gitlab_private_token_file.is_some() {
+        tracing::warn!("both token and token file are set!");
+    }
+
+    if let Some(token_file) = cfg.gitlab_private_token_file {
+        cfg.gitlab_private_token_file = Some(std::path::absolute(token_file.as_path())?);
     }
 
     // Resolve the absolute path of the global git config file
@@ -268,6 +282,10 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
         .gitlab_private_token
         .as_ref()
         .is_some_and(|_| cfg.username.is_none())
+        || cfg
+            .gitlab_private_token_file
+            .as_ref()
+            .is_some_and(|_| cfg.username.is_none())
     {
         return Err(Error::RequiredValue(
             "missing username since private token is provided".to_string(),

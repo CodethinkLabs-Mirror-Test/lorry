@@ -5,6 +5,7 @@
 use crate::comms;
 use crate::hosts;
 use crate::hosts::gitlab::PrepareRepoError;
+use crate::hosts::gitlab::TokenSource;
 use crate::hosts::local::PrepareLocalRepoError;
 use url::Url;
 
@@ -86,7 +87,10 @@ pub enum DownstreamSetup {
         downstream_visibility: Visibility,
 
         /// Private access token to use for access to the GitLab API. Make sure that this has full access to the server you are mirroring to!
-        private_token: String,
+        private_token: Option<String>,
+
+        // A path to a file that contains a token for the Gitlab API.
+        token_file: Option<std::path::PathBuf>,
 
         /// Permit insecure access to gitlab
         insecure: bool,
@@ -123,22 +127,18 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                 hostname,
                 downstream_visibility,
                 private_token,
+                token_file,
                 insecure,
             } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
-                gitlab_instance: if insecure {
-                    // Use `authority` here rather than `host_str` to include port specification
-                    // Any username and password should've been removed earlier by lorry
-                    gitlab::GitlabBuilder::new(hostname.authority(), private_token)
-                        .insecure()
-                        .build_async()
-                        .await?
-                } else {
-                    gitlab::GitlabBuilder::new(hostname.authority(), private_token)
-                        .build_async()
-                        .await?
-                },
                 git_url: hostname,
+                token_source: if let Some(t) = private_token {
+                    TokenSource::Token(t)
+                } else if let Some(f) = token_file {
+                    TokenSource::Path(f)
+                } else {
+                    panic!("Not token source given")
+                },
                 insecure,
             })),
         }
