@@ -1,17 +1,46 @@
-use std::ops::Deref;
-use std::str::FromStr;
-
+use crate::comms;
+use crate::web::routes::list_jobs;
 use sqlx::{
     migrate::MigrateDatabase,
     sqlite::{SqliteConnectOptions, SqliteQueryResult},
     Sqlite, SqlitePool,
 };
-use workerlib::{PushRefs, Warning};
+use std::ops::Deref;
+use std::str::FromStr;
+use workerlib::{PushRefs, Warning}; // FIXME: these abstractions leak
 
-use crate::comms;
+#[derive(Debug, Clone)]
+pub struct StateDatabase(SqlitePool);
 
-// FIXME: these abstractions leak
-use crate::web::routes::list_jobs;
+impl AsRef<SqlitePool> for StateDatabase {
+    fn as_ref(&self) -> &SqlitePool {
+        &self.0
+    }
+}
+
+impl Deref for StateDatabase {
+    type Target = SqlitePool;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[derive(sqlx::FromRow, Debug)] // TODO remove FromRow?
+struct LorriesRow {
+    pub path: comms::LorryPath,
+    pub name: String,
+    pub spec: workerlib::LorrySpec,
+    pub running_job: Option<i64>, // TODO give this its own type?
+    pub last_run: comms::TimeStamp,
+    pub last_attempted: comms::TimeStamp,
+    pub interval: comms::Interval,
+    pub lorry_timeout: comms::Interval,
+    pub last_run_exit: Option<i64>,
+    pub last_run_error: Option<String>, // TODO should probably get its own type
+    pub purge_from_before: comms::TimeStamp,
+    pub priority: bool,
+}
 
 /// This is used so we can return sqlx::Error s wrapped nicely as a JSON value in our errors.
 fn dump_debug<S>(val: impl std::fmt::Debug, s: S) -> Result<S::Ok, S::Error>
@@ -21,31 +50,33 @@ where
     s.serialize_str(&format!("{:?}", val))
 }
 
-/// models suitable for serialization in the UI
+/// Models suitable for serialization in the UI
 pub mod models {
-
     use std::fmt::Display;
     use std::time::{SystemTime, UNIX_EPOCH};
-
     use workerlib::PushRefs;
 
     pub struct UnixTime(pub i64);
 
-    /// status of the lorry as seen by the scheduler
+    /// Status of the lorry as seen by the scheduler
     #[derive(Debug, Clone)]
     pub enum Status {
         /// The Lorry is actively working
         Running,
+
         /// The Lorry is ready to start
         Ready,
+
         /// The Lorry is idle and waiting
         Idle,
     }
 
     impl Status {
-        /// create a new status object, NOTE: this is a copy of ready_to_run
-        /// in give_job.rs and may reflect a slightly different reality since
-        /// that function call will be ran at a later time
+        /// Create a new status object.
+        ///
+        /// NOTE: this is a copy of `ready_to_run` in `give_job.rs` and may
+        /// reflect a slightly different reality since that function call will
+        /// be run at a later time.
         pub fn new(running: bool, last_run: UnixTime, interval: UnixTime) -> Self {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
             let ready = (now.as_secs() as i64 - last_run.0) >= interval.0;
@@ -75,10 +106,13 @@ pub mod models {
         /// No job has been run
         #[default]
         None,
+
         /// Last job finished successfully mirroring all refs
         Successful,
+
         /// Last job fatally failed
         Failed,
+
         /// Last job mirrored at least some refs successfully
         RefsFailed,
     }
@@ -185,7 +219,7 @@ pub mod models {
     }
 }
 
-/// initialize the database and run migrations
+/// Initialize the database and run migrations
 pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
     let connect_opts = SqliteConnectOptions::from_str(db_url)?;
     if !Sqlite::database_exists(db_url).await? {
@@ -206,21 +240,95 @@ pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-#[derive(Debug, Clone)]
-pub struct StateDatabase(SqlitePool);
+// Several of these fields are unused but maybe be useful further down the line
+#[derive(sqlx::FromRow)]
+#[allow(dead_code)]
+pub(crate) struct JobRow {
+    id: comms::JobId,
 
-impl AsRef<SqlitePool> for StateDatabase {
-    fn as_ref(&self) -> &SqlitePool {
-        &self.0
+    #[allow(unused)]
+    host: String,
+
+    #[allow(unused)]
+    pid: i64,
+
+    #[allow(unused)]
+    started: comms::TimeStamp,
+
+    #[allow(unused)]
+    ended: Option<comms::TimeStamp>,
+
+    updated: comms::TimeStamp,
+    kill: bool,
+    path: comms::LorryPath,
+
+    #[allow(unused)]
+    exit: Option<i64>,
+    // TODO
+    // output: todo!()
+}
+
+impl From<JobRow> for comms::JobInfo {
+    fn from(value: JobRow) -> Self {
+        Self { kill: value.kill }
     }
 }
 
-impl Deref for StateDatabase {
-    type Target = SqlitePool;
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub(crate) struct LorryEntry {
+    pub path: comms::LorryPath,
+    pub lorry_name: String,
+    pub lorry_spec: workerlib::LorrySpec,
 
-    fn deref(&self) -> &Self::Target {
-        &self.0
+    /// Identifier of the currently running job
+    pub running_job: Option<i64>,
+
+    /// The time the job last ran
+    pub last_run: comms::TimeStamp,
+
+    /// The time a job was last attempted to run, meaning when it began
+    pub last_attempted: comms::TimeStamp,
+
+    pub interval: comms::Interval,
+    pub lorry_timeout: comms::Interval,
+    pub last_run_results: comms::JobExitStatus,
+    pub last_run_error: Option<String>,
+    pub purge_before: comms::TimeStamp,
+    pub priority: bool,
+}
+
+impl From<LorriesRow> for LorryEntry {
+    fn from(value: LorriesRow) -> Self {
+        LorryEntry {
+            path: value.path,
+            lorry_name: value.name,
+            lorry_spec: value.spec,
+            running_job: value.running_job,
+            last_run: value.last_run,
+            last_attempted: value.last_attempted,
+            interval: value.interval,
+            lorry_timeout: value.lorry_timeout,
+            last_run_results: if let Some(e) = value.last_run_exit {
+                comms::JobExitStatus::Finished(comms::JobFinishedResults { exit_code: e })
+            } else {
+                comms::JobExitStatus::Running // or, technically, has not been run yet
+            },
+            last_run_error: value.last_run_error,
+            purge_before: value.purge_from_before,
+            priority: value.priority,
+        }
     }
+}
+
+#[derive(thiserror::Error, Debug, serde::Serialize)]
+pub(crate) enum FindLorryFromJobError {
+    #[error("DB backend access failed")]
+    DBOperationError(
+        #[from]
+        #[serde(serialize_with = "dump_debug")]
+        sqlx::Error,
+    ),
 }
 
 impl StateDatabase {
@@ -237,7 +345,7 @@ impl StateDatabase {
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
         sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
-            //TODO this code is repeated with find_lorry_running_job; maybe they can be squashed together?
+            // TODO: This code is repeated with find_lorry_running_job; maybe they can be squashed together?
             .map(|l| {
                 let (name, spec): (String, workerlib::LorrySpec) =
                     workerlib::extract_lorry_specs(l.text)
@@ -256,7 +364,7 @@ impl StateDatabase {
                     lorry_timeout: comms::Interval::new(l.lorry_timeout),
                     last_run_exit: l.last_run_exit,
                     last_run_error: l.last_run_error,
-                    purge_from_before: comms::TimeStamp::new(l.purge_from_before), //TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
+                    purge_from_before: comms::TimeStamp::new(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
                     priority: l.priority,
                 }
                 .into()
@@ -457,8 +565,8 @@ GROUP BY ordered.path
             .map(|r| r.count)
     }
 
+    /// Return any available job for running or None if there is nothing to do
     #[tracing::instrument(skip_all)]
-    /// return any available job for running or None if there is nothing to do
     pub(crate) async fn next(&self) -> Result<Option<LorryEntry>, sqlx::Error> {
         let row = sqlx::query!(
             r#"
@@ -507,8 +615,8 @@ LIMIT 1
         Ok(None)
     }
 
+    /// Reset any jobs which were recorded as running the last time lorry shutdown
     #[tracing::instrument(skip_all)]
-    /// reset any jobs which were recorded as running the last time lorry shutdown
     pub(crate) async fn reset(&self) -> Result<u64, sqlx::Error> {
         let mut tx = self.0.begin().await?;
         let result = sqlx::query!(
@@ -567,7 +675,7 @@ WHERE running_job IS NOT NULL;
         Ok(ret.into())
     }
 
-    //TODO maybe these args could be combined into one LorryRow or something?
+    // TODO maybe these args could be combined into one LorryRow or something?
     #[tracing::instrument(skip_all)]
     pub(crate) async fn add_to_lorries(
         &self,
@@ -576,8 +684,8 @@ WHERE running_job IS NOT NULL;
         interval: comms::Interval,
         timeout: comms::Interval,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
-        let text = serde_yaml::to_string(text).unwrap(); //TODO pass up an error instead
-                                                         //TODO
+        let text = serde_yaml::to_string(text).unwrap(); // TODO pass up an error instead
+                                                         // TODO
 
         let now = comms::TimeStamp::new(chrono::Utc::now().timestamp());
         match self.get_lorry_info(path).await {
@@ -621,7 +729,7 @@ WHERE running_job IS NOT NULL;
             .map_err(|e| {
                 tracing::error!("DB operation failed:{}", e);
                 e
-            }) //TODO this map_err is everywhere, it's a bit boilerplatey now, no?
+            }) // TODO this map_err is everywhere, it's a bit boilerplatey now, no?
     }
 
     #[tracing::instrument(skip_all)]
@@ -781,7 +889,7 @@ GROUP BY jobs.id
         })
     }
 
-    /// toggle the priority column on the given lorry so that it will
+    /// Toggle the priority column on the given lorry so that it will
     pub(crate) async fn toggle_priority_run(
         &self,
         path: &comms::LorryPath,
@@ -801,7 +909,7 @@ GROUP BY jobs.id
         .map(|_| ())
     }
 
-    /// allocate a job for the given lorry using the next available job id,
+    /// Allocate a job for the given lorry using the next available job id,
     /// the hostname should coorespond to the current hostname of the OS and
     /// the process_id should reflect the currently running lorry scheduler
     /// process.
@@ -972,100 +1080,4 @@ INSERT INTO warnings (
         self.0.acquire().await?;
         Ok(())
     }
-}
-
-// Several of these fields are unused but maybe be useful further down the line
-#[derive(sqlx::FromRow)]
-#[allow(dead_code)]
-pub(crate) struct JobRow {
-    id: comms::JobId,
-    #[allow(unused)]
-    host: String,
-    #[allow(unused)]
-    pid: i64,
-    #[allow(unused)]
-    started: comms::TimeStamp,
-    #[allow(unused)]
-    ended: Option<comms::TimeStamp>,
-    updated: comms::TimeStamp,
-    kill: bool,
-    path: comms::LorryPath,
-    #[allow(unused)]
-    exit: Option<i64>,
-    //output: todo!()
-}
-
-impl From<JobRow> for comms::JobInfo {
-    fn from(value: JobRow) -> Self {
-        Self { kill: value.kill }
-    }
-}
-
-#[derive(sqlx::FromRow, Debug)] //TODO remove FromRow?
-struct LorriesRow {
-    pub path: comms::LorryPath,
-    pub name: String,
-    pub spec: workerlib::LorrySpec,
-    pub running_job: Option<i64>, //TODO give this its own type?
-    pub last_run: comms::TimeStamp,
-    pub last_attempted: comms::TimeStamp,
-    pub interval: comms::Interval,
-    pub lorry_timeout: comms::Interval,
-    pub last_run_exit: Option<i64>,
-    pub last_run_error: Option<String>, //TODO should probably get its own type
-    pub purge_from_before: comms::TimeStamp,
-    pub priority: bool,
-}
-
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub(crate) struct LorryEntry {
-    pub path: comms::LorryPath,
-    pub lorry_name: String,
-    pub lorry_spec: workerlib::LorrySpec,
-    // identifier of the currently running job
-    pub running_job: Option<i64>,
-    // the time the job last ran
-    pub last_run: comms::TimeStamp,
-    // the time a job was last attempted to run, meaning when it began
-    pub last_attempted: comms::TimeStamp,
-    pub interval: comms::Interval,
-    pub lorry_timeout: comms::Interval,
-    pub last_run_results: comms::JobExitStatus,
-    pub last_run_error: Option<String>,
-    pub purge_before: comms::TimeStamp,
-    pub priority: bool,
-}
-
-impl From<LorriesRow> for LorryEntry {
-    fn from(value: LorriesRow) -> Self {
-        LorryEntry {
-            path: value.path,
-            lorry_name: value.name,
-            lorry_spec: value.spec,
-            running_job: value.running_job,
-            last_run: value.last_run,
-            last_attempted: value.last_attempted,
-            interval: value.interval,
-            lorry_timeout: value.lorry_timeout,
-            last_run_results: if let Some(e) = value.last_run_exit {
-                comms::JobExitStatus::Finished(comms::JobFinishedResults { exit_code: e })
-            } else {
-                comms::JobExitStatus::Running //or, technically, has not been run yet
-            },
-            last_run_error: value.last_run_error,
-            purge_before: value.purge_from_before,
-            priority: value.priority,
-        }
-    }
-}
-
-#[derive(thiserror::Error, Debug, serde::Serialize)]
-pub(crate) enum FindLorryFromJobError {
-    #[error("DB backend access failed")]
-    DBOperationError(
-        #[from]
-        #[serde(serialize_with = "dump_debug")]
-        sqlx::Error,
-    ),
 }

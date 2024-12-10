@@ -1,9 +1,8 @@
-use askama::Template;
-use axum::extract::State;
-
 use crate::state_db::models::Lorry;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
+use askama::Template;
+use axum::extract::State;
 
 #[derive(Template)]
 #[template(path = "index.html")]

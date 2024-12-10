@@ -1,63 +1,49 @@
+use crate::downstream::Visibility;
+use iso8601::{duration, Duration};
+use serde::Deserialize;
+use serde_with::{serde_as, DisplayFromStr};
 use std::env::var;
 use std::fs::read_to_string;
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
 use std::thread::available_parallelism;
-
-use iso8601::{duration, Duration};
-use serde::Deserialize;
-use serde_with::{serde_as, DisplayFromStr};
 use thiserror::Error;
 use toml::de::Error as SerializationError;
 use tracing::Level;
 
-use crate::downstream::Visibility;
-
-/// Lookup a program from the current PATH
-fn get_program(name: &Path) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .filter_map(|dir| {
-                let full_path = dir.join(name);
-                if full_path.is_file() {
-                    Some(full_path)
-                } else {
-                    None
-                }
-            })
-            .next()
-    })
-}
-
-#[derive(Error, Debug)]
 /// A configuration related error
+#[derive(Error, Debug)]
 pub enum Error {
     #[error("IO Error")]
     Io(#[from] IoError),
+
     #[error("Serialization Error: {0}")]
     Serialization(#[from] SerializationError),
+
     #[error("Required Value is Missing: {0}")]
     RequiredValue(String),
 }
 
-/// mechanism to use for cloing repositories
+/// Mechanism to use for cloing repositories
 #[derive(Default, Debug, Deserialize, Clone)]
 pub enum CloneEngine {
     #[default]
     GitBinary,
+
     Libgit2,
 }
 
+/// Clone options
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-/// clone options
 pub struct Clone {
-    /// tool to use to accomplish mirroring the remote, can be libgit2 or
+    /// Tool to use to accomplish mirroring the remote, can be libgit2 or
     /// the native git binary. Each option has different performance and
     /// security implications.
     #[serde(default = "Clone::default_clone_engine")]
     pub engine: CloneEngine,
-    /// number of threads to use for cloning, this setting only effects
+
+    /// Number of threads to use for cloning, this setting only effects
     /// the operation when using the git binary
     #[serde(default = "Clone::default_n_threads")]
     pub n_threads: usize,
@@ -82,61 +68,74 @@ impl Default for Clone {
     }
 }
 
+/// Settings for the creating the lorry controller server.
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-/// Settings for the creating the lorry controller server.
 pub struct Configuration {
     /// Local directory populated with configuration files. This will be populated when the /read_config
     /// endpoint is called. Initially, this is not read, and the endpoint must be called for controller
     /// to read in the configuration. This includes information about what we want to mirror.
     pub configuration_directory: PathBuf,
+
     /// A URL representing a remote Lorry configuration in a Git repository.
+    ///
     /// If the URL is not specified the configuration will be read directly
     /// from configuration_directory.
     pub confgit_url: Option<String>,
+
     #[serde(default = "self::default_confgit_branch")]
     pub confgit_branch: String,
+
     /// The period between lorry's attempt to re-read the confgit
     ///
     /// Defaults to 2 minutes.
     ///
-    /// Note, lorry reads the confgit immediately at startup, regardless of the
+    /// Note, Lorry reads the confgit immediately at startup, regardless of the
     /// value set here.
     #[serde(default = "self::default_confgit_update_period")]
     pub confgit_update_period: Duration,
+
     /// Path to the state database. If there is no database at this path, one will be created.
     #[serde(default = "self::default_state_db")]
     #[serde(rename = "statedb")]
     pub state_db: String,
+
     #[serde(default = "self::default_log_level")]
     #[serde_as(as = "DisplayFromStr")]
     pub log_level: Level,
-    /// port to listen on for income HTTP connections
+
+    /// Port to listen on for incoming HTTP connections
     pub port: u16,
+
     // "gitlab downstream" hacks
     // all there is support for is gitlab
     // TODO: Support more targets
     pub hostname: String,
+
     #[serde(default)]
     pub visibility: Visibility,
+
+    /// Private token for use with Gitlab
+    ///
+    /// NOTE: if this value is not set Lorry will check for an environment
+    /// variable named LORRY_GITLAB_PRIVATE_TOKEN and if that is not specified
+    /// crash the server.
     #[serde(rename = "gitlab-private-token")]
-    /// Private token for use with Gitlab. NOTE that if this value is not
-    /// set Lorry will check for an environment variable named LORRY_GITLAB_PRIVATE_TOKEN
-    /// and if that is not specified crash the server.
     pub gitlab_private_token: Option<String>,
+
+    /// If enabled non-TLS communication will be prefered (useful for
+    /// development or testing purposes only)
     #[serde(default)]
     #[serde(rename = "gitlab-insecure-http")]
-    /// if enabled non-tls communication will be prefered (useful for
-    /// development or testing purposes only).
     pub insecure: bool,
 
-    #[serde(default = "self::default_n_threads")]
-    /// number of workers to spawn that a responsible for cloning repositories
+    /// Number of workers to spawn that a responsible for cloning repositories
     /// defaults to the number of CPUs that are available on your system.
+    #[serde(default = "self::default_n_threads")]
     pub n_threads: usize,
 
-    // worker/thread settings below
+    // Worker/thread settings below
     /// Username for auth when pushing to git server
     #[serde(rename = "username")]
     pub username: Option<String>,
@@ -148,12 +147,12 @@ pub struct Configuration {
     #[serde(default = "self::default_working_area")]
     pub working_area: PathBuf,
 
-    /// clone/fetch related options
+    /// Clone/fetch related options.
     #[serde(default = "Clone::default")]
     pub clone: Clone,
 
-    ///  Email address used as the administrator contact as well as part of
-    ///  the global git configuration.
+    /// Email address used as the administrator contact as well as part of
+    /// the global git configuration.
     #[serde(default = "default_email")]
     pub email: String,
 
@@ -180,7 +179,23 @@ pub struct Configuration {
     pub namespace_depth: usize,
 }
 
-// default configuration values
+/// Lookup a program from the current PATH
+fn get_program(name: &Path) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .filter_map(|dir| {
+                let full_path = dir.join(name);
+                if full_path.is_file() {
+                    Some(full_path)
+                } else {
+                    None
+                }
+            })
+            .next()
+    })
+}
+
+// Default configuration values
 
 fn default_log_level() -> Level {
     Level::INFO
@@ -225,7 +240,8 @@ fn default_git_config_path() -> PathBuf {
 
 pub fn load_str(config: &str) -> Result<Configuration, Error> {
     let mut cfg: Configuration = toml::from_str(config)?;
-    // prefer the environment variable over the configuration value
+
+    // Prefer the environment variable over the configuration value
     // if it is present. If the value is not set then crash.
     let gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
 
@@ -237,17 +253,17 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
         return Err(Error::RequiredValue("gitlab-private-token".to_string()));
     }
 
-    // resolve the absolute path of the global git config file
+    // Resolve the absolute path of the global git config file
     cfg.git_config_path = std::path::absolute(cfg.git_config_path.as_path())?;
 
-    // read from path first, otherwises take it from the working directory
+    // Read from path first, otherwise take it from the working directory
     if let Some(program) = get_program(cfg.askpass_program.as_path()) {
         cfg.askpass_program = program
     } else {
         cfg.askpass_program = std::path::absolute(cfg.askpass_program.as_path())?;
     }
 
-    // you cannot specify a private token without a username
+    // You cannot specify a private token without a username
     if cfg
         .gitlab_private_token
         .as_ref()

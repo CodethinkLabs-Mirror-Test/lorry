@@ -1,3 +1,7 @@
+//! Wrapper for running low level git commands and initializing the underlying
+//! mirror cache directory on a per-mirror basis
+//!
+
 use std::io::Error as IOError;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,6 +13,7 @@ use git2::{Error as GitError, Repository, RepositoryInitOptions};
 pub enum Error {
     #[error("Workspace Error (IO): {0}")]
     IOError(#[from] IOError),
+
     #[error("Workspace Error: Could not initialize repository: {0}")]
     GitError(#[from] GitError),
 }
@@ -85,7 +90,7 @@ impl Workspace {
         })
     }
 
-    /// return the HEAD of the repository within the workspace, NOTE: If the
+    /// Return the HEAD of the repository within the workspace, NOTE: If the
     /// workspace as just initialized then the HEAD will always return None.
     pub fn head(&self) -> Option<String> {
         Repository::open(self.0.join("git-repository"))
@@ -122,12 +127,12 @@ impl Workspace {
                     .bare(true)
                     .initial_head(crate::git_config::DEFAULT_GIT_BRANCH),
             )?;
-            // update local config to indicate this repo is managed by Lorry
+            // Update local config to indicate this repo is managed by Lorry
             repository.config()?.set_bool("lorry.managed", true)?;
             initialized = true;
         }
         if enable_lfs {
-            // ensure LFS is setup
+            // Ensure LFS is setup
             if !self.lfs_enabled()? {
                 self.enable_lfs()?;
             }
@@ -140,6 +145,7 @@ impl Workspace {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
     #[test]
     pub fn test_workspace_init() {
         let workdir = tempdir().unwrap();

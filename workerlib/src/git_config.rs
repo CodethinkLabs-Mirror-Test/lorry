@@ -1,8 +1,10 @@
+//! Configure the global settings of all git-binary based operations.
+//!
+
+use git2::{Config as GitConfig, Error as GitError};
 use std::fs::{metadata, write};
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
-
-use git2::{Config as GitConfig, Error as GitError};
 
 /// The default branch to use when initializing and creating commits, this
 /// currently only effects LFS backed raw-file repositories.
@@ -24,6 +26,7 @@ pub const GITLAB_OAUTH_USER: &str = "oauth2";
 pub enum Error {
     #[error("Git Configuration Invalid: {0}")]
     Git(#[from] GitError),
+
     #[error("IO Failure: {0}")]
     Io(#[from] IoError),
 }
@@ -50,20 +53,27 @@ impl Config {
         let mut cfg = GitConfig::open(&self.0)?;
         cfg.set_str("user.name", "Lorry")?;
         cfg.set_str("user.email", admin_email)?;
-        // do not fork a background process for doing garbage collection
+
+        // Do not fork a background process for doing garbage collection
         cfg.set_bool("gc.autodetach", false)?;
-        // number of threads used when pushing to a remote
+
+        // Number of threads used when pushing to a remote
         cfg.set_i64("pack.threads", n_threads)?;
-        // if ssl cerficates from http sources should be verified
+
+        // If ssl cerficates from http sources should be verified
         cfg.set_bool("http.sslVerify", !no_ssl_verify)?;
+
         // Extra header exposed by Lorry
         cfg.set_str("http.extraHeader", crate::LORRY_VERSION_HEADER)?;
-        // default branch when initializing repositories
+
+        // Default branch when initializing repositories
         cfg.set_str("init.defaultBranch", DEFAULT_GIT_BRANCH)?;
-        // global credential specifier used only for LFS operations with
+
+        // Global credential specifier used only for LFS operations with
         // downstream gitlab, defaults to reading LORRY_GITLAB_PRIVATE_TOKEN
         cfg.set_str("credential.username", GITLAB_OAUTH_USER)?;
-        // program responsible for reading the downstream oauth password
+
+        // Program responsible for reading the downstream oauth password
         cfg.set_str("core.askPass", &ask_pass_program.to_string_lossy())?;
 
         Ok(())

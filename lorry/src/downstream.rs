@@ -1,10 +1,22 @@
-//TODO the way this is implemented, it might make more sense to use a Trait Object instead of an enum?
+//!
+//! // TODO the way this is implemented, it might make more sense to use a Trait Object instead of an enum?
+//!
 
 use crate::comms;
 use crate::hosts;
 use crate::hosts::gitlab::PrepareRepoError;
 use crate::hosts::local::PrepareLocalRepoError;
 use url::Url;
+
+/// Metadata about the mirrored repo. Should be reasonably lowest common denominator
+#[derive(Debug)]
+pub struct RepoMetadata {
+    /// The branch to use as the default branch of the repo
+    pub head: Option<String>,
+
+    /// Repo description to display to viewers
+    pub description: Option<String>,
+}
 
 /// Connection to a downstream host.
 #[derive(Clone, Debug)]
@@ -63,6 +75,7 @@ pub enum DownstreamSetup {
         /// The directory to the folder containing mirrors
         base_dir: std::path::PathBuf,
     },
+
     /// Use a downstream git server running GitLab
     Gitlab {
         /// The base host name of the server.
@@ -140,13 +153,4 @@ impl From<Visibility> for gitlab::api::common::VisibilityLevel {
             Visibility::Private => gitlab::api::common::VisibilityLevel::Private,
         }
     }
-}
-
-/// Metadata about the mirrored repo. Should be reasonably lowest common denominator
-#[derive(Debug)]
-pub struct RepoMetadata {
-    /// The branch to use as the default branch of the repo
-    pub head: Option<String>,
-    /// Repo description to display to viewers
-    pub description: Option<String>,
 }

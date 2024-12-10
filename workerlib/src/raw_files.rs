@@ -1,3 +1,7 @@
+//! Helper wrapper for mirroring arbitrary raw files into an LFS backed remote
+//! downstream repository.
+//!
+
 use std::io::Error as IoError;
 use std::path::Path;
 
@@ -7,15 +11,17 @@ use crate::execute::{execute, Command, CommandBuilder, Error as CommandError};
 pub enum Error {
     #[error("Error importing LFS data with the Git Binary: {0}")]
     Command(#[from] CommandError),
+
     #[error("Error writing .gitattributes: {0}")]
     Io(#[from] IoError),
 }
 
-/// Add all files by running git add --all which is required to commit files
+/// Add all files by running `git add --all` which is required to commit files
 /// to an LFS enabled raw-files mirror.
 struct AddAll<'a> {
     pub worktree: &'a Path,
-    // path to the global git configuration file
+
+    // Path to the global git configuration file
     pub config_path: &'a Path,
 }
 
@@ -40,7 +46,8 @@ impl CommandBuilder for AddAll<'_> {
 /// Create a commit message in the git repository
 struct CommitAll<'a> {
     pub worktree: &'a Path,
-    // path to the global git configuration file
+
+    // Path to the global git configuration file
     pub config_path: &'a Path,
     pub message: &'a str,
 }
@@ -63,14 +70,16 @@ impl CommandBuilder for CommitAll<'_> {
     }
 }
 
-/// Pull the remote into the configured worktree. NOTE: This command is only
-/// meant to be used for LFS where we need to pull raw files into a working
-/// directory.
+/// Pull the remote into the configured worktree
+///
+/// NOTE: This command is only meant to be used for LFS where we need to pull
+/// raw files into a working directory
 pub struct FetchDownstreamRawFiles<'a> {
     pub url: &'a url::Url,
     pub lfs_url: &'a url::Url,
     pub worktree: &'a Path,
-    // path to the global git configuration file
+
+    // Path to the global git configuration file
     pub config_path: &'a Path,
 }
 
@@ -98,12 +107,15 @@ impl CommandBuilder for FetchDownstreamRawFiles<'_> {
 /// Push the contents of an LFS backed repository into a downstream
 pub struct PushRawFiles<'a> {
     pub url: &'a url::Url,
+
     /// URL that is used for LFS push operations. NOTE: Due to weirdness with
     /// how git-lfs determines what URL to use to use for POST operations this
     /// is required.
     pub lfs_url: &'a url::Url,
+
     pub worktree: &'a Path,
-    // path to the global git configuration file
+
+    // Path to the global git configuration file
     pub config_path: &'a Path,
 }
 
@@ -137,6 +149,7 @@ impl Helper {
     async fn commit_all(&self, message: &str, config_path: &Path) -> Result<(), Error> {
         // All non-hidden files present in the work-tree of the repository are
         // added and committed.
+        //
         // NOTE: This can never be ran via libgit2 since we need git-lfs's
         // hooks which depend on the Git binary.
         execute(

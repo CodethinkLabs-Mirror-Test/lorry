@@ -4,10 +4,13 @@ use axum::{http::StatusCode, response::IntoResponse};
 pub(crate) enum WebError {
     #[error("Error occured while contacting the database: {0}")]
     DBError(#[from] sqlx::Error),
+
     #[error("An error occurred while processing the request: {0}")]
     Message(String),
+
     #[error("Resource not found: {0}")]
     NotFound(String),
+
     #[error("Serialization error: {0}")]
     Serialization(#[from] serde_yaml::Error),
 }

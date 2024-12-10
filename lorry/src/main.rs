@@ -1,11 +1,10 @@
-use std::error::Error;
-use std::panic::set_hook;
-use std::{net::SocketAddr, path::PathBuf};
-
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
 use scheduler::ShutdownHandle;
+use std::error::Error;
+use std::panic::set_hook;
+use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
 use tracing::Level;
@@ -40,24 +39,30 @@ const FAIL_FAST: bool = true;
 /// Lorry Controller
 #[derive(Parser)]
 struct ControllerCommandLineArguments {
-    #[arg(long = "config")]
     /// Path to your configuration file
+    #[arg(long = "config")]
     config_file: Option<PathBuf>,
-    #[arg(long = "level")]
+
     /// Logging level
+    #[arg(long = "level")]
     pub log_level: Option<Level>,
+
     /// Poll the configuration and update the database for scheduling
     #[arg(long = "poll-config", default_value = "true")]
     pub poll_config: Option<bool>,
+
     /// Process jobs from the database
     #[arg(long = "process-jobs", default_value = "true")]
     pub process_jobs: Option<bool>,
+
     /// Enable the http interface
     #[arg(long = "enable-http", default_value = "true")]
     pub enable_http: Option<bool>,
+
     /// Validate a Lorry configuration file
     #[arg(long = "validate")]
     validate: Option<PathBuf>,
+
     /// Allow duplicate mirrors and raw files in config validation
     #[arg(long = "allow-duplicates", default_value = "false")]
     validate_allow_duplicates: bool,
@@ -88,7 +93,7 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
     }
 }
 
-/// initialize the configuration at start, if the configuration is not
+/// Initialize the configuration at start, if the configuration is not
 /// available it will crash the server immediately. Subsequent updates are
 /// handled by the ConfigPoller.
 async fn init_config(
@@ -96,13 +101,28 @@ async fn init_config(
     settings: &ControllerSettings,
 ) -> Result<(), Box<dyn Error>> {
     read_config::read_config(db, settings).await?;
-    // purge all jobs recorded as running since the scheduler is only now
+    // Purge all jobs recorded as running since the scheduler is only now
     // initializing and no jobs can be running.
     let n_rows = db.reset().await?;
     if n_rows > 0 {
         tracing::info!("Reset {} lorries", n_rows);
     }
     Ok(())
+}
+
+async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
+    let mut interrupt_future =
+        signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
+    let mut terminate_future =
+        signal(SignalKind::terminate()).expect("Failed to setup terminate signal");
+
+    tokio::select! {
+        _ = interrupt_future.recv() => {},
+        _ = terminate_future.recv() => {},
+    }
+
+    tracing::info!("caught interrupt, shutting down lorry, peacefully.");
+    shutdown_func.shutdown().await;
 }
 
 #[tokio::main]
@@ -316,21 +336,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
         }
     }
-}
-
-async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
-    let mut interrupt_future =
-        signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
-    let mut terminate_future =
-        signal(SignalKind::terminate()).expect("Failed to setup terminate signal");
-
-    tokio::select! {
-        _ = interrupt_future.recv() => {},
-        _ = terminate_future.recv() => {},
-    }
-
-    tracing::info!("caught interrupt, shutting down lorry, peacefully.");
-    shutdown_func.shutdown().await;
 }
 
 mod tests {

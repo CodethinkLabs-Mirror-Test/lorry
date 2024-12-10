@@ -52,7 +52,7 @@ const GIT_HEADERS: &[(&str, &str)] = &[
 
 struct CgiResponse(usize, StatusCode, HeaderMap);
 
-/// parse cgi headers returned from git-http-backend
+/// Parse cgi headers returned from git-http-backend
 fn parse_cgi_headers(buffer: &[u8]) -> Result<Option<CgiResponse>, Error> {
     let mut headers = [httparse::EMPTY_HEADER; 10];
     let (body_offset, headers) = match httparse::parse_headers(buffer, &mut headers)

@@ -1,10 +1,9 @@
-use askama::Template;
-use axum::extract::{Path, State};
-use serde_yaml::to_string;
-
 use crate::read_config::{resolve, Config};
 use crate::web::error::WebError;
 use crate::web::ControllerState;
+use askama::Template;
+use axum::extract::{Path, State};
+use serde_yaml::to_string;
 
 #[derive(Template)]
 #[template(path = "spec.html")]

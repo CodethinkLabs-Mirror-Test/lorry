@@ -1,18 +1,37 @@
-use std::collections::HashMap;
-
-use axum::{extract::State, http::StatusCode, response::IntoResponse};
-
-use prometheus_client::encoding::text::encode;
-use prometheus_client::metrics::family::Family;
-use prometheus_client::metrics::gauge::Gauge;
+//! Endpoint to expose Prometheus metrics
+//!
 
 use crate::state_db::models::{JobStatus, LorryStatus};
 use crate::web::ControllerState;
+use axum::{extract::State, http::StatusCode, response::IntoResponse};
+use prometheus_client::encoding::text::encode;
+use prometheus_client::metrics::family::Family;
+use prometheus_client::metrics::gauge::Gauge;
+use std::collections::HashMap;
 
 pub const PATH: &str = "/1.0/metrics";
 
-/// metrics devided into buckets based on path names
+/// Metrics divided into buckets based on path names
 struct Namespaced(HashMap<String, i64>);
+
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum MetricsError {
+    #[error("Unable to encode metrics: {0}")]
+    EncodeFailed(#[from] std::fmt::Error),
+
+    #[error("Error occured while getting a value from database: {0}")]
+    DBError(#[from] sqlx::Error),
+
+    #[error("Error converting value to integer: {0}")]
+    ConversionFailed(#[from] std::num::TryFromIntError),
+}
+
+impl IntoResponse for MetricsError {
+    fn into_response(self) -> axum::response::Response {
+        tracing::error!(endpoint =%PATH, "Metrics failed: {self}");
+        (StatusCode::INTERNAL_SERVER_ERROR, self).into_response()
+    }
+}
 
 fn trim_key(input: (&String, &i64)) -> (String, i64) {
     let key = input.0.trim_end_matches('/');
@@ -112,26 +131,8 @@ fn record_metrics(metrics: &Namespaced, family: Family<Vec<(String, String)>, Ga
     });
 }
 
-#[derive(thiserror::Error, Debug)]
-pub(crate) enum MetricsError {
-    #[error("Unable to encode metrics: {0}")]
-    EncodeFailed(#[from] std::fmt::Error),
-    #[error("Error occured while getting a value from database: {0}")]
-    DBError(#[from] sqlx::Error),
-    #[error("Error converting value to integer: {0}")]
-    ConversionFailed(#[from] std::num::TryFromIntError),
-}
-
-impl IntoResponse for MetricsError {
-    fn into_response(self) -> axum::response::Response {
-        tracing::error!(endpoint =%PATH, "Metrics failed: {self}");
-        (StatusCode::INTERNAL_SERVER_ERROR, self).into_response()
-    }
-}
-
 #[cfg(test)]
 mod test {
-
     use super::*;
 
     #[test]

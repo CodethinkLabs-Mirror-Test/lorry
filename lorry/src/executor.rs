@@ -1,9 +1,7 @@
-use std::path::Path;
-
-use async_trait::async_trait;
-use url::Url;
-
 use crate::comms::Job;
+use async_trait::async_trait;
+use std::path::Path;
+use url::Url;
 use workerlib::{try_mirror, Error, MirrorStatus};
 
 /// Params passed into the runner
@@ -14,9 +12,9 @@ pub struct Params<'a> {
     pub mirror_settings: &'a workerlib::Arguments,
 }
 
-#[async_trait::async_trait]
 /// Executor is responsible for executing mirroring operations from within a
 /// worker thread.
+#[async_trait::async_trait]
 pub trait Executor {
     /// Run the Lorry job returning any failure that happened during the
     /// mirroring operation.

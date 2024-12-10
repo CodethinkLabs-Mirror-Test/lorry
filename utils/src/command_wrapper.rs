@@ -1,5 +1,7 @@
-use std::{ffi::OsStr, path::Path};
+//! Command builder that supplies deaults to reduce verbosity of git calls
+//!
 
+use std::{ffi::OsStr, path::Path};
 use thiserror::Error;
 use tokio::process::Command;
 use tracing::debug;
@@ -23,7 +25,7 @@ pub enum CommandExecutionError {
 }
 
 impl CommandExecutionError {
-    /// return the underlying process status code if applicable
+    /// Return the underlying process status code if applicable
     pub fn status(&self) -> Option<i32> {
         if let CommandExecutionError::CommandError {
             command: _,
@@ -38,33 +40,37 @@ impl CommandExecutionError {
     }
 }
 
-///This is a wrapper around the std::Command struct that just allows us to write commands less verbosely by supplying the defaults implicitly (i.e setting up the STDOUT/ERR)
-/// as well as debug information and handing out and err in a more convenient tuple.
+/// This is a wrapper around the `std::Command` struct that just allows us to
+/// write commands less verbosely by supplying the defaults implicitly (i.e
+/// setting up the STDOUT/STDERR) as well as debug information and handing out
+/// and err in a more convenient tuple.
 pub struct CommandBuilder {
     internal: Command,
 }
 
 impl CommandBuilder {
-    ///Creates a new Command builder that will call the given program
+    /// Creates a new Command builder that will call the given program
     pub fn new<A: AsRef<OsStr>>(cmd: A) -> CommandBuilder {
         let mut cmd = Command::new(cmd);
         cmd.kill_on_drop(true);
         CommandBuilder { internal: cmd }
     }
 
-    ///Appends an argument to the command
+    /// Appends an argument to the command
     pub fn arg<A: AsRef<OsStr>>(mut self, arg: A) -> CommandBuilder {
         self.internal.arg(arg);
         self
     }
 
-    ///Appends asequence of arguments to the command
+    /// Appends asequence of arguments to the command
     pub fn args<A: AsRef<OsStr>>(mut self, args: &[A]) -> CommandBuilder {
         self.internal.args(args);
         self
     }
 
-    ///Sets enviroment variables for the process the command will execute in. Each pair in the argument array is the name and value to which to sdet each enviroment variable.
+    /// Sets enviroment variables for the process the command will execute in.
+    /// Each pair in the argument array is the name:value of each enviroment
+    /// variable.
     pub fn env<A: AsRef<OsStr>>(mut self, env: &[(A, A)]) -> CommandBuilder {
         for (key, val) in env {
             self.internal.env(key, val);
@@ -72,7 +78,10 @@ impl CommandBuilder {
         self
     }
 
-    ///Executes the built process in the given directory. Takes no STDIN and runs to completion. If the command succeeds, returns the programs STDOUT and STDERR.
+    /// Executes the built process in the given directory. Takes no STDIN and
+    /// runs to completion. If the command succeeds, returns the programs
+    /// STDOUT and STDERR.
+    ///
     /// Also logs that the command was run and the results to debug.
     pub async fn execute<P: AsRef<Path>>(
         mut self,

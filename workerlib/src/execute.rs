@@ -1,5 +1,7 @@
-use std::path::Path;
+//! Execute internal commands
+//!
 
+use std::path::Path;
 pub use tokio::process::Command;
 
 /// Error encountered when shelling out to the git binary for some reason
@@ -23,7 +25,7 @@ pub enum Error {
 }
 
 impl Error {
-    /// return the underlying process status code if applicable
+    /// Return the underlying process status code if applicable
     pub fn status(&self) -> Option<i32> {
         if let Error::CommandError {
             command: _,

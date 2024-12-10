@@ -1,6 +1,8 @@
-use std::fmt::Display;
+//! Helper utility that can redact sensitive strings common in Lorry
+//!
 
 use fancy_regex::Regex;
+use std::fmt::Display;
 use std::sync::OnceLock;
 
 fn get_expressions() -> &'static Vec<Regex> {
@@ -8,7 +10,7 @@ fn get_expressions() -> &'static Vec<Regex> {
     EXPRESSIONS.get_or_init(|| vec![Regex::new(r##"glpat-[0-9a-zA-Z\-_]*"##).unwrap()])
 }
 
-/// redact removes any known sensitive strings from the input and replaces them
+/// Removes any known sensitive strings from the input and replaces them
 /// with LORRY_REDACTED
 pub fn redact(input: &impl Display) -> String {
     let mut copy = input.to_string();

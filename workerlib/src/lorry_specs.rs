@@ -1,7 +1,9 @@
-use std::collections::BTreeMap;
+//! Representation of `.lorry` specification files
+//!
 
 use relative_path::RelativePathBuf;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// The contents of a single .lorry configuration file
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -29,8 +31,10 @@ pub struct SingleLorry {
 
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
+
     #[deprecated]
     pub refspecs: Option<Vec<String>>,
+
     pub ref_patterns: Option<Vec<String>>,
     pub ignore_patterns: Option<Vec<String>>,
     pub lfs: Option<bool>,
@@ -41,9 +45,10 @@ pub struct SingleLorry {
 pub struct MultipleRawFiles {
     pub urls: Vec<RawFileURLMapping>,
 
-    //TODO should this be per file or per-entry?
+    // TODO should this be per file or per-entry?
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
+
     pub gc: Option<GCOptions>,
 }
 
@@ -63,16 +68,16 @@ impl MultipleRawFiles {
     }
 }
 
-fn trivially_true() -> bool {
-    true
-}
-
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct RawFileURLMapping {
     #[serde(default = "empty_relative_path")]
     pub destination: RelativePathBuf,
     pub url: url::Url,
     pub sha256sum: Option<String>,
+}
+
+fn trivially_true() -> bool {
+    true
 }
 
 fn empty_relative_path() -> RelativePathBuf {

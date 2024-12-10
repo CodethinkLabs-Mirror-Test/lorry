@@ -1,18 +1,16 @@
-use std::error::Error as StdError;
-use std::sync::Arc;
-use std::time::Duration;
-
-use tokio::sync::mpsc::{channel, Sender};
-use tokio::sync::Mutex;
-use tokio::task::spawn;
-use tokio::time::{sleep, Instant};
-use work_queue::LocalQueue;
-
 use crate::comms::{Job, JobId};
 use crate::executor::{Executor, Params as ExecutorParams};
 use crate::scheduler::CHANNEL_TIMEOUT_MS;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
+use std::error::Error as StdError;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::mpsc::{channel, Sender};
+use tokio::sync::Mutex;
+use tokio::task::spawn;
+use tokio::time::{sleep, Instant};
+use work_queue::LocalQueue;
 use workerlib::{Error, MirrorStatus};
 
 /// State of a given thread, can only be busy or idle.
@@ -20,6 +18,7 @@ use workerlib::{Error, MirrorStatus};
 pub enum State {
     /// JobId the thread is currently processing
     Busy((String, JobId)),
+
     Idle,
 }
 
@@ -34,13 +33,14 @@ pub struct JobReady(pub LorryEntry, pub Sender<JobAccepted>);
 
 #[allow(dead_code)]
 pub struct JobAccepted(pub ThreadId, pub LorryEntry, pub Sender<Job>);
+
 /// A message to indicate the status of a particular job as returned from a
 /// worker thread.
 pub struct JobResult(pub ThreadId, pub Job, pub Result<MirrorStatus, Error>);
 
-#[async_trait::async_trait]
 /// Runner is responsible for executing mirroring operations from within a
 /// worker thread.
+#[async_trait::async_trait]
 pub trait Worker: Send + Sync {
     /// Run the Lorry job returning any failure that happened during the
     /// mirroring operation.
@@ -57,17 +57,22 @@ pub struct DefaultWorker<E>
 where
     E: Executor + Clone + Send + Sync + 'static,
 {
-    /// unique thread id
+    /// Unique thread ID
     pub thread_id: ThreadId,
-    /// static runner implementation, typically just DefaultRunner
+
+    /// Static runner implementation, typically just DefaultRunner
     pub runner: Arc<Mutex<Box<E>>>,
-    /// settings passed into workerlib
+
+    /// Settings passed into workerlib
     pub mirror_settings: workerlib::Arguments,
-    /// used to construct URLs that pass into workerlib
+
+    /// Used to construct URLs that pass into workerlib
     pub url_builder: UrlBuilder,
-    /// interval used to poll for jobs from the queue within the worker thread
+
+    /// Interval used to poll for jobs from the queue within the worker thread
     pub polling_interval: Duration,
-    /// channel to send results from the worker back to the scheduler
+
+    /// Channel to send results from the worker back to the scheduler
     pub result_ch: Sender<JobResult>,
 }
 
@@ -79,8 +84,9 @@ where
     async fn work(self, mut queue: LocalJobQueue) -> Result<(), Box<dyn StdError>> {
         loop {
             if let Some(message) = queue.pop() {
-                // global timeout where if it is exceeded we will kill the
+                // Global timeout where if it is exceeded we will kill the
                 // underlying job.
+                //
                 // TODO: individual mirrors should be able to specify this too.
                 let timeout = Duration::from_secs(message.0.lorry_timeout.0 as u64);
                 let now = Instant::now();
@@ -158,7 +164,6 @@ where
                         }
                     };
                 });
-
                 'handle_loop: while !handle.is_finished() {
                     if now.elapsed() >= timeout {
                         tracing::warn!(
@@ -202,17 +207,13 @@ where
 
 #[cfg(test)]
 mod tests {
-
+    use super::*;
+    use crate::comms::{Interval, JobExitStatus, JobFinishedResults, LorryPath, TimeStamp};
     use async_trait::async_trait;
-
     use tokio::sync::mpsc::channel;
     use url::Url;
     use work_queue::Queue;
     use workerlib::{lorry_specs::SingleLorry, LorrySpec};
-
-    use crate::comms::{Interval, JobExitStatus, JobFinishedResults, LorryPath, TimeStamp};
-
-    use super::*;
 
     #[derive(Clone)]
     struct NoopRunner;

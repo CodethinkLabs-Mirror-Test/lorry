@@ -55,7 +55,6 @@ impl UrlBuilder {
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
 
     #[test]

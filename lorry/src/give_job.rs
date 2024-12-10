@@ -1,5 +1,3 @@
-use std::error::Error as StdError;
-
 use crate::comms;
 use crate::comms::Job;
 use crate::downstream;
@@ -13,51 +11,7 @@ use crate::state_db::StateDatabase;
 use crate::web::ControllerSettings;
 use crate::worker::JobResult;
 use async_trait::async_trait;
-
-/// issue a job for the given lorry
-pub async fn issue_job(
-    db: &state_db::StateDatabase,
-    lorry_row: state_db::LorryEntry,
-    app_settings: &ControllerSettings,
-) -> Result<comms::Job, JobGivingError> {
-    let path = lorry_row.path;
-    // TODO: Due to the desired statelessness of the Lorry controller there is
-    // no way to infer the default branch of a given mirror because we would
-    // have to reach out either to the mirror on disk or the remote repository.
-    //
-    // Wire up the worker side to detect the HEAD of the mirror and then
-    // configure it here. Although the current use case is that of a single
-    // process with full Gitlab access there are security considerations once
-    // split between controllers and workers.
-    app_settings
-        .downstream
-        .prepare_repo(
-            &path,
-            downstream::RepoMetadata {
-                head: None,
-                description: Some(format!("Mirror: {}", lorry_row.lorry_name)),
-            },
-        )
-        .await
-        .map_err(|e| JobGivingError::PreparingDownstreamError(e, path.clone()))?;
-    let new_job_id = db
-        .issue(
-            &path.to_string(),
-            &app_settings.hostname,
-            app_settings.current_pid,
-        )
-        .await
-        .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
-    Ok(comms::Job {
-        lorry_name: lorry_row.lorry_name,
-        lorry_spec: lorry_row.lorry_spec,
-        id: comms::JobId(new_job_id),
-        path,
-        purge_cutoff: lorry_row.purge_before,
-        insecure: app_settings.downstream.insecure(),
-        mirror_server_base_url: app_settings.downstream.mirror_base_url(),
-    })
-}
+use std::error::Error as StdError;
 
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum JobGivingError {
@@ -150,4 +104,49 @@ impl JobPoller for DBPoller {
         self.0.reset().await?;
         Ok(())
     }
+}
+
+/// Issue a job for the given Lorry
+pub async fn issue_job(
+    db: &state_db::StateDatabase,
+    lorry_row: state_db::LorryEntry,
+    app_settings: &ControllerSettings,
+) -> Result<comms::Job, JobGivingError> {
+    let path = lorry_row.path;
+    // TODO: Due to the desired statelessness of the Lorry controller there is
+    // no way to infer the default branch of a given mirror because we would
+    // have to reach out either to the mirror on disk or the remote repository.
+    //
+    // Wire up the worker side to detect the HEAD of the mirror and then
+    // configure it here. Although the current use case is that of a single
+    // process with full Gitlab access there are security considerations once
+    // split between controllers and workers.
+    app_settings
+        .downstream
+        .prepare_repo(
+            &path,
+            downstream::RepoMetadata {
+                head: None,
+                description: Some(format!("Mirror: {}", lorry_row.lorry_name)),
+            },
+        )
+        .await
+        .map_err(|e| JobGivingError::PreparingDownstreamError(e, path.clone()))?;
+    let new_job_id = db
+        .issue(
+            &path.to_string(),
+            &app_settings.hostname,
+            app_settings.current_pid,
+        )
+        .await
+        .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
+    Ok(comms::Job {
+        lorry_name: lorry_row.lorry_name,
+        lorry_spec: lorry_row.lorry_spec,
+        id: comms::JobId(new_job_id),
+        path,
+        purge_cutoff: lorry_row.purge_before,
+        insecure: app_settings.downstream.insecure(),
+        mirror_server_base_url: app_settings.downstream.mirror_base_url(),
+    })
 }

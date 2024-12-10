@@ -1,9 +1,8 @@
-use askama::Template;
-use axum::extract::State;
-
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
 use crate::worker::State as WorkerState;
+use askama::Template;
+use axum::extract::State;
 
 pub type Thread = (String, String, Option<(String, i64)>);
 
