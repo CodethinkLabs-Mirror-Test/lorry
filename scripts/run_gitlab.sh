@@ -1,6 +1,5 @@
 #!/usr/bin/env sh
 # Simple script to launch a local instance of Gitlab via podman
-# TODO: Make this callable from distributed/tests/common/mod.rs
 set -e
 
 GITLAB_VERSION="17.2.2-ce.0"
@@ -17,9 +16,9 @@ mkdir -p "$GITLAB_HOME/logs"
 mkdir -p "$GITLAB_HOME/data"
 
 make_config() {
-  printf "external_url \'http://127.0.0.1:%s\';" "$GITLAB_HTTP_PORT"
-  printf "gitlab_rails[\'lfs_enabled\'] = true;" 
-  printf "nginx[\'listen_port\'] = %s" "$GITLAB_HTTP_PORT"
+  printf "external_url \"http://127.0.0.1:%s\";" "$GITLAB_HTTP_PORT"
+  printf "gitlab_rails[\"lfs_enabled\"] = true;"
+  printf "nginx[\"listen_port\"] = %s" "$GITLAB_HTTP_PORT"
 }
 
 $DOCKER run --rm -ti \
