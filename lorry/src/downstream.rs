@@ -23,7 +23,10 @@ impl Downstream {
                 .prepare_repo(repo_path, metadata)
                 .await
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>),
-            Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await,
+            Downstream::Local(l) => l
+                .prepare_repo(repo_path, metadata)
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>),
         }
     }
 
