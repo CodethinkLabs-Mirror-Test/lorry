@@ -1,6 +1,14 @@
 use futures::StreamExt;
 use futures::TryStreamExt;
+use gitlab::api::groups::CreateGroupBuilderError;
+use gitlab::api::groups::GroupBuilderError;
+use gitlab::api::projects::repository::branches::CreateBranchBuilderError;
+use gitlab::api::projects::CreateProjectBuilderError;
+use gitlab::api::projects::EditProjectBuilderError;
+use gitlab::api::projects::ProjectBuilderError;
+use gitlab::api::ApiError;
 use gitlab::api::AsyncQuery;
+use gitlab::RestError;
 use url::Url;
 
 use crate::comms;
@@ -28,6 +36,33 @@ mod types {
 
     #[derive(Deserialize)]
     pub struct RepoBranch {}
+}
+
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum PrepareRepoError {
+    #[error("Project path contains less than two components: This would attempt to create a project outside a group.")]
+    ProjectPathTooShort,
+
+    #[error("Failure preparing project builder: {0}")]
+    GitlabProjectBuilder(#[from] ProjectBuilderError),
+
+    #[error("Failure preparing create branch builder: {0}")]
+    GitlabCreateBranchBuilder(#[from] CreateBranchBuilderError),
+
+    #[error("Failure preparing create project builder: {0}")]
+    GitlabCreateProjectBuilder(#[from] CreateProjectBuilderError),
+
+    #[error("Failure preparing edit project builder: {0}")]
+    GitlabEditProjectBuilder(#[from] EditProjectBuilderError),
+
+    #[error("Failure preparing create group builder: {0}")]
+    GitlabCreateGroupBuilder(#[from] CreateGroupBuilderError),
+
+    #[error("Failure preparing group builder: {0}")]
+    GitlabGroupBuilder(#[from] GroupBuilderError),
+
+    #[error("Failure in API: {0}")]
+    GitlabApi(#[from] ApiError<RestError>),
 }
 
 #[derive(Clone, Debug)]
@@ -61,12 +96,11 @@ impl GitLabDownstream {
         &self,
         repo_path: &comms::LorryPath,
         metadata: downstream::RepoMetadata,
-    ) -> Result<(), Box<dyn std::error::Error + Send>> {
+    ) -> Result<(), PrepareRepoError> {
         match gitlab::api::projects::Project::builder()
             .project(repo_path)
             .build()
-            .report(format!("building project {repo_path}"))
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+            .report(format!("building project {repo_path}"))?
             .query_async(&self.gitlab_instance)
             .await
             .report(format!("querying project {repo_path}"))
@@ -172,8 +206,7 @@ impl GitLabDownstream {
 
                 if path_components.len() < 2 {
                     tracing::error!("Project path {repo_path} is too short!");
-                    return Err(Box::new(PrepareRepoError::ProjectPathTooShort)
-                        as Box<dyn std::error::Error + Send>);
+                    return Err(PrepareRepoError::ProjectPathTooShort);
                 }
 
                 let namespace_id = self.create_parent_groups(&path_components).await?;
@@ -182,8 +215,7 @@ impl GitLabDownstream {
                         gitlab::api::projects::Project::builder()
                             .project(repo_path)
                             .build()
-                            .report(format!("building project for get {repo_path}"))
-                            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                            .report(format!("building project for get {repo_path}"))?
                             .query_async(&self.gitlab_instance)
                             .await
                             .report(format!("getting project {repo_path}"));
@@ -206,8 +238,7 @@ impl GitLabDownstream {
                                     .project(repo_path)
                                     .branch(&head)
                                     .build()
-                                    .report(format!("build createbranch for new project {repo_path}:{head}"))
-                                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                                    .report(format!("build createbranch for new project {repo_path}:{head}"))?
                                     .query_async(&self.gitlab_instance)
                                     .await
                                     .report(format!("run createbranch for new project {repo_path}:{head}"))
@@ -228,16 +259,14 @@ impl GitLabDownstream {
 
                             b
                                 .build()
-                                .report(format!("build createproject for new project {repo_path}"))
-                                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                                .report(format!("build createproject for new project {repo_path}"))?
                                 .query_async(&self.gitlab_instance)
                                 .await
                                 .report(format!("run createproject for new project {repo_path}"))
                         }
                     }
                 }
-                .report(format!("acquire created project {repo_path}"))
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+                .report(format!("acquire created project {repo_path}"))?;
 
                 tracing::info!("Created {} project in local Gitlab.", repo_path);
                 let _: types::Project = gitlab::api::projects::EditProject::builder()
@@ -250,12 +279,10 @@ impl GitLabDownstream {
                     .wiki_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .snippets_access_level(gitlab::api::projects::FeatureAccessLevel::Disabled)
                     .build()
-                    .report(format!("building editproject for {repo_path}"))
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                    .report(format!("building editproject for {repo_path}"))?
                     .query_async(&self.gitlab_instance)
                     .await
-                    .report(format!("Running editproject for {repo_path}"))
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+                    .report(format!("Running editproject for {repo_path}"))?;
 
                 tracing::info!("Set up fully {} project in local Gitlab.", repo_path);
                 Ok(())
@@ -268,14 +295,14 @@ impl GitLabDownstream {
     async fn create_parent_groups(
         &self,
         path_components: &[&str],
-    ) -> Result<types::GroupId, Box<dyn std::error::Error + Send>> {
+    ) -> Result<types::GroupId, PrepareRepoError> {
         struct InnerGroup {
             full_path: String,
             id: types::GroupId,
         }
 
         let r = futures::stream::iter(path_components[0..(path_components.len() - 1)].iter())
-            .map(Ok::<_, Box<dyn std::error::Error + Send>>)
+            .map(Ok::<_, PrepareRepoError>)
             .try_fold(
                 InnerGroup {
                     full_path: "".to_string(),
@@ -294,8 +321,7 @@ impl GitLabDownstream {
                     let group: InnerGroup = match gitlab::api::groups::Group::builder()
                         .group(group_path.as_str())
                         .build()
-                        .report(format!("building group get for {group_path}"))
-                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?
+                        .report(format!("building group get for {group_path}"))?
                         .query_async(&self.gitlab_instance)
                         .await
                         .report(format!("running group get for {group_path}"))
@@ -325,15 +351,11 @@ impl GitLabDownstream {
                                     b.visibility(self.downstream_visibility);
 
                                     b.build()
-                                        .report(format!("Building creategroup for {group_name}"))
-                                        .map_err(|e| {
-                                            Box::new(e) as Box<dyn std::error::Error + Send>
-                                        })?
+                                        .report(format!("Building creategroup for {group_name}"))?
                                         .query_async(&self.gitlab_instance)
                                         .await
                                         .report(format!("Running creategroup for {group_name}"))
-                                }
-                                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+                                }?;
 
                                 Ok(InnerGroup {
                                     full_path: r.full_path,
@@ -346,11 +368,10 @@ impl GitLabDownstream {
                                     "Got some other critical error:{e}. Debug form: {:?}",
                                     e
                                 );
-                                Err(Box::new(e))
+                                Err(e)
                             }
                         },
-                    }
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+                    }?;
 
                     Ok(group)
                 },
@@ -360,12 +381,6 @@ impl GitLabDownstream {
 
         Ok(r)
     }
-}
-
-#[derive(thiserror::Error, Debug)]
-enum PrepareRepoError {
-    #[error("Project path contains less than two components: This would attempt to create a project outside a group.")]
-    ProjectPathTooShort,
 }
 
 #[cfg(test)]
