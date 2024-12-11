@@ -2,6 +2,8 @@
 
 use crate::comms;
 use crate::hosts;
+use crate::hosts::gitlab::PrepareRepoError;
+use crate::hosts::local::PrepareLocalRepoError;
 use url::Url;
 
 /// Connection to a downstream host.
@@ -11,23 +13,27 @@ pub enum Downstream {
     Local(hosts::local::LocalDownstream),
 }
 
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum DownstreamError {
+    #[error("Failure preparing Gitlab repo: {0}")]
+    PrepareGitlabRepo(#[from] PrepareRepoError),
+
+    #[error("Failure preparing local repo: {0}")]
+    PrepareLocalRepo(#[from] PrepareLocalRepoError),
+}
+
 impl Downstream {
     /// Create the target git repository for a minion to mirror to.
     pub async fn prepare_repo(
         &self,
         repo_path: &comms::LorryPath,
         metadata: RepoMetadata,
-    ) -> Result<(), Box<dyn std::error::Error + Send>> {
+    ) -> Result<(), DownstreamError> {
         match self {
-            Downstream::GitLab(g) => g
-                .prepare_repo(repo_path, metadata)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>),
-            Downstream::Local(l) => l
-                .prepare_repo(repo_path, metadata)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>),
+            Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata).await?,
+            Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await?,
         }
+        Ok(())
     }
 
     pub(crate) fn mirror_base_url(&self) -> Url {
