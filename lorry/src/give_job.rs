@@ -3,6 +3,7 @@ use std::error::Error as StdError;
 use crate::comms;
 use crate::comms::Job;
 use crate::downstream;
+use crate::downstream::DownstreamError;
 use crate::scheduler::JobPoller;
 use crate::scheduler::Recorder;
 use crate::state_db;
@@ -64,7 +65,7 @@ pub(crate) enum JobGivingError {
     DBOperationErrorDuringIssue(sqlx::Error, comms::LorryPath),
 
     #[error("Failed to prepare downstream repo")]
-    PreparingDownstreamError(Box<dyn std::error::Error + Send>, comms::LorryPath),
+    PreparingDownstreamError(DownstreamError, comms::LorryPath),
 }
 
 /// Adapter for recording jobs into the Lorry state database
