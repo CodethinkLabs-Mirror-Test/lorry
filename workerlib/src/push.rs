@@ -1,37 +1,39 @@
-use std::{path::Path, sync::OnceLock};
-
-use fancy_regex::Regex;
-use tokio::process::Command;
+//! /// Helper command builder for pushing mirrors downstream
+//!
 
 use crate::execute::CommandBuilder;
 use crate::PushRefs;
-
-fn get_match_regex() -> &'static Regex {
-    static EXPRESSIONS: OnceLock<Regex> = OnceLock::new();
-    EXPRESSIONS.get_or_init(|| Regex::new(r##"(?<=\s)(\S+)"##).unwrap())
-}
+use fancy_regex::Regex;
+use std::{path::Path, sync::OnceLock};
+use tokio::process::Command;
 
 /// Push the contents of a mirror directory into the downstream
 pub struct Push<'a> {
     pub url: &'a url::Url,
-    // ref that should be pushed
+
+    // Git ref that should be pushed
     pub ref_names: Vec<&'a str>,
-    // path to the global git configuration file
+
+    // Path to the global git configuration file
     pub config_path: &'a Path,
 }
 
 impl Push<'_> {
-    /// parse the output of stdout from the push command to determine which
-    /// branches succeeded and which ones failed
+    /// Parse the output of `stdout` from the `git push` command to determine
+    /// which branches succeeded and which ones failed
     ///
     /// Example output:
+    /// ```txt
     /// To http://127.0.0.1:9999/root/repo-a.git
     /// =       refs/heads/a:refs/heads/a       [up to date]
     /// =       refs/heads/asdf:refs/heads/asdf [up to date]
     /// !       refs/heads/main:refs/heads/main [rejected] (non-fast-forward)
     /// Done
+    /// ```
     ///
-    /// git-push porcelain flag documentation (see man git-push)
+    /// `git push --porcelain <flag>` documentation (see `man git-push`)
+    ///
+    /// ```txt
     /// A single character indicating the status of the ref:
     ///       (space)
     ///           for a successfully pushed fast-forward;
@@ -45,6 +47,7 @@ impl Push<'_> {
     ///           for a ref that was rejected or failed to push; and
     ///       =
     ///           for a ref that was up to date and did not need pushing.
+    /// ```
 
     pub fn parse_output(output: &str) -> Result<PushRefs, String> {
         tracing::debug!("Parsing push output: {}", output);
@@ -105,9 +108,13 @@ impl CommandBuilder for Push<'_> {
     }
 }
 
+fn get_match_regex() -> &'static Regex {
+    static EXPRESSIONS: OnceLock<Regex> = OnceLock::new();
+    EXPRESSIONS.get_or_init(|| Regex::new(r##"(?<=\s)(\S+)"##).unwrap())
+}
+
 #[cfg(test)]
 mod test {
-
     use super::*;
 
     const STDOUT_TEST_CASE_1: &str = r#"

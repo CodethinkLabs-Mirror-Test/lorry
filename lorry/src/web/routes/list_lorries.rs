@@ -1,16 +1,56 @@
-use axum::{extract::State, http::StatusCode, Json};
+//! Give a list of all lorries, as well as status information, such as the last run results, or the mirroring interval.
 
 use crate::{comms, state_db, web::ControllerSettings, web::ControllerState};
+use axum::{extract::State, http::StatusCode, Json};
 
 /// Path to the endpoint to list mirror status
 pub const PATH: &str = "/1.0/list-lorries";
+
+// TODO why am I copying around a struct nigh-identical to LorryEntry... largely becuase I haven't committed to which fields should or should not be shown so I guess I'll just show all of them!
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+pub struct LorryResult {
+    pub path: comms::LorryPath,
+    pub name: String,
+    pub spec: workerlib::LorrySpec,
+    pub running_job: Option<i64>,
+    pub last_run: comms::TimeStamp,
+    pub interval: comms::Interval,
+    pub lorry_timeout: comms::Interval,
+    pub last_run_results: comms::JobExitStatus,
+    pub last_run_output: Option<String>, // TODO this is rather tied to last_run results, try to fold them together. We can't just add a Srting field to `comms::JobExitStatus` because that would mean the minion has to send its log inside the output field; but the logs are *partial* so it's a little counter to the intention of what this type means
+    pub purge_before: comms::TimeStamp,
+}
+
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum ListAllLorriesAsJsonError {
+    #[error("Error occurred during database operation")]
+    DBError(#[from] sqlx::Error),
+}
+
+impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
+    fn into_response(self) -> axum::response::Response {
+        let (status, err_msg) = match self {
+            ListAllLorriesAsJsonError::DBError(e) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Database operation getting the jobs failed: {:?}", e),
+            ),
+        };
+
+        // TODO is it worth logging this error to the database?
+        // Firstly, it's not critical to operation.
+        // Secondly, the only possible error is a DB error, so odds are the write will fail too.
+        tracing::error!(endpoint = %PATH, "Error at listing all lorries: {}", err_msg);
+
+        (status, err_msg).into_response()
+    }
+}
 
 #[tracing::instrument(skip_all)]
 async fn get_all_lorries(
     db: &state_db::StateDatabase,
     _app_settings: ControllerSettings,
 ) -> Result<Vec<LorryResult>, sqlx::Error> {
-    //let now = db.get_current_time().await;
+    // let now = db.get_current_time().await;
     Ok(db
         .get_all_lorries_info()
         .await?
@@ -39,43 +79,4 @@ pub(crate) async fn list_all_lorries(
         .await
         .map_err(ListAllLorriesAsJsonError::DBError)
         .map(Json::from)
-}
-
-#[derive(thiserror::Error, Debug)]
-pub(crate) enum ListAllLorriesAsJsonError {
-    #[error("Error occurred during database operation")]
-    DBError(#[from] sqlx::Error),
-}
-
-impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
-    fn into_response(self) -> axum::response::Response {
-        let (status, err_msg) = match self {
-            ListAllLorriesAsJsonError::DBError(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Database operation getting the jobs failed: {:?}", e),
-            ),
-        };
-
-        //TODO is it worth logging this error to the database?
-        //Firstly, it's not critical to operation.
-        //Secondly, the only possible error is a DB error, so odds are the write will fail too.
-        tracing::error!(endpoint = %PATH, "Error at listing all lorries: {}", err_msg);
-
-        (status, err_msg).into_response()
-    }
-}
-
-//TODO why am I copying around a struct nigh-identical to LorryEntry... largely becuase I haven't committed to which fields should or should not be shown so I guess I'll just show all of them!
-#[derive(serde::Serialize, serde::Deserialize, Debug)]
-pub struct LorryResult {
-    pub path: comms::LorryPath,
-    pub name: String,
-    pub spec: workerlib::LorrySpec,
-    pub running_job: Option<i64>,
-    pub last_run: comms::TimeStamp,
-    pub interval: comms::Interval,
-    pub lorry_timeout: comms::Interval,
-    pub last_run_results: comms::JobExitStatus,
-    pub last_run_output: Option<String>, //TODO this is rather tied to last_run results, try to fold them together. We can't just add a Srting field to `comms::JobExitStatus` because that would mean the minion has to send its log inside the output field; but the logs are *partial* so it's a little counter to the intention of what this type means
-    pub purge_before: comms::TimeStamp,
 }

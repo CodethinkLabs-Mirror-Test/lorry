@@ -1,15 +1,16 @@
-use std::fmt::Display;
-
 use serde::{Deserialize, Serialize};
+use std::fmt::Display;
 use url::Url;
 
-#[derive(Serialize, Deserialize, Debug)]
 /// Sent by the worker to the controller to inform on the status of its current job
+#[derive(Serialize, Deserialize, Debug)]
 pub struct StatusUpdate {
     /// Which job is the minion carrying out?
     pub job_id: JobId,
+
     /// Are we informing the controller that the job was finished, and if so, what the exit code was.
     pub exit_status: JobExitStatus,
+
     /// Any error message encountered by the worker
     pub error_message: Option<String>,
 }
@@ -18,7 +19,7 @@ pub struct StatusUpdate {
 /// with some exit status, and disk usage value.
 #[derive(Serialize, Deserialize, PartialEq, Copy, Clone, Debug)]
 pub enum JobExitStatus {
-    Finished(JobFinishedResults), //TODO perhaps this could further be broken into a Success and Failure tuple
+    Finished(JobFinishedResults), // TODO perhaps this could further be broken into a Success and Failure tuple
     Running,
 }
 
@@ -40,26 +41,30 @@ pub struct DiskUsage(i64);
 /// Sent by the worker to the controller to request a new job, if one exists
 #[derive(Serialize, Deserialize, Debug)]
 pub struct JobRequest {
-    pub host: String, //TODO not sure if this should be OsString or what...
+    pub host: String, // TODO not sure if this should be OsString or what...
     pub pid: u32,
 }
 
 /// Sent by the controller to the worker to specify the job the worker should work on
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Job {
-    //The text of the job, this would be the contents of the .lorry file
+    // The text of the job, this would be the contents of the .lorry file
     pub lorry_name: String,
+
     pub lorry_spec: workerlib::LorrySpec,
     pub id: JobId,
     pub path: LorryPath,
-    pub purge_cutoff: TimeStamp, //If the working copies were mirrored before this date, delete them
+
+    // If the working copies were mirrored before this date, delete them
+    pub purge_cutoff: TimeStamp,
+
     // It may even make sense to pre-calculate the location of the downstream git repo, rather than just pass along
     // the base URL. We have all the information to do so server-side, and would simplify the client.
     pub insecure: Option<bool>,
     pub mirror_server_base_url: Url,
 }
 
-//Represents the partial file path that identifies a lorry spec; i.e by the relative upstream path it will be mirrored to.
+// Represents the partial file path that identifies a lorry spec; i.e by the relative upstream path it will be mirrored to.
 #[derive(
     Serialize, Deserialize, Debug, Clone, sqlx::Type, PartialEq, PartialOrd, Eq, Ord, Hash,
 )]
@@ -85,6 +90,7 @@ impl LorryPath {
     pub fn new(s: String) -> Self {
         LorryPath(s)
     }
+
     pub fn components(&self) -> Vec<&str> {
         self.0.split('/').collect::<Vec<_>>()
     }
@@ -137,11 +143,11 @@ impl std::ops::Sub for TimeStamp {
     }
 }
 
+// TODO might it make sense to replace this with inbuilt Duration type?
 #[derive(Copy, Clone, sqlx::Type, Debug, sqlx::FromRow, PartialEq, PartialOrd)]
-//TODO might even make sens to replace this with inbuilt Duration type?
 #[sqlx(transparent)]
-
 pub struct Interval(pub i64);
+
 impl Interval {
     pub fn new(now: i64) -> Self {
         Self(now)
@@ -186,7 +192,7 @@ impl Serialize for Interval {
     where
         S: serde::Serializer,
     {
-        //TODO could simplify the seconds into minutes and hours but that's complex and not strictly needed
+        // TODO could simplify the seconds into minutes and hours but that's complex and not strictly needed
         (iso8601::Duration::YMDHMS {
             year: 0,
             month: 0,

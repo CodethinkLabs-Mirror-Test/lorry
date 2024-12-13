@@ -1,11 +1,9 @@
-use std::{path::PathBuf, sync::Arc, sync::Mutex};
-
 use axum::{
     routing::{get, post},
     Router,
 };
-
 use prometheus_client::{metrics::family::Family, metrics::gauge::Gauge, registry::Registry};
+use std::{path::PathBuf, sync::Arc, sync::Mutex};
 
 pub mod error;
 pub mod filters;
@@ -15,8 +13,8 @@ use crate::downstream::Downstream;
 use crate::scheduler::Tracker;
 use crate::state_db::StateDatabase;
 
-#[derive(Clone)]
 /// Global controller state object used across the web application
+#[derive(Clone)]
 pub struct ControllerState {
     db: Arc<StateDatabase>,
     app_settings: ControllerSettings,
@@ -26,9 +24,11 @@ pub struct ControllerState {
     total_lorries_errors: Gauge,
     total_lorries_successful: Gauge,
     total_lorries_degraded: Gauge,
-    // same as the lorries above but split into namespaces to allow custom
+
+    // Same as the lorries above but split into namespaces to allow custom
     // alert rules for specific "groups".
     total_lorries_errors_namespaced: Family<Vec<(String, String)>, Gauge>,
+
     total_lorries_successful_namespaced: Family<Vec<(String, String)>, Gauge>,
     total_lorries_degraded_namespaced: Family<Vec<(String, String)>, Gauge>,
 }
@@ -44,25 +44,30 @@ pub struct ControllerComponents {
 pub struct ControllerSettings {
     /// Representation of some connection to the host of the downstream git mirrors. This could be git forge instance, a local filesystem, or something else.
     /// This is responsible for creating the downstream git mirrors for worker instances to mirror to.
-    pub downstream: Downstream, //TODO as it stands, we open a session (say, of a gitlab connection) and hold it while the program runs, rather than only opening and closing when needed. Is this the best practice to follow?
+    pub downstream: Downstream, // TODO as it stands, we open a session (say, of a gitlab connection) and hold it while the program runs, rather than only opening and closing when needed. Is this the best practice to follow?
 
     /// When the server updates its configuration, it does so by mirroring the config repository into this folder.
     pub configuration_directory: PathBuf,
+
     /// If provided the configuration will be cloned from the URL into the
     /// configuration_directory otherwise lorry configuration will be read
     /// directly from the configuration_directory.
     pub confgit_url: Option<String>,
+
     /// Inspect the branch with this name when pulling in `confgit_url` for configuration files.
     pub confgit_branch: String,
-    /// hostname of this system as resolved at startup
+
+    /// Hostname of this system as resolved at startup
     pub hostname: String,
-    /// the currently running process id
+
+    /// The currently running process ID
     pub current_pid: u32,
-    /// depth at which to expose namespaced metrics
+
+    /// Depth at which to expose namespaced metrics
     pub namespace_depth: usize,
 }
 
-//TODO should DB setup be here? perhaps passed in? This breaking up just really exists for testing puposes anyway...
+// TODO: Should DB setup be here? Perhaps passed in? This breaking up just really exists for testing puposes anyway...
 /// Constructs the components of a fully-functioning controller system.
 /// * `db_url` - connect to a database at this location as the backing store. Currently, this can only handle SQLite database files.
 /// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration of the mirrors;

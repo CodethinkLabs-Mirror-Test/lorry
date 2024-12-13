@@ -2,11 +2,10 @@
 //! Currently this just means checking the DB connection is alive, but should be expanded if
 //! more subsystems are added at a later date.
 
+use crate::web::ControllerState;
 use axum::{extract::State, http::StatusCode, response::IntoResponse};
 
-use crate::web::ControllerState;
-
-///Path to the health check endpoint
+/// Path to the health check endpoint
 pub const PATH: &str = "/1.0/health-check";
 
 /// Check that all the components of the controller are working properly
@@ -34,8 +33,8 @@ impl IntoResponse for HealthError {
                 format!("Problem with database connection: {:?}", e),
             ),
         };
-
-        tracing::error!(endpoint =%PATH, "Health check failed: {}", err_msg); // does it actually make sense to do this, given it will try ot log to DB and... fail?
+        // TODO: Does it actually make sense to do this, given it will try ot log to DB and... fail?
+        tracing::error!(endpoint =%PATH, "Health check failed: {}", err_msg);
 
         (status, err_msg).into_response()
     }

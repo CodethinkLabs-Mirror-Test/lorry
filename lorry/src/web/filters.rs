@@ -1,9 +1,8 @@
-use std::fmt::Display;
-
 use askama::{Error, Result};
 use chrono::{DateTime, Utc};
+use std::fmt::Display;
 
-// apparently these exist in nightly rust?
+// Apparently these exist in nightly rust?
 const SECOND: i64 = 1;
 const MINUTE: i64 = SECOND * 60;
 const HOUR: i64 = MINUTE * 60;
@@ -19,7 +18,7 @@ fn pluralize(value: i64) -> String {
     }
 }
 
-// convert number of a seconds into a friendly string, e.g.
+// Convert number of a seconds into a friendly string, e.g.
 // recently, 1s ago, 1m ago, 1h ago, 1d ago, 1mo ago, 1y ago
 fn friendly(seconds: i64) -> String {
     let message: String;

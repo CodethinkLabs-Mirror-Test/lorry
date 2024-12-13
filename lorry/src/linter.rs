@@ -1,17 +1,17 @@
-use std::{collections::BTreeMap, fmt::Display, path::Path};
-
-use workerlib::LorrySpec;
-
 use crate::read_config::ReadConfigError;
+use std::{collections::BTreeMap, fmt::Display, path::Path};
+use workerlib::LorrySpec;
 
 #[derive(thiserror::Error, Debug)]
 pub enum LinterError {
     /// Indicates something went wrong loading the mirror specifications
     #[error("Configuration Error: {0}")]
     Config(#[from] ReadConfigError),
+
     /// Indicates the configuration has a raw file specified twice
     #[error("Duplicate Raw Files: {0}:\n{1:?}")]
     DuplicateRawFiles(String, LorrySpec),
+
     /// Indicates the configuration has a git mirror specified twice
     #[error("Duplicate Git Mirror: {0}:\n{1:?}")]
     DuplicateGitMirrors(String, LorrySpec),
@@ -102,7 +102,6 @@ impl<'a> Linter<'a> {
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
     use std::{fs::write, path::Path};
 

@@ -1,9 +1,13 @@
+use crate::comms::Job;
+use crate::executor::Executor;
+use crate::state_db::LorryEntry;
+use crate::url_builder::UrlBuilder;
+use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
+use async_trait::async_trait;
 use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::sync::{Arc, RwLock};
 use std::thread::available_parallelism;
-
-use async_trait::async_trait;
 use thiserror::Error;
 use tokio::sync::mpsc::error::SendTimeoutError;
 use tokio::sync::mpsc::{channel, Receiver};
@@ -12,13 +16,49 @@ use tokio::task::{spawn, JoinHandle};
 use tokio::time::{self, Duration};
 use tokio_util::sync::CancellationToken;
 use work_queue::{LocalQueue, Queue};
-
-use crate::comms::Job;
-use crate::executor::Executor;
-use crate::state_db::LorryEntry;
-use crate::url_builder::UrlBuilder;
-use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
 use workerlib::Arguments;
+
+/// Maximum amount of time sending a message on a channel can wait until it
+/// causes a panic and the scheduler shuts down.
+pub const CHANNEL_TIMEOUT_MS: u64 = 900;
+
+/// Globally readable object that records the status of each running thread for
+/// display in the Lorry web UI.
+pub type Tracker = Arc<RwLock<HashMap<ThreadId, State>>>;
+
+/// Scheduler component that runs in a separate thread
+pub type Component<T> = Arc<Mutex<Box<T>>>;
+
+#[derive(Error, Debug)]
+pub enum SchedulerError {
+    #[error("job recorder error: {0}")]
+    Recorder(String),
+
+    #[error("job polling error: {0}")]
+    Polling(String),
+
+    #[error("config polling error: {0}")]
+    Configuration(String),
+
+    #[error("channel timeout: {0}")]
+    Timeout(#[from] Box<SendTimeoutError<Job>>),
+}
+
+struct Timing {
+    poller_interval: Duration,
+    config_reader_interval: Duration,
+    worker_interval: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            poller_interval: Duration::from_millis(800),
+            config_reader_interval: Duration::from_millis(5000),
+            worker_interval: Duration::from_millis(1500),
+        }
+    }
+}
 
 // TODO: This can be reworked so that a CancellationToken is referenced to a respective JoinHandle but for now I see no reason to add this
 pub struct ShutdownHandle {
@@ -46,39 +86,29 @@ impl ShutdownHandle {
     }
 }
 
-/// Maximum amount of time sending a message on a channel can wait until it
-/// causes a panic and the scheduler shuts down.
-pub const CHANNEL_TIMEOUT_MS: u64 = 900;
-
-/// Globally readable object that records the status of each running thread for
-/// display in the Lorry web UI.
-pub type Tracker = Arc<RwLock<HashMap<ThreadId, State>>>;
-
-/// create a new tracker
+/// Create a new tracker
 pub fn tracker() -> Tracker {
     Arc::new(RwLock::new(HashMap::new()))
 }
 
-/// scheduler component that runs in a separate thread
-pub type Component<T> = Arc<Mutex<Box<T>>>;
-
-/// create a new component that can be accessed across threads
+/// Create a new component that can be accessed across threads
 pub fn component<T>(t: T) -> Component<T> {
     Arc::new(Mutex::new(Box::new(t)))
 }
 
-/// responsible for checking for new lorries to run as jobs
+/// Responsible for checking for new lorries to run as jobs
 #[async_trait]
 pub trait JobPoller: Send + 'static {
-    /// return the next available lorry to run from the database
+    /// Return the next available lorry to run from the database
     async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>>;
-    /// allocate a job to be ran by an available worker
+
+    /// Allocate a job to be ran by an available worker
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>>;
 
     async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>>;
 }
 
-/// job poller that runs at a set interval
+/// Job poller that runs at a set interval
 struct IntervalJobPoller<T>
 where
     T: JobPoller + Send + 'static,
@@ -137,13 +167,13 @@ where
     }
 }
 
-/// responsible for saving job results into a persistent store like a database
+/// Responsible for saving job results into a persistent store like a database
 #[async_trait]
 pub trait Recorder: Send + 'static {
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>>;
 }
 
-/// wraps around a recorder and updates it as soon as it receives a result
+/// Wraps around a recorder and updates it as soon as it receives a result
 struct FixedRecorder<T>
 where
     T: Recorder + Send + 'static,
@@ -178,16 +208,16 @@ where
     }
 }
 
-/// responsble for periodically polling lorry configuration and updating the
+/// Responsble for periodically polling lorry configuration and updating the
 /// database
 #[async_trait]
 pub trait ConfigReader: Send + 'static {
-    /// read the configuration from the file system or remote git repository
+    /// Read the configuration from the file system or remote git repository
     /// and update the database to reflect the most recent config
     async fn read(&self) -> Result<(), Box<dyn StdError>>;
 }
 
-/// read the configuration at a specified interval
+/// Read the configuration at a specified interval
 pub struct IntervalConfigReader<T>
 where
     T: ConfigReader + Send + 'static,
@@ -210,34 +240,6 @@ where
                 .await
                 .map_err(|e| SchedulerError::Configuration(e.to_string()))?;
             interval.tick().await;
-        }
-    }
-}
-
-#[derive(Error, Debug)]
-pub enum SchedulerError {
-    #[error("job recorder error: {0}")]
-    Recorder(String),
-    #[error("job polling error: {0}")]
-    Polling(String),
-    #[error("config polling error: {0}")]
-    Configuration(String),
-    #[error("channel timeout: {0}")]
-    Timeout(#[from] Box<SendTimeoutError<Job>>),
-}
-
-struct Timing {
-    poller_interval: Duration,
-    config_reader_interval: Duration,
-    worker_interval: Duration,
-}
-
-impl Default for Timing {
-    fn default() -> Self {
-        Timing {
-            poller_interval: Duration::from_millis(800),
-            config_reader_interval: Duration::from_millis(5000),
-            worker_interval: Duration::from_millis(1500),
         }
     }
 }
@@ -272,43 +274,43 @@ pub struct Builder {
 
 #[allow(dead_code)]
 impl Builder {
-    /// username of the downstream git forge
+    /// Username of the downstream git forge
     pub fn username(mut self, username: &str) -> Self {
         self.url_builder.username = Some(username.to_string());
         self
     }
 
-    /// hostname of the downstream git forge
+    /// Hostname of the downstream git forge
     pub fn hostname(mut self, hostname: &str) -> Self {
         self.url_builder.hostname = Some(hostname.to_string());
         self
     }
 
-    /// private access token for downstream git forge
+    /// Private Access Token (PAT) for downstream git forge
     pub fn private_token(mut self, token: &str) -> Self {
         self.url_builder.private_token = Some(token.to_string());
         self
     }
 
-    /// number of worker threads to spawn
+    /// Number of worker threads to spawn
     pub fn threads(mut self, n_threads: usize) -> Self {
         self.settings.threads = n_threads;
         self
     }
 
-    /// queue size for each underlying worker thread
+    /// Queue size for each underlying worker thread
     pub fn local_queue_size(mut self, size: u16) -> Self {
         self.settings.local_queue_size = size;
         self
     }
 
-    /// time between checking for new jobs in the database
+    /// Time between checking for new jobs in the database
     pub fn poller_interval(mut self, duration: Duration) -> Self {
         self.timing.poller_interval = duration;
         self
     }
 
-    /// interval between attempts to refresh the remote (or local) configuration
+    /// Interval between attempts to refresh the remote (or local) configuration
     pub fn config_reader_interval(mut self, duration: Duration) -> Self {
         self.timing.config_reader_interval = duration;
         self
@@ -328,7 +330,7 @@ impl Builder {
         C: ConfigReader + Send + 'static,
         E: Executor + Clone + Send + Sync + 'static,
     {
-        // work stealing queue passed to each thread bound worker
+        // Work stealing queue passed to each thread bound worker
         let queue = Queue::<JobReady>::new(self.settings.threads, self.settings.local_queue_size);
         let (result_tx, result_rx) = channel::<JobResult>(self.settings.threads * 4);
 
@@ -483,17 +485,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    use crate::comms::{Interval, JobExitStatus, JobId, LorryPath, TimeStamp};
+    use crate::executor::{Executor, Params};
     use async_trait::async_trait;
-
     use tokio::sync::mpsc::{channel, Sender};
     use tokio::time::sleep;
     use url::Url;
     use workerlib::{lorry_specs::SingleLorry, LorrySpec};
-
-    use crate::comms::{Interval, JobExitStatus, JobId, LorryPath, TimeStamp};
-
-    use crate::executor::{Executor, Params};
     use workerlib::{Error, MirrorStatus, PushRefs};
 
     #[derive(Clone, Default)]

@@ -1,8 +1,5 @@
-use std::collections::BTreeMap;
-use std::fmt::{Debug, Display};
-use std::fs::File;
-use std::path::Path;
-use std::{io, io::Error as IoError};
+//! Responsible for importing files into the file system for LFS backed mirrors
+//!
 
 use crate::download::FileDownloadError;
 use crate::Arguments;
@@ -10,9 +7,13 @@ use crate::{
     download::download_file,
     lorry_specs::{MultipleRawFiles, RawFileURLMapping},
 };
-
 use relative_path::{Component, RelativePathBuf};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fmt::{Debug, Display};
+use std::fs::File;
+use std::path::Path;
+use std::{io, io::Error as IoError};
 use walkdir::{Error as WalkDirError, WalkDir};
 
 /// List of files to ignore when deleting data from the working directory
@@ -22,16 +23,21 @@ const IGNORE_FILES: &[&str] = &[".gitattributes"];
 pub enum Error {
     #[error("Download error: {0}")]
     Download(#[from] FileDownloadError),
+
     #[error("FS error: {0}")]
     FS(#[from] WalkDirError),
+
     #[error("IO Error: {0}")]
     Io(#[from] IoError),
+
     #[error("Filename cannot be inferred from path: {0}")]
     InvalidFileName(String),
+
     /// Parent paths e.g. a/b/../../../../etc/passwd are prohibited since they
     /// could escape the working directory of the improter.
     #[error("Parent paths are prohibited: {0}")]
     ParentPathsProhibited(String),
+
     #[error("Sha256sum does not match:\n{file_name}\n{expected} != {actual}")]
     Sha256Sum {
         file_name: String,
@@ -99,6 +105,7 @@ impl Debug for FileTree {
 
 /// FileTrees is considered equal when both trees contain the same files based
 /// on name only.
+///
 /// TODO: We need to implement SHA verification here as well
 impl PartialEq for FileTree {
     fn eq(&self, other: &Self) -> bool {
@@ -235,10 +242,14 @@ impl Importer {
     /// in the configuration but not on the file system are downloaded. Files
     /// which are present in both the configuration and file system are assumed
     /// to be up to date.
+    ///
     /// FIXME: See the last sentence above.
+    ///
     /// FIXME: No file verification via hashing is currently performed.
+    ///
     /// FIXME: This operation is single threaded and one slow host will cause
     /// the entire operation to hang.
+    ///
     /// NOTE: Empty directories are ignored since they're ignored in Git.
     pub async fn ensure(self, work_dir: &Path, args: &Arguments) -> Result<bool, Error> {
         let current_tree = FileTree::from_path(work_dir)?;
@@ -330,17 +341,15 @@ impl Importer {
 
 #[cfg(test)]
 mod tests {
-
-    use std::path::Path;
-
     use super::*;
-
-    use crate::lorry_specs::RawFileURLMapping;
 
     use mockito::Server;
     use relative_path::RelativePathBuf;
+    use std::path::Path;
     use tempfile::tempdir;
     use url::Url;
+
+    use crate::lorry_specs::RawFileURLMapping;
 
     #[test]
     pub fn test_importer_file_tree() {
@@ -388,10 +397,11 @@ mod tests {
         .is_err_and(|e| matches!(e, Error::ParentPathsProhibited(_))))
     }
 
-    ///
     /// Desired file file structure within the repository is:
+    /// ```txt
     /// test/content-1.txt
     /// a/b/content-2.txt
+    /// ```
     #[tokio::test]
     pub async fn test_importer_empty_dir() {
         let mut server = Server::new_async().await;
@@ -451,10 +461,11 @@ mod tests {
         assert!(content_2 == "content-2");
     }
 
-    ///
     /// Desired file file structure within the repository is:
+    /// ```text
     /// test/content-1.txt
     /// a/b/content-2.txt
+    /// ```
     #[tokio::test]
     pub async fn test_importer_invalid_sha256sum() {
         let mut server = Server::new_async().await;
@@ -553,11 +564,15 @@ mod tests {
     }
 
     /// Desired file file structure within the repository is:
+    /// ```txt
     /// test/content-1.txt
     /// a/b/content-2.txt
+    /// ```
     ///
     /// The initial content of the repository is:
+    /// ```txt
     /// excess-file.txt
+    /// ```
     #[tokio::test]
     pub async fn test_importer_excess_files() {
         let mut server = Server::new_async().await;
@@ -610,7 +625,7 @@ mod tests {
             .await
             .unwrap());
 
-        // both content URLs must have been accessed
+        // Both content URLs must have been accessed
         content_url_1.assert_async().await;
         content_url_2.assert_async().await;
 
@@ -668,7 +683,7 @@ mod tests {
         std::fs::create_dir_all(excess_file_path.parent().unwrap()).unwrap();
         std::fs::write(&excess_file_path, b"content-2").unwrap();
 
-        // this file should not be considered
+        // This file should not be considered
         let git_attributes_file_path = tmp_dir.join(".gitattributes");
         std::fs::create_dir_all(git_attributes_file_path.parent().unwrap()).unwrap();
         std::fs::write(&git_attributes_file_path, b"attributes content").unwrap();

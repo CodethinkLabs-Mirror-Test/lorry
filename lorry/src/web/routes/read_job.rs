@@ -1,14 +1,17 @@
-use askama::Template;
-use axum::extract::{Path, State};
-
 use crate::state_db::models::JobStatus;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
+use askama::Template;
+use axum::extract::{Path, State};
 
-/// return a nicely formatted ref result with only the part at the end.
-/// example original line:
+/// Return a nicely formatted ref result with only the part at the end.
+///
+/// Example original line:
+///
+/// ```text
 /// refs/tags/v2.0.0-rc.1:refs/tags/v2.0.0-rc.1     [up to date]
 /// output: [up to date]
+/// ```
 fn clean_message(msg: &str) -> String {
     let mut cleaned = String::default();
     let mut split = msg.split('\t');

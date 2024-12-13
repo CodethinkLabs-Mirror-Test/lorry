@@ -1,3 +1,5 @@
+use crate::comms;
+use crate::downstream;
 use futures::StreamExt;
 use futures::TryStreamExt;
 use gitlab::api::groups::CreateGroupBuilderError;
@@ -11,10 +13,7 @@ use gitlab::api::AsyncQuery;
 use gitlab::RestError;
 use url::Url;
 
-use crate::comms;
-use crate::downstream;
-
-/// implements minimal structs needed to construct projects and group
+/// Implements minimal structs needed to construct projects and group
 /// namespaces in downstream gitlab.
 mod types {
     use serde::Deserialize;
@@ -65,14 +64,6 @@ pub(crate) enum PrepareRepoError {
     GitlabApi(#[from] ApiError<RestError>),
 }
 
-#[derive(Clone, Debug)]
-pub struct GitLabDownstream {
-    pub downstream_visibility: gitlab::api::common::VisibilityLevel,
-    pub gitlab_instance: gitlab::AsyncGitlab,
-    pub git_url: Url,
-    pub insecure: bool,
-}
-
 trait GitlabErrorReport {
     fn report(self, why: impl Into<String>) -> Self;
 }
@@ -88,6 +79,14 @@ where
         }
         self
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct GitLabDownstream {
+    pub downstream_visibility: gitlab::api::common::VisibilityLevel,
+    pub gitlab_instance: gitlab::AsyncGitlab,
+    pub git_url: Url,
+    pub insecure: bool,
 }
 
 impl GitLabDownstream {
@@ -125,7 +124,8 @@ impl GitLabDownstream {
                                     .report(format!(
                                         "running editproject for {repo_path}: {new_description}"
                                     ))
-                                    // handle errors by reporting and continuing on; updating project description is not critical!
+                                    // Handle errors by reporting and continuing on; updating
+                                    // project description is not critical!
                                     .map_or_else(
                                         |e| {
                                             tracing::warn!(
@@ -147,7 +147,7 @@ impl GitLabDownstream {
                 if project.default_branch.is_some() {
                     if metadata.head != project.default_branch && metadata.head.is_some() {
                         let new_head = metadata.head.unwrap();
-                        //create the branch in case it does not already exist
+                        // Create the branch in case it does not already exist
 
                         match gitlab::api::projects::repository::branches::CreateBranch::builder()
                             .project(repo_path)
@@ -188,14 +188,18 @@ impl GitLabDownstream {
                         }
                         Ok(())
                     } else {
-                        // Either the downstream and upstream defrault brnaches agree, which is good, we don't need to do anything
-                        // Or, the upstream default branch is not set. I have no idea what would cause that but I guess we'll just chug along anyway
-                        //TODO seriously what would that case mean? Is it even possible?
+                        // Either the downstream and upstream defrault brnaches agree, which is good,
+                        // we don't need to do anything. Or, the upstream default branch is not set.
+                        // I have no idea what would cause that but I guess we'll just chug along anyway
+                        //
+                        // TODO: Seriously what would that case mean? Is it even possible?
                         Ok(())
                     }
                 } else {
-                    //the downstream has no default branch. That's OK, that should just mean we haven't pulled from upstream yet. Once we do that we'll get a default branch.
-                    // So we return OK on the basis that we're about to pull to the downstream, which will shouldn't be obstructed by this fact, and will fix it
+                    // The downstream has no default branch. That's OK, that should just mean we
+                    // haven't pulled from upstream yet. Once we do that we'll get a default branch.
+                    // So we return OK on the basis that we're about to pull to the downstream,
+                    // which will shouldn't be obstructed by this fact, and will fix it
                     Ok(())
                 }
             }
@@ -228,11 +232,11 @@ impl GitLabDownstream {
                                 .namespace_id(namespace_id.0);
                             b.path(*(path_components.last().unwrap()));
 
-                            //TODO perhaps supply worker::DEFAULT_BRANCH_NAME if metadata.head is None? But that would not line up with the upstream...
-                            //TODO we need to create a branch befor we set it as default!
+                            // TODO perhaps supply worker::DEFAULT_BRANCH_NAME if metadata.head is None? But that would not line up with the upstream...
+                            // TODO we need to create a branch befor we set it as default!
 
                             if let Some(head) = metadata.head {
-                                //create the branch before we set it as default, or we'll get an error
+                                // Create the branch before we set it as default, or we'll get an error
                                 let _: Option<types::RepoBranch> =
                                 gitlab::api::projects::repository::branches::CreateBranch::builder()
                                     .project(repo_path)
@@ -307,8 +311,8 @@ impl GitLabDownstream {
                 InnerGroup {
                     full_path: "".to_string(),
                     id: types::GroupId(0),
-                }, //These are dummy placeholder values that will be replaced in the first iteration of the fold.
-                //TODO THIS IS STILL A GUARD VALUE THOUGH FIX IT UP TO BE CLEARER
+                }, // These are dummy placeholder values that will be replaced in the first iteration of the fold.
+                // TODO THIS IS STILL A GUARD VALUE THOUGH FIX IT UP TO BE CLEARER
                 |parent_group: InnerGroup, &group_name| async move {
                     let group_path = if parent_group.full_path.is_empty() {
                         group_name.to_string()

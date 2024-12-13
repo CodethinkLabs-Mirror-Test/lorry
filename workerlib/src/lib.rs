@@ -1,52 +1,30 @@
-/// Arguments used across all worker operations
+//! This is the workerlib crate
+//!
+
 mod arguments;
-
-/// Module used to download raw files from the internet and mirror them into
-/// a working directory.
 mod download;
-
-/// Fetch git sources into a workspace
-mod fetch;
-
-///Representation of `.lorry` specification files
-pub mod lorry_specs;
-
-/// Responsible for importing files into the file system for LFS backed mirrors
-mod importer;
-
-/// Wrapper for running low level git commands and initializing the underlying
-/// mirror cache directory on a per-mirror basis
-pub mod workspace;
-
-/// Configure the global settings of all git-binary based operations.
-pub mod git_config;
-
-/// Execute internal commands
 pub mod execute;
-
-/// Helper wrapper for mirroring arbitrary raw files into an LFS backed remote
-/// downstream repository.
-mod raw_files;
-
-/// Helper command builder for pushing mirrors downstream
+mod fetch;
+pub mod git_config;
+mod importer;
+pub mod lorry_specs;
 mod push;
-
-/// Internal server for various integration tests
-#[cfg(test)]
-mod test_server;
-
-use std::collections::BTreeMap;
+mod raw_files;
+pub mod workspace;
 
 use crate::execute::{execute, Error as ExecutionError};
 pub use arguments::Arguments;
-pub use lorry_specs::extract_lorry_specs;
-pub use lorry_specs::LorrySpec;
-
 use git2::{Error as Libgit2Error, Repository};
 use glob::Pattern;
+pub use lorry_specs::extract_lorry_specs;
+pub use lorry_specs::LorrySpec;
 use lorry_specs::SingleLorry;
+use std::collections::BTreeMap;
 use thiserror::Error;
 use url::Url;
+
+#[cfg(test)]
+mod test_server;
 
 /// Extra header exposed on Git fetch uperations to upstream servers and
 /// push operations on downstream.
@@ -83,8 +61,11 @@ impl Warning {
 }
 
 /// Results of a parsing refs from porcelain git push output
-/// example command:
-/// git push --porcelain origin 'refs/heads/*' 2>/dev/null
+///
+/// Example command:
+/// ```txt
+/// git push --porcelain origin 'refs/heads/*' 2>/dev/null`
+/// ```
 #[derive(Clone, Debug, Default)]
 #[allow(dead_code)]
 pub struct PushRefs(pub Vec<(String, String)>, pub Vec<(String, String)>);
@@ -118,7 +99,7 @@ pub enum Error {
     Fetch(#[from] fetch::Error),
 
     /// Indicates that the job exceeded the time it was allocated in the
-    /// lorry configuration
+    /// Lorry configuration
     #[error("job exceeded the allocated timeout: {seconds}")]
     TimeoutExceeded { seconds: u64 },
 
@@ -191,7 +172,7 @@ pub enum Error {
 }
 
 impl Error {
-    /// return the underlying status code from the error if the error is the
+    /// Return the underlying status code from the error if the error is the
     /// result of an command execution failure otherwise return nothing.
     #[allow(clippy::collapsible_match)]
     pub fn status(&self) -> Option<i32> {
@@ -329,6 +310,7 @@ fn parse_refs(
 }
 
 /// Push a git based mirror to the downstream server
+///
 /// TODO: Add option to use libgit2 for push in addition to pull on git mirrors.
 #[allow(deprecated)]
 async fn push_to_mirror_server(
@@ -342,10 +324,10 @@ async fn push_to_mirror_server(
         let url_to_push_to = url_to_push_to
             .to_file_path()
             .map_err(|_| Error::InvalidPath(url_to_push_to.to_string()))?;
-        //this repo is bieng pushed to the local filesystem
-        //make sure it exists first
+        // This repo is bieng pushed to the local filesystem make sure it
+        // exists first
         if !url_to_push_to.exists() {
-            // TODO: support non-gitlab
+            // TODO: Support non-gitlab
             tracing::info!("Creating local repository: {:?}", url_to_push_to);
             unimplemented!("cannot support local mirror pushing yet");
         }
@@ -416,8 +398,9 @@ async fn push_to_mirror_server(
 }
 
 /// Attempt to mirror a repository from an upstream host into the configured
-/// downstream server. NOTE: The only supported downstream configuration is
-/// currently Gitlab.
+/// downstream server.
+///
+/// NOTE: The only supported downstream configuration is currently Gitlab.
 ///
 /// Rough outline of the order of operations is:
 ///
@@ -519,17 +502,19 @@ pub async fn try_mirror(
             }
             let importer = importer::Importer(raw_files.clone());
             let helper = raw_files::Helper(workspace.clone());
-            // initialize the LFS repository if it hasn't been already creating
+
+            // Initialize the LFS repository if it hasn't been already creating
             // the first commit which enables tracking of everything within.
             helper
                 .initial_commit_if_missing(arguments.git_config_path.as_path())
                 .await?;
-            // download any new raw files
+
+            // Download any new raw files
             let modified = importer
                 .ensure(&workspace.lfs_data_path(), arguments)
                 .await?;
             if modified {
-                // import new data that was just downloaded
+                // Import new data that was just downloaded
                 helper
                     .import_data(arguments.git_config_path.as_path())
                     .await?;

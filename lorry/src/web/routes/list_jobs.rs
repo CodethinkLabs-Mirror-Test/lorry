@@ -1,6 +1,8 @@
-use axum::{extract::State, http::StatusCode, Json};
+//! Give a list of all jobs that have been or are running, as well as status information on them.
+//!
 
 use crate::{comms, state_db, web::ControllerSettings, web::ControllerState};
+use axum::{extract::State, http::StatusCode, Json};
 
 /// Path to the endpoint to display all mirroing job's history
 pub const PATH: &str = "/1.0/list-jobs";
@@ -10,7 +12,7 @@ pub const PATH: &str = "/1.0/list-jobs";
 pub(crate) async fn list_all_jobs(
     State(state): State<ControllerState>,
 ) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
-    //TODO: perhaps pre-sort to put running jobs up top and then sort by date issued?
+    // TODO: perhaps pre-sort to put running jobs up top and then sort by date issued?
     get_all_jobs(&state.db, state.app_settings)
         .await
         .map_err(ListAllJobsAsJsonError::DBError)
@@ -37,7 +39,7 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
     }
 }
 
-// Place holder function that could be used to list jobs with html
+// Placeholder function that could be used to list jobs with html
 #[allow(unused)]
 pub(crate) async fn list_all_jobs_pretty(
     State((db, app_settings)): State<(state_db::StateDatabase, ControllerSettings)>,
@@ -58,6 +60,6 @@ async fn get_all_jobs(
     db: &state_db::StateDatabase,
     _app_settings: ControllerSettings,
 ) -> Result<Vec<JobResult>, sqlx::Error> {
-    //let now = db.get_current_time().await;
+    // let now = db.get_current_time().await;
     db.get_individual_job_records().await
 }

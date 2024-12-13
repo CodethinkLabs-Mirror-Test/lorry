@@ -1,12 +1,11 @@
+use crate::state_db::models::Job;
+use crate::web::ControllerState;
+use crate::web::{error::WebError, filters};
 use askama::Template;
 use axum::{
     extract::{Path, Request, State},
     response::Redirect,
 };
-
-use crate::state_db::models::Job;
-use crate::web::ControllerState;
-use crate::web::{error::WebError, filters};
 
 #[derive(Template)]
 #[template(path = "jobs.html")]

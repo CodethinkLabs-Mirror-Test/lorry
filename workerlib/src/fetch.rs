@@ -1,14 +1,16 @@
-use std::path::Path;
-
-use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
+//! Fetch git sources into a workspace
+//!
 
 use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
+use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
+use std::path::Path;
 use utils::redact::redact;
 
 /// Fetch all refs from the an upstream source into a file system directory
 struct FetchCommand<'a> {
     pub url: &'a url::Url,
-    // path to the global git configuration file
+
+    // Path to the global git configuration file
     pub config_path: &'a Path,
 }
 
@@ -42,12 +44,14 @@ pub enum Error {
     Git(#[from] GitError),
 }
 
-/// mirrors a git repo by pulling down the upstream. Depending on the
-/// configuration it will use libgit2 or the git binary.
+/// Mirrors a git repo by pulling down the upstream. Depending on the
+/// configuration it will use libgit2 or the git binary
 pub struct Fetch<'a> {
     pub git_repo: &'a crate::workspace::Workspace,
+
     // URL of the server being fetched from, must be a git compliant URL
     pub target_url: &'a url::Url,
+
     pub use_git_binary: Option<bool>,
     pub git_config_path: &'a Path,
 }
@@ -114,12 +118,10 @@ impl<'a> Fetch<'a> {
 #[cfg(test)]
 mod test {
     use super::*;
-
-    use tempfile::tempdir;
-
     use crate::git_config::Config;
     use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
     use crate::workspace::Workspace;
+    use tempfile::tempdir;
 
     #[tokio::test]
     async fn test_fetch_git_binary() {

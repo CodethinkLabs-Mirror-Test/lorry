@@ -1,3 +1,6 @@
+//! Internal server for various integration tests
+//!
+
 use std::io::Error as IoError;
 use std::path::Path;
 
@@ -25,6 +28,7 @@ const INITIAL_COMMIT_MESSAGE: &str = "Initial Commit\n\nHello World";
 pub enum Error {
     #[error("IO Error: {0}")]
     IoError(#[from] IoError),
+
     #[error("Failed to setup repository: {0}")]
     GitError(#[from] GitError),
 }

@@ -1,4 +1,7 @@
+use crate::scheduler::ConfigReader;
+use crate::{state_db::StateDatabase, web::ControllerSettings};
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::error::Error as StdError;
 use std::{
@@ -6,33 +9,81 @@ use std::{
     fs::read_to_string,
     path::{Path, PathBuf},
 };
-
-use serde::{Deserialize, Serialize};
 use tracing::error;
 use utils::command_wrapper::CommandBuilder;
-
-use crate::scheduler::ConfigReader;
-use crate::{state_db::StateDatabase, web::ControllerSettings};
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
+
+const CONFIG_FILENAME: &str = "lorry-controller.conf";
+
+/// Rresolved configuration
+pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
 
 #[derive(thiserror::Error, Debug)]
 pub enum ReadConfigError {
     #[error("An error occurred when trying to mirror the upstream configuration git repo")]
     FailedToFetchConfgit(Box<dyn std::error::Error + Send + Sync>),
+
     #[error("An error occurred removing unneeded lorries from config")]
     FailedToRemoveLorries(sqlx::Error),
+
     #[error("Glob Error: {0}")]
     Glob(#[from] glob::GlobError),
+
     #[error("Glob Pattern Invalid: {0}")]
     GlobPattern(#[from] glob::PatternError),
+
     #[error("IO error for file {0:?}: {1}")]
     IOError(PathBuf, std::io::Error),
+
     #[error("Failed to parse specs in {0}: {1}")]
     SpecParse(PathBuf, serde_yaml::Error),
+
     #[error("Failed to read config:\n{}", errors.iter().fold(String::new(), |mut acc, e| {let _ = writeln!(acc, "{e}"); acc}))]
     MultipleReadFails { errors: Vec<ReadConfigError> },
+
     #[error("DB transaction failed: {0}")]
     DBOperationFailed(#[from] sqlx::Error),
+}
+
+// TODO verify that we actually use other types, becuase looking at gnome it seems we don't
+/// Configuration block contained in `lorry-controller.conf`, specifying a set of mirrors
+/// and information about how to run them
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(tag = "type")]
+pub enum Config {
+    #[serde(rename = "lorries")]
+    Lorries(LorryConfig),
+}
+
+/// Configuration block corresponding to a set of lorry mirrors.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct LorryConfig {
+    // TODO give default value of 1 day
+    pub interval: super::comms::Interval,
+
+    pub prefix: String,
+    pub globs: Vec<String>,
+
+    // TODO give default value of 1 day
+    // TODO is this value even used anywhere?
+    // If not, we should drop it from the DB too
+    pub timeout: super::comms::Interval,
+
+    pub lfs: Option<bool>,
+}
+
+/// ConfigPoller waits for new configuration to be loaded from the remote source
+/// and then populates the database accordingly.
+pub struct DBConfigReader(pub StateDatabase, pub ControllerSettings);
+
+#[async_trait]
+impl ConfigReader for DBConfigReader {
+    async fn read(&self) -> Result<(), Box<dyn StdError>> {
+        // TODO: When not using a remote git repository for configuration inotify
+        // style file watching should be used instead of polling.
+        read_config(&self.0, &self.1).await?;
+        Ok(())
+    }
 }
 
 /// Pull configuration from the remote configuration repository and update configuration based on it.
@@ -100,19 +151,21 @@ async fn add_matching_lorries_to_statedb(
         .partition(Result::is_ok);
     tracing::debug!("filenames: {:?}", filenames);
     tracing::debug!("failed to read files: {:?}", errors);
+
     // File names is safe to unwrap now due to partitioning above
     let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
 
-    //TODO sort `filenames` rather than just iterating over it. Then again, is that strictly necessary?
+    // TODO sort `filenames` rather than just iterating over it. Then again, is that strictly necessary?
     let mut lorry_specs = read_spec_files(filenames, l.lfs)?;
+
     tracing::debug!("read lorry specs: {:?}", lorry_specs);
-    //TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
+
+    // TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
     lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
 
     let interval = l.interval;
     let timeout = l.timeout;
     let prefix = &l.prefix;
-
     let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
         let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
 
@@ -179,7 +232,6 @@ fn get_valid_lorry_specs(
     workerlib::extract_lorry_specs(s).map_err(|e| ReadConfigError::SpecParse(filename, e))
 }
 
-const CONFIG_FILENAME: &str = "lorry-controller.conf";
 pub fn read_config_file(configuration_directory: &Path) -> Result<Vec<Config>, ReadConfigError> {
     let filename = configuration_directory.join(CONFIG_FILENAME);
     tracing::debug!("Reading configuration file {:?}", filename);
@@ -200,10 +252,7 @@ pub fn read_config_file(configuration_directory: &Path) -> Result<Vec<Config>, R
     }
 }
 
-/// resolved configuration
-pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
-
-/// resolve the global configuration into all its underlying lorry specs
+/// Resolve the global configuration into all its underlying Lorry specs
 pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigError> {
     let config = read_config_file(configuration_directory)?;
     let mut results: Vec<(Config, BTreeMap<String, LorrySpec>)> = Vec::with_capacity(config.len());
@@ -229,30 +278,6 @@ pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigErr
         }
     }
     Ok(results)
-}
-
-//TODO  verify that we actually use other types, becuase looking at gnome it seems we don't
-/// Configuration block contained in `lorry-controller.conf`, specifying a set of mirrors
-/// and information about how to run them
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(tag = "type")]
-pub enum Config {
-    #[serde(rename = "lorries")]
-    Lorries(LorryConfig),
-}
-
-/// Configuration block corresponding to a set of lorry mirrors.
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct LorryConfig {
-    //TODO give default value of 1 day
-    pub interval: super::comms::Interval,
-    pub prefix: String,
-    pub globs: Vec<String>,
-    //TODO give default value of 1 day
-    //TODO is this value even used anywhere?
-    //If not, we should drop it from the DB too
-    pub timeout: super::comms::Interval,
-    pub lfs: Option<bool>,
 }
 
 #[tracing::instrument(skip_all)]
@@ -331,33 +356,16 @@ async fn git_clone_confgit(
     Ok(())
 }
 
-/// ConfigPoller waits for new configuration to be loaded from the remote source
-/// and then populates the database accordingly.
-pub struct DBConfigReader(pub StateDatabase, pub ControllerSettings);
-
-#[async_trait]
-impl ConfigReader for DBConfigReader {
-    async fn read(&self) -> Result<(), Box<dyn StdError>> {
-        // TODO: When not using a remote git repository for configuration inotify
-        // style file watching should be used instead of polling.
-        read_config(&self.0, &self.1).await?;
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
-
-    use std::fs::{create_dir_all, remove_dir_all, write};
-    use std::io::Write;
-
-    use indoc::indoc;
-    use rand::{distributions::Alphanumeric, thread_rng, Rng};
-    use tempfile::NamedTempFile;
-
     use super::*;
     use crate::downstream::Downstream;
     use crate::hosts::local::LocalDownstream;
+    use indoc::indoc;
+    use rand::{distributions::Alphanumeric, thread_rng, Rng};
+    use std::fs::{create_dir_all, remove_dir_all, write};
+    use std::io::Write;
+    use tempfile::NamedTempFile;
 
     #[test]
     fn test_config_resolve() {

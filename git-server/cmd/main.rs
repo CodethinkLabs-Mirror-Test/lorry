@@ -13,12 +13,15 @@ struct Cli {
     /// Address to listen for connections on
     #[arg(long)]
     address: Option<String>,
+
     /// Logging Level
     #[arg(long)]
     level: Option<Level>,
+
     /// Authentication string user:password
     #[arg(short, long)]
     auth: Option<String>,
+
     /// Directory to serve git repositories from
     workdir: Option<PathBuf>,
 }

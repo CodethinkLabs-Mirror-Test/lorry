@@ -1,11 +1,14 @@
+//! Module used to download raw files from the internet and mirror them into a
+//! working directory.
+//!
+
+use crate::Arguments;
 use std::{
     fs::File,
     io::Write,
     path::{Path, PathBuf},
 };
 use thiserror::Error;
-
-use crate::Arguments;
 
 #[derive(Error, Debug)]
 pub enum FileDownloadError {
@@ -14,6 +17,7 @@ pub enum FileDownloadError {
         source: std::io::Error,
         target: PathBuf,
     },
+
     #[error("Error occurred while setting up CURL")]
     CouldNotSetUpDownload { source: curl::Error, url: String },
 
@@ -105,9 +109,8 @@ pub(crate) async fn download_file(
     }
 
     let file_destination_as_string = file_destination.to_string_lossy();
-    //get the last modified time as UTC
-    //
 
+    // Get the last modified time as UTC
     let url_date = match last_modified_recv_header {
         Some(s) => match chrono::DateTime::parse_from_rfc2822(s.trim()) {
             Ok(dt) => Some(dt),
@@ -120,7 +123,7 @@ pub(crate) async fn download_file(
         None => None,
     }.map(chrono::DateTime::<chrono::Utc>::from);
 
-    //if we could extract the remote file's last modified date, apply it to the local file
+    // If we could extract the remote file's last modified date, apply it to the local file
     match url_date {
         None => Ok(()),
         Some(dt) => {
@@ -131,7 +134,7 @@ pub(crate) async fn download_file(
                     Err(e) => {
                         tracing::debug!("Was unable to set the last modified time from {url} to to file at {file_destination_as_string}. This is not a critical error but will result in incorrect access time metadata. Error: {e}");
                         Ok(())
-                    } //discard an error here; it doesn't matter.
+                    } // Discard an error here; it doesn't matter.
 
                     Ok(()) => Ok(()),
                 }
@@ -142,13 +145,11 @@ pub(crate) async fn download_file(
 
 #[cfg(test)]
 mod test {
+    use super::*;
     use mockito::Server;
     use std::path::Path;
-    use url::Url;
-
-    use super::*;
-
     use tempfile::TempDir;
+    use url::Url;
 
     fn setup(tmp_path: &Path, maximum_redirects: u32) -> Arguments {
         Arguments {
@@ -161,7 +162,7 @@ mod test {
     #[tokio::test]
     async fn test_redirection() {
         let mut server = Server::new_async().await;
-        // return HTTP 301
+        // Return HTTP 301
         server
             .mock("GET", "/redirect")
             .with_status(301)
