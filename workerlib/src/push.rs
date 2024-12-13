@@ -1,4 +1,5 @@
-//! /// Helper command builder for pushing mirrors downstream
+//!
+//! Helper command builder for pushing mirrors downstream
 //!
 
 use crate::execute::CommandBuilder;

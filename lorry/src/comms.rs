@@ -1,3 +1,9 @@
+//!
+//! Defines Jobs and related data types.
+//!
+//! Jobs are run by workers.
+//!
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use url::Url;
 
@@ -32,13 +38,16 @@ pub struct Job {
     // If the working copies were mirrored before this date, delete them
     pub purge_cutoff: TimeStamp,
 
-    // It may even make sense to pre-calculate the location of the downstream git repo, rather than just pass along
-    // the base URL. We have all the information to do so server-side, and would simplify the client.
+    // It may even make sense to pre-calculate the location of the downstream
+    // git repo, rather than just pass along the base URL. We have all the
+    // information to do so server-side, and would simplify the client.
     pub insecure: Option<bool>,
+
     pub mirror_server_base_url: Url,
 }
 
-// Represents the partial file path that identifies a lorry spec; i.e by the relative upstream path it will be mirrored to.
+// Represents the partial file path that identifies a lorry spec; i.e by the
+// relative upstream path it will be mirrored to.
 #[derive(
     Serialize, Deserialize, Debug, Clone, sqlx::Type, PartialEq, PartialOrd, Eq, Ord, Hash,
 )]

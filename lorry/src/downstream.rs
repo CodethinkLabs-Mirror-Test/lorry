@@ -1,5 +1,6 @@
 //!
-//! // TODO the way this is implemented, it might make more sense to use a Trait Object instead of an enum?
+//! Manages the dowstreams used by Lorry2.  This currently means managing the
+//! local GitLab server that mirrors are pushed to.
 //!
 //! // NOTE: Downstream is not a trait because dyn compatability with threads
 //! // would fight against you in ControllerSettings on calling

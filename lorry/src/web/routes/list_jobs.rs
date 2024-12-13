@@ -9,7 +9,7 @@ use axum::{extract::State, http::StatusCode, Json};
 /// Path to the endpoint to display all mirroing job's history
 pub const PATH: &str = "/1.0/list-jobs";
 
-/// Handle a GET request to [PATH]
+/// Handle a GET request to [`PATH`]
 ///
 /// Respond with a list of all the jobs that have ever been run in this
 /// controller's history.

@@ -79,7 +79,7 @@ fn to_namespaces(
     )
 }
 
-/// Handle a GET request to [PATH]
+/// Handle a GET request to [`PATH`]
 ///
 /// Check that all the components of the controller are working properly
 #[tracing::instrument(skip_all)]

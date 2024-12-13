@@ -1,5 +1,5 @@
 //!
-//! Validate Lorry2 config
+//! Validates Lorry2 config
 //!
 //! Examples of the config files are in `/lorry2/example/`
 //!

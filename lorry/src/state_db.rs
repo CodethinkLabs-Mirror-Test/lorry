@@ -1,3 +1,7 @@
+//!
+//! Manages the Lorry database
+//!
+
 use crate::comms;
 use crate::web::routes::list_jobs;
 use serde::Deserialize;
@@ -465,7 +469,7 @@ impl StateDatabase {
         Ok(StateDatabase(pool))
     }
 
-    /// Get all [LorryEntry]s from the DB
+    /// Get all [`LorryEntry`]s from the DB
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
         sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
@@ -543,7 +547,7 @@ ORDER BY
     }
     // NOTE the use of nullability
     // [overrides](https://docs.rs/sqlx/latest/sqlx/macro.query.html#overrides-cheatsheet)
-    /// Get the latest [Job]
+    /// Get the latest [models::Job]
     #[tracing::instrument(skip_all)]
     pub async fn get_latest_job(&self, path: &str) -> Result<models::Job, sqlx::Error> {
         sqlx::query!(
@@ -709,7 +713,8 @@ LIMIT 1
         Ok(None)
     }
 
-    /// Reset any jobs which were recorded as running the last time lorry shutdown
+    /// Set all running jobs as having failed due to an internal error, and set
+    /// all lorries as having not running jobs
     #[tracing::instrument(skip_all)]
     pub(crate) async fn reset(&self) -> Result<u64, sqlx::Error> {
         let mut tx = self.0.begin().await?;
@@ -736,7 +741,7 @@ WHERE running_job IS NOT NULL;
         Ok(result.rows_affected())
     }
 
-    /// Get a single [LorryEntry] using its path
+    /// Get a single [`LorryEntry`] using its path
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_lorry_info(
         &self,
@@ -768,7 +773,9 @@ WHERE running_job IS NOT NULL;
         Ok(ret)
     }
 
-    /// Add a lorry to the DB
+    /// Add a Lorry to the DB.
+    ///
+    /// This is called by `read_config::add_matching_lorries_to_statedb()`
     // TODO maybe these args could be combined into one LorryRow or something?
     #[tracing::instrument(skip_all)]
     pub(crate) async fn add_to_lorries(
@@ -866,7 +873,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             })
     }
 
-    /// Get [JobResults] from DB
+    /// Get `JobResults` from DB
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_individual_job_records(
         &self,

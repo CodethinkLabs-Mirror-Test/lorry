@@ -1,3 +1,7 @@
+//!
+//! Configuration for Lorries (not the Lorry programme)
+//!
+
 use crate::command_wrapper;
 use crate::comms;
 use crate::scheduler::ConfigReader;
@@ -14,11 +18,14 @@ use std::{
 use tracing::error;
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 
+/// The name of the Lorry config file, wherever that may be
 const CONFIG_FILENAME: &str = "lorry-controller.conf";
 
-/// Rresolved configuration
+/// Resolved Lorry configurations (loaded up related config files)
 pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
 
+/// Errors that can be raised when loading Lorry config.  The config might be
+/// local or remote.
 #[derive(thiserror::Error, Debug)]
 pub enum ReadConfigError {
     #[error("An error occurred when trying to mirror the upstream configuration git repo")]
@@ -46,9 +53,10 @@ pub enum ReadConfigError {
     DBOperationFailed(#[from] sqlx::Error),
 }
 
-// TODO verify that we actually use other types, becuase looking at gnome it seems we don't
-/// Configuration block contained in `lorry-controller.conf`, specifying a set of mirrors
-/// and information about how to run them
+// TODO verify that we actually use other types, becuase looking at gnome it
+// seems we don't
+/// Configuration block contained in `lorry-controller.conf`, specifying a set
+/// of mirrors and information about how to run them.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "type")]
 pub enum Config {
@@ -77,7 +85,12 @@ pub struct LorryConfig {
     )]
     pub timeout: std::time::Duration,
 
+    /// Used to create downstream store location.  In the case of GitLab, this
+    /// is used to create the group/subgroup/subgroup/etc
     pub prefix: String,
+
+    /// Globs specifying files in which individual lorry confiurations are
+    /// found
     pub globs: Vec<String>,
     pub lfs: Option<bool>,
 }
@@ -116,7 +129,8 @@ impl ConfigReader for DBConfigReader {
     }
 }
 
-/// Pull configuration from the remote configuration repository and update configuration based on it.
+/// Pull configuration from the remote configuration repository and update
+/// configuration based on it.
 #[tracing::instrument(skip_all)]
 pub async fn read_config(
     db: &StateDatabase,
@@ -139,7 +153,6 @@ pub async fn read_config(
         let added = add_matching_lorries_to_statedb(db, lorry_config, app_settings).await?;
         lorries_to_remove = &lorries_to_remove - &added;
     }
-
     futures::future::join_all(
         lorries_to_remove
             .iter()
@@ -153,6 +166,9 @@ pub async fn read_config(
     Ok(())
 }
 
+/// Load up Lorries into the DB
+///
+/// This is called by [`read_config()`]
 #[tracing::instrument(skip_all)]
 async fn add_matching_lorries_to_statedb(
     db: &StateDatabase,
@@ -163,12 +179,15 @@ async fn add_matching_lorries_to_statedb(
         .globs
         .into_iter()
         .map(|i| {
+            // This may seem a bit circuitous; the rationale is that
+            // CONFIG_FILENAME may have multiple components, so the call to
+            // parent() won't necessarily just pop it off.
             let l = app_settings
                 .configuration_directory
                 .join(CONFIG_FILENAME)
                 .parent()
                 .expect("We should have a parent, we JUST APPENDED SOMETHING TO IT")
-                .join(i); //This may seem a bit circuitous; the rationale is that CONFIG_FILENAME may have multiple components, so the call to parent() won't necessarily just pop it off
+                .join(i);
 
             tracing::debug!("path= {:?}", &l);
             l
@@ -187,7 +206,7 @@ async fn add_matching_lorries_to_statedb(
 
     tracing::debug!("read lorry specs: {:?}", lorry_specs);
 
-    // TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
+    // TODO do we need to sort?
     lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
 
     let interval = lorry_config.interval;
@@ -196,7 +215,7 @@ async fn add_matching_lorries_to_statedb(
     let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
         let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
 
-        let mut b = std::collections::BTreeMap::new();
+        let mut b = BTreeMap::new();
         b.insert(&path, obj);
         let spec = b;
         db.add_to_lorries(&path, &spec, interval, timeout).await?;
@@ -213,6 +232,10 @@ async fn add_matching_lorries_to_statedb(
         .collect::<std::collections::HashSet<_>>())
 }
 
+/// Attempt to extract configurations for many specific Lorries held in the
+/// files passed in
+///
+/// Makes use of [get_valid_lorry_specs] to load each config file
 #[allow(deprecated)]
 pub fn read_spec_files(
     filenames: Vec<PathBuf>,
@@ -251,14 +274,18 @@ pub fn read_spec_files(
     }
 }
 
+/// Attempt to extract the configuration for a specific Lorry from the input
+/// file path
 fn get_valid_lorry_specs(
     filename: PathBuf,
-) -> Result<std::collections::BTreeMap<String, workerlib::LorrySpec>, ReadConfigError> {
+) -> Result<BTreeMap<String, workerlib::LorrySpec>, ReadConfigError> {
     let s = std::fs::read_to_string(&filename)
         .map_err(|e| ReadConfigError::IOError(filename.clone(), e))?;
     workerlib::extract_lorry_specs(s).map_err(|e| ReadConfigError::SpecParse(filename, e))
 }
 
+/// Attempt to read the top level Lorry configuration files (not the
+/// individual configuration files)
 pub fn read_config_file(configuration_directory: &Path) -> Result<Vec<Config>, ReadConfigError> {
     let filename = configuration_directory.join(CONFIG_FILENAME);
     tracing::debug!("Reading configuration file {:?}", filename);
@@ -304,6 +331,7 @@ pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigErr
     Ok(results)
 }
 
+/// Get Lorry configuration from a Git repo
 #[tracing::instrument(skip_all)]
 pub(crate) async fn get_confgit(
     app_settings: &ControllerSettings,
@@ -330,6 +358,8 @@ pub(crate) async fn get_confgit(
     Ok(())
 }
 
+/// Update the Lorry config found in a Git repo (clean and reset from remote -
+/// no cloning)
 #[tracing::instrument(skip_all)]
 async fn update_confgit(
     _config_url: &str,
@@ -359,10 +389,10 @@ async fn update_confgit(
         .args(&["reset", "--hard", &format!("origin/{}", &config_branch)])
         .execute(&confdir)
         .await?;
-
     Ok(())
 }
 
+/// Clone a Git repo that holds Lorry config
 #[tracing::instrument(skip_all)]
 async fn git_clone_confgit(
     config_url: &str,

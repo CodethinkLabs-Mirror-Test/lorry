@@ -1,3 +1,7 @@
+//!
+//! Manage GitLab downstreams.
+//!
+
 use crate::comms;
 use crate::downstream;
 use downstream::Visibility;
@@ -42,6 +46,7 @@ mod types {
     pub struct RepoBranch {}
 }
 
+/// Errors that can arise when trying to prepare a downstream GitLab repo
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum PrepareRepoError {
     #[error("Project path contains less than two components: This would attempt to create a project outside a group.")]
@@ -98,6 +103,7 @@ pub enum TokenSource {
     Path(PathBuf),
 }
 
+/// Information about the downstream GitLab
 #[derive(Clone, Debug)]
 pub struct GitLabDownstream {
     pub downstream_visibility: gitlab::api::common::VisibilityLevel,
@@ -106,6 +112,7 @@ pub struct GitLabDownstream {
     pub insecure: bool,
 }
 
+/// Methods to setup the GitLab downstream ready to receive upstream mirrors
 impl GitLabDownstream {
     pub fn new(
         hostname: Url,
@@ -152,6 +159,8 @@ impl GitLabDownstream {
         }
     }
 
+    /// Setup up downstream GitLab repos into which upstream Git repos and raw
+    /// files can be mirrored
     #[tracing::instrument(skip_all)]
     pub(crate) async fn prepare_repo(
         &self,
@@ -171,7 +180,7 @@ impl GitLabDownstream {
             Ok::<types::Project, _>(project) => {
                 tracing::debug!("Project {repo_path} exists in local GitLab already.");
 
-                //Update the description to match that from the upstream repo, if necessary
+                // Update the description to match that from the upstream repo, if necessary
                 if metadata.description != project.description {
                     if let Some(new_description) = metadata.description {
                         match gitlab::api::projects::EditProject::builder()
@@ -297,7 +306,7 @@ impl GitLabDownstream {
                             b.path(*(path_components.last().unwrap()));
 
                             // TODO perhaps supply worker::DEFAULT_BRANCH_NAME if metadata.head is None? But that would not line up with the upstream...
-                            // TODO we need to create a branch befor we set it as default!
+                            // TODO we need to create a branch before we set it as default!
 
                             if let Some(head) = metadata.head {
                                 // Create the branch before we set it as default, or we'll get an error
@@ -358,7 +367,9 @@ impl GitLabDownstream {
         }
     }
 
-    /// Go through the path components. For each path component, make sure that the respective group exists, to create the full group tree, in preperation for creating a project at the most deeply nested group
+    /// Go through the path components. For each path component, make sure that
+    /// the respective group exists, to create the full group tree, in
+    /// preperation for creating a project at the most deeply nested group
     #[tracing::instrument(skip_all)]
     async fn create_parent_groups(
         &self,

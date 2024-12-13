@@ -1,3 +1,4 @@
+//!
 //! Helper wrapper for mirroring arbitrary raw files into an LFS backed remote
 //! downstream repository.
 //!

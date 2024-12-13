@@ -1,3 +1,4 @@
+//!
 //! Representation of `.lorry` specification files
 //!
 

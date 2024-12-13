@@ -1,3 +1,11 @@
+//!
+//! The Lorry2 scheduler makes use of the Lorry database to schedule the
+//! running of Lorries.
+//!
+//! * Build the scheduler
+//! * Run the scheduler with [`Scheduler.schedule_all()`](Scheduler::schedule_all)
+//!
+
 use crate::comms::Job;
 use crate::executor::Executor;
 use crate::state_db::LorryEntry;
@@ -24,11 +32,15 @@ pub const CHANNEL_TIMEOUT_MS: u64 = 900;
 
 /// Globally readable object that records the status of each running thread for
 /// display in the Lorry web UI.
+///
+/// It indirectly maps [`ThreadId`]s & [`comms::Job`](crate::comms::Job)s to each other.
+// TODO: Is the mapping actually done?
 pub type Tracker = Arc<RwLock<HashMap<ThreadId, State>>>;
 
 /// Scheduler component that runs in a separate thread
 pub type Component<T> = Arc<Mutex<Box<T>>>;
 
+/// Possible scheduling errors
 #[derive(Error, Debug)]
 pub enum SchedulerError {
     #[error("job recorder error: {0}")]
@@ -60,13 +72,19 @@ impl Default for Timing {
     }
 }
 
-// TODO: This can be reworked so that a CancellationToken is referenced to a respective JoinHandle but for now I see no reason to add this
+// TODO: This can be reworked so that a CancellationToken is referenced to a
+// respective JoinHandle but for now I see no reason to add this
 pub struct ShutdownHandle {
     handles: Vec<JoinHandle<()>>,
     cancellation_tokens: Vec<CancellationToken>,
 }
 
 impl ShutdownHandle {
+    /// Shutdown Lorry2
+    ///
+    /// 1. Log the number of running tokio tasks
+    /// 2. Call [`CancellationToken::cancel()`] on each [`CancellationToken`]
+    /// 3. Wait for all tasks to end
     pub async fn shutdown(self) {
         tracing::warn!("shutting down scheduler threads");
         tracing::trace!(
@@ -76,9 +94,7 @@ impl ShutdownHandle {
                 .filter(|handle| !handle.is_finished())
                 .count()
         );
-
         tracing::trace!("cancelling {} tokens", self.cancellation_tokens.len());
-
         self.cancellation_tokens
             .iter()
             .for_each(|token| token.cancel());
@@ -102,62 +118,97 @@ pub trait JobAllocator: Send + 'static {
     /// Return the next available lorry to run from the database
     async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>>;
 
-    /// Allocate a job to be ran by an available worker
+    /// Create a new [`comms::Job`](crate::comms::Job) for the given lorry ([`LorryEntry`])
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>>;
 
     async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>>;
 }
 
 /// Job poller that runs at a set interval
+///
+/// See [`IntervalJobPoller::poll()`]
 struct IntervalJobPoller<T>
 where
     T: JobAllocator + Send + 'static,
 {
+    /// `poller` is a [`Component`]\<T\> where `T` implements [`JobAllocator`]
+    /// (amongst others)
     pub poller: Component<T>,
+
     pub interval: Duration,
+
+    /// `tracker` is a [`Tracker`]
     pub tracker: Tracker,
+
     pub queue: Queue<JobReady>,
 }
 
+/// Implement trait [`JobAllocator`]
 impl<T> IntervalJobPoller<T>
 where
     T: JobAllocator + Send + 'static,
 {
+    /// Check (using [`give_job::DBJobAllocator.next()`]) if there's a
+    /// lorry that is due to be run.  If there is, push it onto the queue and
+    /// wait for a worker to tell us it will do the work the lorry specifies.
+    /// Once the lorry has been accepted by a worker, create a new [`comms::Job`](crate::comms::Job) and
+    /// send it to the worker to run.
     async fn poll(&self) -> Result<(), SchedulerError> {
         let mut interval = time::interval(self.interval);
         let poller = self.poller.lock().await;
         tracing::info!("Initializing job poller");
         loop {
+            // Get a Lorry if one is ready
             if let Some(lorry) = poller
                 .next()
                 .await
                 .map_err(|e| SchedulerError::Polling(e.to_string()))?
             {
                 let lorry_path = lorry.path.clone();
+
+                // Create a channel over which `JobAccepted`s can be sent.  The
+                // transmitter will be used by a worker in `work()`.
                 let (tx, mut rx) = channel::<JobAccepted>(1);
+
+                // Push the ready Lorry onto the global queue, along with the
+                // `JobAccepted` transmitter.  When one of the local queues
+                // empties they can take this JobReady.
                 self.queue.push(JobReady(lorry.clone(), tx));
+
+                // Wait for a worker to pop a `ReadyJob` off the queue, and
+                // send a `JobAccepted` back (i.e. wait to be notified that a
+                // worker is ready to run the job specified by the Lorry
                 let result = rx.recv().await.unwrap();
+
+                // Use the DB to issue/create a new job for the Lorry
                 let job = poller
                     .issue(&lorry)
                     .await
                     .map_err(|e| SchedulerError::Polling(e.to_string()))?;
                 let job_id = job.id;
+
+                // Send the [`comms::Job`](crate::comms::Job) to the worker that just notified us it's ready
+                // to run it
                 result
                     .2
                     .send_timeout(job, Duration::from_millis(CHANNEL_TIMEOUT_MS))
                     .await
                     .map_err(Box::new)?;
-                // record that the thread is now busy
+
+                // Record that the thread is now busy
                 self.tracker
                     .write()
                     .unwrap()
                     .insert(result.0, State::Busy((lorry_path.to_string(), job_id)));
+
+            // If not ready yet, wait interval length of time
             } else {
                 interval.tick().await;
             }
         }
     }
 
+    /// Indirectly run [state_db::StateDatabase.reset()]
     async fn cleanup_db(&self) -> Result<(), SchedulerError> {
         let poller = self.poller.lock().await;
         poller
@@ -187,6 +238,12 @@ impl<T> FixedRecorder<T>
 where
     T: Recorder + Send + 'static,
 {
+    /// Record the exit status (the [`JobResult`]) of a
+    /// [`comms::Job`](crate::comms::Job) into the `state_db`.
+    ///
+    /// A worker calls `.run()` on its runner, which returns once the
+    /// [`comms::Job`](crate::comms::Job) has completed or failed.  That
+    /// success/failed info is immediately sent here to be recorded.
     async fn record(&mut self) -> Result<(), SchedulerError> {
         let recorder = self.recorder.lock().await;
         tracing::info!("Initializing job recorder");
@@ -264,16 +321,16 @@ impl Default for Settings {
     }
 }
 
-/// Configure the job scheduler
+/// Builder for [`Scheduler`]
 #[derive(Default)]
-pub struct Builder {
+pub struct SchedulerBuilder {
     settings: Settings,
     timing: Timing,
     url_builder: UrlBuilder,
 }
 
 #[allow(dead_code)]
-impl Builder {
+impl SchedulerBuilder {
     /// Username of the downstream git forge
     pub fn username(mut self, username: &str) -> Self {
         self.url_builder.username = username.to_string();
@@ -299,6 +356,8 @@ impl Builder {
     }
 
     /// Number of worker threads to spawn
+    ///
+    /// TODO: equal to n_threads in the config (but which n_threads?)
     pub fn threads(mut self, n_threads: usize) -> Self {
         self.settings.threads = n_threads;
         self
@@ -322,6 +381,11 @@ impl Builder {
         self
     }
 
+    /// Build a [`Scheduler`]
+    ///
+    /// This sets up workers and the global and local queues used by them.  It
+    /// also sets up the channel used to pass around [`JobResult`] to record
+    /// the results of jobs run.
     pub fn build<P, R, C, E>(
         self,
         arguments: &Arguments,
@@ -337,13 +401,22 @@ impl Builder {
         E: Executor + Clone + Send + Sync + 'static,
     {
         // Work stealing queue passed to each thread bound worker
+        //
+        // There will be `self.settings.threads` number of [`LocalQueue`]s, and
+        // each one of those local queues will be able to hold
+        // `self.settings.local_queue_size` number of items before any further
+        // [`JobReady`]s overflow into the global queue.
+        //
+        // The default number of [`JobReady`]s a local queue can hold is 32.
         let queue = Queue::<JobReady>::new(self.settings.threads, self.settings.local_queue_size);
+
         let (result_tx, result_rx) = channel::<JobResult>(self.settings.threads * 4);
 
         let tracker = Tracker::new(RwLock::new(HashMap::from_iter(
             (0..self.settings.threads).map(|n| (ThreadId(n), State::Idle)),
         )));
 
+        // Give each worker a [`LocalQueue`]
         let workers: Vec<(LocalQueue<JobReady>, DefaultWorker<E>)> = queue
             .local_queues()
             .enumerate()
@@ -362,14 +435,19 @@ impl Builder {
             })
             .collect();
 
+        // Return the newly built Scheduler.
         Scheduler {
             tracker: tracker.clone(),
+            // The poller takes the queue.
             poller: IntervalJobPoller {
                 poller: Arc::new(Mutex::new(Box::new(poller))),
                 interval: self.timing.allocator_interval,
                 tracker: tracker.clone(),
                 queue,
             },
+            // `recorder.results` holds the receiving end of the
+            // `channel::<JobResult>`.  The transmitting end is used in a
+            // worker's `work()`
             recorder: FixedRecorder {
                 recorder: Arc::new(Mutex::new(Box::new(recorder))),
                 results: result_rx,
@@ -384,6 +462,10 @@ impl Builder {
     }
 }
 
+/// The Lorry scheduler
+///
+/// The Lorry scheduler is built using [`SchedulerBuilder`], and is then run
+/// using [`Scheduler.schedule_all()`](Scheduler::schedule_all) (its only method).
 pub struct Scheduler<P, R, C, E>
 where
     P: JobAllocator + Send + 'static,
@@ -405,11 +487,42 @@ where
     C: ConfigReader + Send + 'static,
     E: Executor + Clone + Send + Sync + 'static,
 {
+    /// Run the scheduler
+    ///
+    /// Before anything else, 2 vectors are created
+    ///
+    /// 1. `handles` is a vector of tokio [`JoinHandle`]s.
+    /// 2. `cancellation_tokens` is a vector of tokio [`CancellationToken`]s.
+    ///
+    /// Before a tokio task is [`tokio::spawn()`]ed, a corresponding cancellation token is
+    /// created; a clone of the token is pushed into `cancellation_tokens`
+    /// and the tokio task takes the token.  The following tokens are created:
+    ///
+    /// * 1 token for the poller
+    /// * 1 token for the recorder
+    /// * 1 for the config reader
+    /// * 0+ tokens for the workers (1 token for each entry in `workers`)
+    ///
+    /// The `poller`, `recorder`, `config_reader`, and `workers` fields are used
+    /// from inside async closures which are run by [`tokio::spawn()`].  The closures
+    /// use the [`tokio::select!`] macro to run the desired function (see below)
+    /// and to then wait, either for the function to return an error or for a
+    /// cancellation request (using the cancellation token):
+    ///
+    /// * for poller call its [`IntervalJobPoller.poll()`](IntervalJobPoller.poll) method
+    /// * for recorder call its [`FixedRecorder.record()`](FixedRecorder.record) method
+    /// * for config_reader call its [`IntervalConfigReader.read()`](IntervalConfigReader::read) method
+    /// * for each worker in workers call its [`DefaultWorker.work()`](DefaultWorker::work) method
+    ///
+    /// Once all the tokio tasks have been spawned, a tuple is returned.  The
+    /// first field is a [`ShutdownHandle`] struct that holds the `handles` and
+    /// `cancellation_tokens` vectors; the second field holds a clone of the
+    /// `tracker` field.
     pub async fn schedule_all(mut self) -> Result<(ShutdownHandle, Tracker), SchedulerError> {
         let mut handles: Vec<JoinHandle<()>> = Vec::new();
         let mut cancellation_tokens: Vec<CancellationToken> = Vec::new();
 
-        // spawn job poller
+        // Spawn job poller
         let poller_cancellation_token = CancellationToken::new();
         cancellation_tokens.push(poller_cancellation_token.clone());
         handles.push(spawn(async move {
@@ -426,7 +539,7 @@ where
             }
         }));
 
-        // spawn n workers for each thread
+        // Spawn workers, with each one getting its own [`LocalQueue`] of [`JobReady`]s
         for (q, worker) in self.workers.into_iter() {
             let current_task_token = CancellationToken::new();
             cancellation_tokens.push(current_task_token.clone());
@@ -438,13 +551,13 @@ where
                         }
                     }
                     _ = current_task_token.cancelled() => {
-                        tracing::debug!("shutting down job");
+                        tracing::debug!("shutting down worker");
                     }
                 }
             }));
         }
 
-        // spawn db recorder
+        // Spawn DB recorder
         let db_cancellation_token = CancellationToken::new();
         cancellation_tokens.push(db_cancellation_token.clone());
         handles.push(spawn(async move {
@@ -460,7 +573,7 @@ where
             }
         }));
 
-        // spawn config reader
+        // Spawn config reader
         let config_reader_cancellation_token = CancellationToken::new();
         cancellation_tokens.push(config_reader_cancellation_token.clone());
         if let Some(config_reader) = self.config_reader {
@@ -593,7 +706,7 @@ mod tests {
     async fn scheduler_run_1x_thread() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = Builder::default().threads(1).build(
+        let scheduler = SchedulerBuilder::default().threads(1).build(
             &Arguments::default(),
             NoopPoller(None),
             NoopRecorder(Some(tx)),
@@ -616,7 +729,7 @@ mod tests {
     async fn scheduler_run_3x_thread() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = Builder::default().threads(3).build(
+        let scheduler = SchedulerBuilder::default().threads(3).build(
             &Arguments::default(),
             NoopPoller(None),
             NoopRecorder(Some(tx)),
@@ -639,7 +752,7 @@ mod tests {
     async fn scheduler_run_exceeds_runtime() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = Builder::default().threads(3).build(
+        let scheduler = SchedulerBuilder::default().threads(3).build(
             &Arguments::default(),
             NoopPoller(None),
             NoopRecorder(Some(tx)),
@@ -667,7 +780,7 @@ mod tests {
     {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = Builder::default().threads(2).build(
+        let scheduler = SchedulerBuilder::default().threads(2).build(
             &Arguments::default(),
             NoopPoller(None),
             NoopRecorder(Some(tx)),
@@ -695,7 +808,7 @@ mod tests {
     async fn scheduler_run_job_fails() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = Builder::default().threads(3).build(
+        let scheduler = SchedulerBuilder::default().threads(3).build(
             &Arguments::default(),
             NoopPoller(None),
             NoopRecorder(Some(tx)),
@@ -722,7 +835,7 @@ mod tests {
     async fn scheduler_run_job_panics() {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = Builder::default().threads(3).build(
+        let scheduler = SchedulerBuilder::default().threads(3).build(
             &Arguments::default(),
             NoopPoller(None),
             NoopRecorder(Some(tx)),
@@ -742,7 +855,7 @@ mod tests {
     #[tokio::test]
     async fn scheduler_graceful_shutdown() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<bool>(1);
-        let scheduler = Builder::default()
+        let scheduler = SchedulerBuilder::default()
             .threads(3)
             .poller_interval(Duration::from_millis(100))
             .build(

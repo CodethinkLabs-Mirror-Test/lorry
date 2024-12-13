@@ -26,15 +26,15 @@ impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
         };
 
         // TODO is it worth logging this error to the database?
-        // Firstly, it's not critical to operation.
-        // Secondly, the only possible error is a DB error, so odds are the write will fail too.
+        // 1. It's not critical to operation.
+        // 2. The only possible error is a DB error, so odds are the write will fail too.
         tracing::error!(endpoint = %PATH, "Error at listing all lorries: {}", err_msg);
 
         (status, err_msg).into_response()
     }
 }
 
-/// Handle a GET request to [PATH]
+/// Handle a GET request to [`PATH`]
 ///
 /// Return a list of all the mirror configurations.
 #[tracing::instrument(skip_all)]

@@ -1,3 +1,52 @@
+//!
+//! Lorry2 mirrors upstream Git repos and raw files into a downstream store.
+//!
+//! Before anything is run, the Lorry programme needs to be configured
+//! (`workerlib::Config`), and what is to be mirrored needs to be specified
+//! (`workerlib::ReadConfig`).  A "lorry" outlines how something (e.g. a Git repo) is to
+//! be mirrored.  It is specified across a `.yaml` and a `.conf` file:
+//!
+//! * The `.conf` file specifies: how often it is to be mirrored; the mirror
+//!   timeout; the group the downstream repo will be part of; the `.yaml`
+//!   files that hold the rest of the information.
+//! * The `.yaml` specifies: whether this Lorry is mirroring a raw file, or a
+//!   Git repo; the URL of the target; the ref patterns to fetch/ignore (if the
+//!   Lorry is for a Git repo).
+//!
+//! Lorries and jobs are related but conceptually different; a lorry is a
+//! record/description of what is to be mirrored.  A job is that mirroring
+//! operation actually being run.
+//!
+//! Lorry can now be run: config is loaded & validated/filtered; the
+//! downstream GitLab PAT token is loaded; the [state_db] is setup (migrations run);
+//! the web UI is configured & launched; the [workerlib] is configured; the
+//! Lorries are loaded from config files into the [state_db]; the
+//! [scheduler] configured & run.
+//!
+//! The [scheduler] is the engine - it uses its poller to poll the [state_db] for the
+//! next Lorry that's to be run, and pushes it onto the queue. The scheduler
+//! also has workers.  When a worker is ready to do some work, it pops the next
+//! Lorry off this shared queue, and lets the poller know it has accepted that
+//! Lorry.  The poller uses the [state_db] to issue a job for the Lorry in question and
+//! gives this job to the worker.  The worker has a single runner, which
+//! implements the `Executor` trait and can thus actaully run the job. This
+//! runner makes use of the `workerlib` to actually run the job (i.e. do the
+//! mirroring).
+//!
+//! Jobs carry out the mirroring specified by a Lorry.  This means they fetch a
+//! remote Git repo or raw file, and then push this into a [downstream] store.
+//! For now this means pushing into a local GitLab server.
+//!
+//! The [state_db] has been mentioned a few times already.  It stores: lorries;
+//! info about the jobs assocated with each lorry; info about refs mirrored by
+//! a job; warnings and errors assocated with with each job and its refs.  It's
+//! used by the scheduler, as mentioned above, as well as the web UI.
+//!
+//! The [web] UI displays info about: the Lorry programme; the lorries it's
+//! managing; the jobs for each lorry, and associated warnings & errors.  It
+//! also allows admins to reschedule & cancel jobs.
+//!
+
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
@@ -113,6 +162,7 @@ async fn init_config(
     Ok(())
 }
 
+/// Gracefully shutdown the axum server when a signal is received
 async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
     let mut interrupt_future =
         signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
@@ -128,10 +178,13 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
     shutdown_func.shutdown().await;
 }
 
+/// Lorry entry point
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    // Get command line args
     let args = ControllerCommandLineArguments::parse();
 
+    // Set a panic hook/handler
     std::panic::set_hook(Box::new(|info| {
         eprintln!("=====💣=¡Don't panic, Lorry has panicked!=💣=====");
         eprintln!("{}", workerlib::redact::redact(info));
@@ -146,6 +199,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }));
     }
 
+    // Validate the command line args, and gets stats about the selected config (or any errors)
     if let Some(validate_test_dir) = args.validate {
         let linter = crate::linter::Linter::new(&validate_test_dir);
         match linter.lint() {
@@ -199,6 +253,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         std::process::exit(0)
     }
 
+    // Load the config from the TOML
+    //
+    // Also loads the GitLab PAT
     let config_path = args.config_file.unwrap_or("controller.conf".into());
     let config = match load(config_path.as_path()) {
         Ok(config) => config,
@@ -207,7 +264,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     };
 
-    // initialize the global git config
+    // Initialize the global git config
     workerlib::git_config::Config(config.git_config_path.clone()).setup(
         &config.email,
         config.n_threads as i64,
@@ -216,6 +273,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         config.git_credentials_file.as_deref(),
     )?;
 
+    // Setup tracing
     let formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
         let field_str = format!("{:?}", value);
         write!(
@@ -225,7 +283,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             workerlib::redact::redact(&field_str)
         )
     });
-
     tracing_subscriber::fmt()
         .compact()
         .with_line_number(true)
@@ -234,15 +291,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .fmt_fields(formatter)
         .with_max_level(args.log_level.unwrap_or(config.log_level))
         .init();
-
     tracing::info!("Logger initialized");
 
+    // Setup the DB and run any migrations
     state_db::init_and_migrate(&config.state_db).await?;
-
     let db = StateDatabase::connect(&config.state_db, false).await?;
-
     tracing::info!("Database initialized");
 
+    // Get the hostname (and optional port) of the downstream mirror host
     let hostname = match parse_hostname(&config.hostname, config.insecure) {
         Ok(hostname) => hostname,
         Err(err) => panic!("failed to load controller config:\n{err}"),
@@ -257,10 +313,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         config.insecure,
     );
 
-    // lookup the hostname of this system
+    // Lookup the hostname of this system
     let resolved_hostname = hostname::get()?.into_string().unwrap();
     tracing::info!("Initializing Lorry controller {}", resolved_hostname);
 
+    // Set the web UI settings
     let settings = web::ControllerSettings {
         downstream: downstream::Downstream::GitLab(downstream),
         configuration_directory: config.configuration_directory,
@@ -271,6 +328,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         namespace_depth: config.namespace_depth,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
+
+    // Setup the workerlib
     let mut workerlib_args = workerlib::Arguments {
         pack_threads: Some(config.clone.n_threads),
         use_git_binary: matches!(config.clone.engine, config::CloneEngine::GitBinary).into(),
@@ -310,7 +369,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         } else {
             tracing::info!("Launching standalone multi-threaded worker");
         };
-        let scheduler = scheduler::Builder::default()
+
+        // Build the scheduler
+        let scheduler = scheduler::SchedulerBuilder::default()
             .username(&config.username.unwrap())
             .hostname(&config.hostname)
             .private_token(config.gitlab_private_token)
@@ -324,6 +385,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 config_reader,
                 DefaultExecutor {},
             );
+
+        // Run the scheduler
         let (_shutdown, _tracker) = scheduler.schedule_all().await?;
         shutdown = Some(_shutdown);
         tracker = Some(_tracker);
@@ -356,6 +419,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         });
     }
 
+    // Run/serve the web UI
     if args.enable_http.is_some_and(|http| http) {
         tracing::info!("Launching http server listening on port {}", config.port);
         let app = web::app(

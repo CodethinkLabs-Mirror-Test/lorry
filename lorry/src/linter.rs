@@ -1,10 +1,14 @@
 //!
-//! Lint the Lorry2 config files
+//! Lint, and get stats about, the Lorry config file(s)
 //!
 //! Examples of the config files are in `/lorry2/example/`
 //!
 //! Validating that the Lorry paths will be accpeted by the downstream Gitlab
 //! is done here using the [validator] mod (it's also done at runtime)
+//!
+//! The [`Stats`] record how many Git repos & raw files are to be mirrored.
+//!
+//! The linting checks for duplicates in the config file
 //!
 use crate::comms::LorryPath;
 use crate::read_config::Config;
@@ -28,7 +32,7 @@ pub enum LinterError {
     #[error("Duplicate Git Mirror: {0}:\n{1:?}")]
     DuplicateGitMirrors(String, LorrySpec),
 
-    /// A [GitLabNameError] enum (variant)
+    /// Indicates GitLab will reject the path
     #[error("GitLab Name Error: {0}")]
     GitLabName(validator::GitLabNameError),
 }
@@ -36,8 +40,13 @@ pub enum LinterError {
 /// Configuration stats
 #[derive(Default)]
 pub struct Stats {
+    /// The number of specification files (eg /example/lorry-controller.conf)
     spec_files: usize,
+
+    /// The number of Git repos to mirror (eg /example/lorry.yaml)
     git_mirrors: usize,
+
+    /// The number of raw files to mirror (eg /example/assets.yaml)
     raw_files: usize,
 }
 
@@ -52,6 +61,7 @@ impl Display for Stats {
 
 /// Lorry configuration linter
 pub struct Linter<'a> {
+    /// The path to the dir containing the config
     path: &'a Path,
 }
 
@@ -60,6 +70,10 @@ impl<'a> Linter<'a> {
         Self { path }
     }
 
+    /// Immediately try to read config.  If we can't get all the underlying
+    /// Lorry specs from the global configuration, return that error.
+    /// Otherwise, count up the number of specification files, the number of
+    /// target Git repos, and the number of raw files.
     pub fn stats(&self) -> Result<Stats, ReadConfigError> {
         let resolved = crate::read_config::resolve(self.path)?;
         Ok(resolved.iter().fold(Stats::default(), |mut accm, spec| {
@@ -77,6 +91,12 @@ impl<'a> Linter<'a> {
     }
 
     /// Lint the Lorry2 config
+    ///
+    /// Check for duplicate Git mirrors or duplicate raw file mirrors specified
+    /// in the Lorry config file
+    ///
+    /// Return whether it's a git or raw file duplicate, along with it's URL.
+    /// Do this for all duplicates in a single Vec()
     pub fn lint(&self) -> Result<(), Vec<LinterError>> {
         let mut git_mirrors_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
         let mut raw_files_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
