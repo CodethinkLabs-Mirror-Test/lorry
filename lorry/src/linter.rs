@@ -1,4 +1,16 @@
+//!
+//! Lint the Lorry2 config files
+//!
+//! Examples of the config files are in `/lorry2/example/`
+//!
+//! Validating that the Lorry paths will be accpeted by the downstream Gitlab
+//! is done here using the [validator] mod (it's also done at runtime)
+//!
+use crate::comms::LorryPath;
+use crate::read_config::Config;
 use crate::read_config::ReadConfigError;
+use crate::validator;
+use crate::validator::Validator;
 use std::{collections::BTreeMap, fmt::Display, path::Path};
 use workerlib::LorrySpec;
 
@@ -15,6 +27,10 @@ pub enum LinterError {
     /// Indicates the configuration has a git mirror specified twice
     #[error("Duplicate Git Mirror: {0}:\n{1:?}")]
     DuplicateGitMirrors(String, LorrySpec),
+
+    /// A [GitLabNameError] enum (variant)
+    #[error("GitLab Name Error: {0}")]
+    GitLabName(validator::GitLabNameError),
 }
 
 /// Configuration stats
@@ -60,11 +76,38 @@ impl<'a> Linter<'a> {
         }))
     }
 
+    /// Lint the Lorry2 config
     pub fn lint(&self) -> Result<(), Vec<LinterError>> {
-        let resolved = crate::read_config::resolve(self.path).map_err(|e| vec![e.into()])?;
         let mut git_mirrors_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
         let mut raw_files_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
         let mut linter_errors: Vec<LinterError> = Vec::new();
+        let resolved = crate::read_config::resolve(self.path).map_err(|e| vec![e.into()])?;
+
+        // Check the paths to be used by GitLab will be accepted
+        let mut gitlab_name_errors: Vec<validator::GitLabNameError> = Vec::new();
+        for (config, targets) in &resolved {
+            let Config::Lorries(lorry_config) = config;
+
+            // Create the full paths
+            for project_name in targets.keys() {
+                let path = LorryPath::new(format!(
+                    "{}/{}",
+                    lorry_config.get_group_and_subgroups_slug(),
+                    project_name
+                ));
+
+                // Validate that the path will be accepted by downstream GitLab
+                // Make a note of any the errors for use later
+                if let Err(mut errors) = Validator::validate_gitlab_path(&path) {
+                    gitlab_name_errors.append(&mut errors);
+                };
+            }
+        }
+        for error in gitlab_name_errors {
+            linter_errors.push(LinterError::GitLabName(error));
+        }
+
+        // Other linting
         resolved.iter().for_each(|(_, specs)| {
             specs.values().for_each(|spec| match spec {
                 workerlib::LorrySpec::Git(git_spec) => {

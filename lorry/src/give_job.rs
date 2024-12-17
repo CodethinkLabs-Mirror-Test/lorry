@@ -7,6 +7,7 @@ use crate::scheduler::Recorder;
 use crate::state_db::models::JobStatus;
 use crate::state_db::LorryEntry;
 use crate::state_db::StateDatabase;
+use crate::validator::Validator;
 use crate::web::ControllerSettings;
 use crate::worker::JobResult;
 use async_trait::async_trait;
@@ -84,6 +85,15 @@ impl JobAllocator for DBJobAllocator {
     async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>> {
         if let Some(lorry) = self.0.next().await? {
             let lorry_path = lorry.path.clone();
+
+            // Validate path will be accepted by GitLab
+            if let Err(errors) = Validator::validate_gitlab_path(&lorry_path) {
+                for error in errors {
+                    tracing::error!("GitLab path disallowed: {}", error);
+                }
+                return Ok(None);
+            };
+
             if lorry.priority {
                 // toggle off priority if it was set to prevent the job
                 // from running immediately after it was issued.
