@@ -161,10 +161,16 @@ pub async fn app(
         total_lorries_degraded_namespaced,
     };
 
+    // TODO: Consider making get function names more explicit
     let router = Router::new()
         .route("/", get(routes::index::handle_get_home))
         .route("/config", get(routes::read_config::handle_get_config))
         .route("/debug", get(routes::debug::handle_get_debug))
+        .route("/failed", get(routes::read_failed::handle_get_failed))
+        .route(
+            "/failed",
+            post(routes::read_failed::handle_post_schedule_failed),
+        )
         .route(
             "/spec/*name",
             get(routes::read_spec::handle_get_spec_by_name),

@@ -1,0 +1,104 @@
+{
+  "db_name": "SQLite",
+  "query": "\nSELECT * FROM lorries \nWHERE last_run_exit = -1\nORDER BY \n    CASE\n        -- show running jobs first\n        WHEN running_job IS NOT NULL THEN 10\n        ELSE 0\n    END DESC,\n    -- then order by last run\n    max(last_run, last_attempted)\n",
+  "describe": {
+    "columns": [
+      {
+        "name": "path",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "text",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "running_job",
+        "ordinal": 2,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_run",
+        "ordinal": 3,
+        "type_info": "Int64"
+      },
+      {
+        "name": "interval",
+        "ordinal": 4,
+        "type_info": "Int64"
+      },
+      {
+        "name": "lorry_timeout",
+        "ordinal": 5,
+        "type_info": "Int64"
+      },
+      {
+        "name": "disk_usage",
+        "ordinal": 6,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_run_exit",
+        "ordinal": 7,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_run_error",
+        "ordinal": 8,
+        "type_info": "Text"
+      },
+      {
+        "name": "purge_from_before",
+        "ordinal": 9,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_attempted",
+        "ordinal": 10,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_successful_run",
+        "ordinal": 11,
+        "type_info": "Int64"
+      },
+      {
+        "name": "priority",
+        "ordinal": 12,
+        "type_info": "Bool"
+      },
+      {
+        "name": "last_status",
+        "ordinal": 13,
+        "type_info": "Text"
+      },
+      {
+        "name": "last_warnings",
+        "ordinal": 14,
+        "type_info": "Int64"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c1b65e48db2ed39f973ce7a14cbf64d41e1a8e6f7ab8a1b4c0690f32ee1557ab"
+}

@@ -377,11 +377,93 @@ impl StateDatabase {
             })
     }
 
+    /// This function returns modifiable fields of all failed lorries for updating the database.
+    ///
+    /// Transforms a [LorriesRow] into a [LorryEntry]
+    #[tracing::instrument(skip_all)] //TODO: Integrate this into the function above with a parameter for failed?
+    pub async fn get_all_failed_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
+        sqlx::query!("SELECT * FROM lorries WHERE last_run_exit = -1 ORDER BY (max(last_run, last_attempted) + interval)")
+            // TODO: This code is repeated with find_lorry_running_job; maybe they can be squashed together?
+            .map(|l| {
+                let (name, spec): (String, workerlib::LorrySpec) =
+                    workerlib::extract_lorry_specs(l.text)
+                        .unwrap()
+                        .into_iter()
+                        .next()
+                        .unwrap(); // Lorry entry should only ever hold ONE lorry spec
+                LorriesRow {
+                    path: comms::LorryPath::new(l.path),
+                    name,
+                    spec,
+                    running_job: l.running_job,
+                    last_run: comms::TimeStamp::new(l.last_run),
+                    last_attempted: comms::TimeStamp::new(l.last_attempted),
+                    interval: comms::Interval::new(l.interval),
+                    lorry_timeout: comms::Interval::new(l.lorry_timeout),
+                    last_run_exit: l.last_run_exit,
+                    last_run_error: l.last_run_error,
+                    purge_from_before: comms::TimeStamp::new(l.purge_from_before),
+                    priority: l.priority,
+                }
+                .into()
+            })
+            .fetch_all(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+    }
+
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info_simple(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
         sqlx::query!(
             r#"
 SELECT * FROM lorries 
+ORDER BY 
+    CASE
+        -- show running jobs first
+        WHEN running_job IS NOT NULL THEN 10
+        ELSE 0
+    END DESC,
+    -- then order by last run
+    max(last_run, last_attempted)
+"#
+        )
+        .map(|l| models::Lorry {
+            path: l.path,
+            interval: l.interval,
+            timeout: l.lorry_timeout,
+            last_run: l.last_run,
+            status: models::Status::new(
+                l.running_job.is_some_and(|running| running > 0),
+                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
+                models::UnixTime(l.interval),
+            ),
+            last_successful_run: l.last_successful_run,
+            last_exit_code: l.last_run_exit,
+            last_status: l.last_status.into(),
+            last_warnings: l.last_warnings,
+        })
+        .fetch_all(&self.0)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })
+    }
+
+    /// Returns the information of all failed lorries transformed to display on the user interface
+    ///
+    /// Uses the [models::Lorry] struct
+    #[tracing::instrument(skip_all)] // TODO: Integrate into the function above with a parameter for failed?
+    pub async fn get_all_failed_lorries_info_simple(
+        &self,
+    ) -> Result<Vec<models::Lorry>, sqlx::Error> {
+        sqlx::query!(
+            r#"
+SELECT * FROM lorries 
+WHERE last_run_exit = -1
 ORDER BY 
     CASE
         -- show running jobs first
