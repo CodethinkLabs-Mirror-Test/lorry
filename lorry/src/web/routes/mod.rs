@@ -1,3 +1,9 @@
+//!
+//! Handle all requests from the Lorry web UI.
+//!
+//! Uses the [axum] crate.
+//!
+
 pub mod debug;
 pub mod health_check;
 pub mod index;

@@ -1,3 +1,9 @@
+//!
+//! View the spec (config) for a specific job.
+//!
+//! Get by the job's path.
+//!
+
 use crate::read_config::{resolve, Config};
 use crate::web::error::WebError;
 use crate::web::ControllerState;
@@ -15,7 +21,7 @@ pub struct Spec {
 }
 
 #[tracing::instrument(skip_all)]
-pub(crate) async fn route(
+pub(crate) async fn handle_get_spec_by_name(
     State(state): State<ControllerState>,
     Path(name): Path<String>,
 ) -> Result<Spec, WebError> {

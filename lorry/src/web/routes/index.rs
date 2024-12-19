@@ -1,3 +1,7 @@
+//!
+//! The Lorry web UI homepage.
+//!
+
 use crate::state_db::models::Lorry;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
@@ -13,9 +17,12 @@ pub struct Index<'a> {
     logo: &'static str,
 }
 
+///
+/// Handle a GET request to `/`
+///
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
-pub(crate) async fn route(
+pub(crate) async fn handle_get_home(
     State(state): State<ControllerState>,
 ) -> Result<Index<'static>, WebError> {
     let db = state.db.clone();

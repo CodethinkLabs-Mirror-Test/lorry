@@ -1,3 +1,7 @@
+//!
+//! Get info about a specific job by it's ID.
+//!
+
 use crate::state_db::models::JobStatus;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
@@ -40,8 +44,17 @@ pub struct Job {
     warnings: Vec<(i64, String, String)>,
 }
 
+/// Handle a GET request to `/job/{job-id}`.
+///
+/// Display info about a specifc run of a job:
+/// * ID
+/// * Starttime
+/// * Path
+/// * Exit code
+/// * Warnings
+/// * Refs
 #[tracing::instrument(skip_all)]
-pub(crate) async fn route(
+pub(crate) async fn handle_get_job_by_id(
     State(state): State<ControllerState>,
     Path(job_id): Path<i64>,
 ) -> Result<Job, WebError> {

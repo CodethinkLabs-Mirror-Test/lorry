@@ -1,3 +1,7 @@
+//!
+//! The Lorry web UI
+//!
+
 use axum::{
     routing::{get, post},
     Router,
@@ -40,13 +44,25 @@ pub struct ControllerComponents {
 }
 
 /// Settings for the creating the lorry controller server.
+///
+/// Note this is not a configuration of the mirrors; rather, it is the data
+/// necessary to fetch the mirroring configuration later.
 #[derive(Clone, Debug)]
 pub struct ControllerSettings {
-    /// Representation of some connection to the host of the downstream git mirrors. This could be git forge instance, a local filesystem, or something else.
-    /// This is responsible for creating the downstream git mirrors for worker instances to mirror to.
-    pub downstream: Downstream, // TODO as it stands, we open a session (say, of a gitlab connection) and hold it while the program runs, rather than only opening and closing when needed. Is this the best practice to follow?
+    /// Representation of some connection to the host of the downstream git
+    /// mirrors. This could be git forge instance, a local filesystem, or
+    /// something else.
+    ///
+    /// This is responsible for creating the downstream git mirrors for worker
+    /// instances to mirror to.
+    ///
+    // TODO as it stands, we open a session (say, of a gitlab connection) and
+    // hold it while the program runs, rather than only opening and closing
+    // when needed. Is this the best practice to follow?
+    pub downstream: Downstream,
 
-    /// When the server updates its configuration, it does so by mirroring the config repository into this folder.
+    /// When the server updates its configuration, it does so by mirroring the
+    /// config repository into this folder.
     pub configuration_directory: PathBuf,
 
     /// If provided the configuration will be cloned from the URL into the
@@ -54,7 +70,8 @@ pub struct ControllerSettings {
     /// directly from the configuration_directory.
     pub confgit_url: Option<String>,
 
-    /// Inspect the branch with this name when pulling in `confgit_url` for configuration files.
+    /// Inspect the branch with this name when pulling in `confgit_url` for
+    /// configuration files.
     pub confgit_branch: String,
 
     /// Hostname of this system as resolved at startup
@@ -67,11 +84,11 @@ pub struct ControllerSettings {
     pub namespace_depth: usize,
 }
 
-// TODO: Should DB setup be here? Perhaps passed in? This breaking up just really exists for testing puposes anyway...
-/// Constructs the components of a fully-functioning controller system.
-/// * `db_url` - connect to a database at this location as the backing store. Currently, this can only handle SQLite database files.
-/// * `app_settings` - a struct containing the parameters of the server. Note this is not a configuration of the mirrors;
-///   rather, it is the data necessary to fetch the mirroring configuration later.
+/// Pull together everything that's needed to run the Lorry web UI
+///
+/// * Setup metrics registries
+/// * Initialise the state ([ControllerState])
+/// * Setup the router (paths and their handlers)
 pub async fn app(
     pool: Arc<StateDatabase>,
     app_settings: ControllerSettings,
@@ -145,30 +162,42 @@ pub async fn app(
     };
 
     let router = Router::new()
-        .route("/", get(routes::index::route))
-        .route("/config", get(routes::read_config::route))
-        .route("/debug", get(routes::debug::route))
-        .route("/spec/*name", get(routes::read_spec::route))
-        .route("/jobs/*name", get(routes::read_jobs::get))
-        .route("/jobs/*name", post(routes::read_jobs::post))
-        .route("/job/:job_id", get(routes::read_job::route))
+        .route("/", get(routes::index::handle_get_home))
+        .route("/config", get(routes::read_config::handle_get_config))
+        .route("/debug", get(routes::debug::handle_get_debug))
+        .route(
+            "/spec/*name",
+            get(routes::read_spec::handle_get_spec_by_name),
+        )
+        .route(
+            "/jobs/*name",
+            get(routes::read_jobs::handle_get_job_by_name),
+        )
+        .route(
+            "/jobs/*name",
+            post(routes::read_jobs::handle_post_schedule_job_re_run_by_path),
+        )
+        .route("/job/:job_id", get(routes::read_job::handle_get_job_by_id))
         .route(
             routes::list_lorries::PATH,
-            get(routes::list_lorries::list_all_lorries),
+            get(routes::list_lorries::handle_get_list_all_lorries),
         )
         .route(
             routes::list_jobs::PATH,
-            get(routes::list_jobs::list_all_jobs),
+            get(routes::list_jobs::handle_get_list_all_jobs),
         )
         .route(
             routes::purge_repo::PATH,
-            post(routes::purge_repo::purge_repo),
+            post(routes::purge_repo::handle_post_purge_repo),
         )
         .route(
             routes::health_check::PATH,
-            get(routes::health_check::health_check),
+            get(routes::health_check::handle_get_health_check),
         )
-        .route(routes::metrics::PATH, get(routes::metrics::metrics))
+        .route(
+            routes::metrics::PATH,
+            get(routes::metrics::handle_get_metrics),
+        )
         .with_state(state);
 
     ControllerComponents { router }

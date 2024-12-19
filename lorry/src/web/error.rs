@@ -1,3 +1,7 @@
+//!
+//! Web errors ([WebError] enum and associated [IntoResponse] implementation).
+//!
+
 use axum::{http::StatusCode, response::IntoResponse};
 
 #[derive(thiserror::Error, Debug)]

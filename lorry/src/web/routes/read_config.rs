@@ -1,3 +1,7 @@
+//!
+//! View the Lorry config.
+//!
+
 use crate::read_config::resolve;
 use crate::web::error::WebError;
 use crate::web::ControllerState;
@@ -14,8 +18,13 @@ pub struct Spec<'a> {
     resolved: String,
 }
 
+/// Handle a GET request to `/config`.
+///
+/// Display the Lorry config used.
 #[tracing::instrument(skip_all)]
-pub(crate) async fn route(State(state): State<ControllerState>) -> Result<Spec<'static>, WebError> {
+pub(crate) async fn handle_get_config(
+    State(state): State<ControllerState>,
+) -> Result<Spec<'static>, WebError> {
     let configs = resolve(&state.app_settings.configuration_directory)
         .map_err(|e| WebError::Message(e.to_string()))?;
     let resolved = to_string(&configs).unwrap();

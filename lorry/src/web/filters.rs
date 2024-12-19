@@ -1,3 +1,7 @@
+//!
+//! Helpers for displaying info in the web UI.
+//!
+
 use askama::{Error, Result};
 use chrono::{DateTime, Utc};
 use std::fmt::Display;
@@ -18,8 +22,16 @@ fn pluralize(value: i64) -> String {
     }
 }
 
-// Convert number of a seconds into a friendly string, e.g.
-// recently, 1s ago, 1m ago, 1h ago, 1d ago, 1mo ago, 1y ago
+/// Convert number of a seconds into a friendly string.
+///
+/// As second/minute/hour/day/week/month/year
+///
+/// e.g.:
+/// * 1 second
+/// * 2 seconds
+/// * 3 days
+/// * 2 months
+/// * 1 year
 fn friendly(seconds: i64) -> String {
     let message: String;
     if seconds < MINUTE {
