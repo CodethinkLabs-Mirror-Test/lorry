@@ -27,8 +27,8 @@ $DOCKER run --rm -ti \
   --env GITLAB_OMNIBUS_CONFIG="$(make_config)" \
   --publish $GITLAB_HTTP_PORT:$GITLAB_HTTP_PORT \
   --name lorry-gitlab-integration-test \
-  --volume "$GITLAB_HOME/config:/etc/gitlab" \
-  --volume "$GITLAB_HOME/logs:/var/log/gitlab" \
-  --volume "$GITLAB_HOME/data:/var/opt/gitlab" \
+  --volume "$GITLAB_HOME/config:/etc/gitlab:Z" \
+  --volume "$GITLAB_HOME/logs:/var/log/gitlab:Z" \
+  --volume "$GITLAB_HOME/data:/var/opt/gitlab:Z" \
   --shm-size 256m \
   $IMAGE_NAME
