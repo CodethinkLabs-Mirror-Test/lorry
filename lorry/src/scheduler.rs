@@ -2,6 +2,7 @@ use crate::comms::Job;
 use crate::executor::Executor;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
+use crate::worker::State as WorkerState;
 use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -13,7 +14,7 @@ use tokio::sync::mpsc::error::SendTimeoutError;
 use tokio::sync::mpsc::{channel, Receiver};
 use tokio::sync::Mutex;
 use tokio::task::{spawn, JoinHandle};
-use tokio::time::{self, Duration};
+use tokio::time::{self, Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use work_queue::{LocalQueue, Queue};
 use workerlib::Arguments;
@@ -63,13 +64,16 @@ impl Default for Timing {
 // TODO: This can be reworked so that a CancellationToken is referenced to a respective JoinHandle but for now I see no reason to add this
 pub struct ShutdownHandle {
     handles: Vec<JoinHandle<()>>,
-    cancellation_tokens: Vec<CancellationToken>,
+    cancellation_tokens: Vec<(CancellationToken, Option<ThreadId>)>,
 }
 
 impl ShutdownHandle {
-    pub async fn shutdown(self) {
+    pub async fn shutdown(self, tracker: Tracker) {
+        let start_time = Instant::now();
+        // timeout for testing
+
         tracing::warn!("shutting down scheduler threads");
-        tracing::trace!(
+        tracing::info!(
             "running threads: {}",
             self.handles
                 .iter()
@@ -77,12 +81,63 @@ impl ShutdownHandle {
                 .count()
         );
 
-        tracing::trace!("cancelling {} tokens", self.cancellation_tokens.len());
+        tracing::info!("cancelling {} tokens", self.cancellation_tokens.len());
 
-        self.cancellation_tokens
-            .iter()
-            .for_each(|token| token.cancel());
-        futures::future::join_all(self.handles).await;
+        self.cancellation_tokens[0].0.cancel();
+        // TEMP cancel poller from start
+
+        loop {
+            for (key, value) in tracker.read().unwrap().iter() {
+                let name = format!("{:?}", key);
+                match value {
+                    WorkerState::Busy(_) => {
+                        tracing::info!("Worker {} is busy, waiting...", name);
+                        continue;
+                    }
+                    WorkerState::Idle => {
+                        if let Some((token, id)) = self
+                            .cancellation_tokens
+                            .iter()
+                            .find(|(_, id)| id.as_ref() == Some(key))
+                        // Find the Idle token
+                        {
+                            match token.is_cancelled() {
+                                true => continue,
+                                _ => token.cancel(),
+                            }
+                            tracing::info!("Cancelled {:?}", id)
+                        } else {
+                            tracing::info!("Token not found")
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if start_time.elapsed() == Duration::from_millis(10000) {
+                break;
+            }
+
+            match !self
+                .cancellation_tokens
+                .iter()
+                .any(|(token, id)| id.as_ref().is_some() && !token.is_cancelled())
+                // Check if all worker threads are cancelled
+            {
+                true => break,
+                _ => continue,
+            }
+        }
+
+        self.cancellation_tokens.iter().for_each(|token| {
+            token.0.cancel();
+            tracing::info!("Cancelled {:?}", token)
+            // cancel special threads
+        });
+
+        let x = futures::future::join_all(self.handles).await;
+
+        tracing::info!("x {:?}", x);
+        tracing::info!("Completed Shutdown Handle")
     }
 }
 
@@ -135,6 +190,7 @@ where
             {
                 let lorry_path = lorry.path.clone();
                 let (tx, mut rx) = channel::<JobAccepted>(1);
+                // let (watch_tx, mut watch_rx) = watch::channel(State::Busy);
                 self.queue.push(JobReady(lorry.clone(), tx));
                 let result = rx.recv().await.unwrap();
                 let job = poller
@@ -197,12 +253,17 @@ where
                     .record(&result)
                     .await
                     .map_err(|e| SchedulerError::Recorder(e.to_string()))?;
+                tracing::warn!("Job recorded on thread_id {:?}", thread_id);
                 self.tracker.write().unwrap().insert(thread_id, State::Idle);
             } else {
                 tracing::warn!("Results channel has been shutdown");
-                return Err(SchedulerError::Recorder(String::from(
-                    "Results channel has shutdown",
-                )));
+                return Ok(());
+                // return Err(SchedulerError::Recorder(String::from(
+                //     "Results channel has shutdown",
+                // )));
+
+                // TEMP I have removed this scheduler error as it only propogates an error once all jobs have cancelled
+                // so I commented it for testing purposes
             }
         }
     }
@@ -346,6 +407,7 @@ impl Builder {
                     q,
                     DefaultWorker {
                         thread_id: ThreadId(i),
+                        cancellation_token: CancellationToken::new(),
                         runner: component(executor.clone()),
                         mirror_settings: arguments.clone(),
                         url_builder: self.url_builder.clone(),
@@ -401,11 +463,11 @@ where
 {
     pub async fn schedule_all(mut self) -> Result<(ShutdownHandle, Tracker), SchedulerError> {
         let mut handles: Vec<JoinHandle<()>> = Vec::new();
-        let mut cancellation_tokens: Vec<CancellationToken> = Vec::new();
+        let mut cancellation_tokens: Vec<(CancellationToken, Option<ThreadId>)> = Vec::new();
 
         // spawn job poller
         let poller_cancellation_token = CancellationToken::new();
-        cancellation_tokens.push(poller_cancellation_token.clone());
+        cancellation_tokens.push((poller_cancellation_token.clone(), None));
         handles.push(spawn(async move {
             tokio::select! {
                 poller_error = self.poller.poll() => {
@@ -422,8 +484,8 @@ where
 
         // spawn n workers for each thread
         for (q, worker) in self.workers.into_iter() {
-            let current_task_token = CancellationToken::new();
-            cancellation_tokens.push(current_task_token.clone());
+            let current_task_token = worker.cancellation_token.clone();
+            cancellation_tokens.push((current_task_token.clone(), Some(worker.thread_id)));
             handles.push(spawn(async move {
                 tokio::select! {
                     worker_error = worker.work(q) => {
@@ -432,7 +494,7 @@ where
                         }
                     }
                     _ = current_task_token.cancelled() => {
-                        tracing::debug!("shutting down job");
+                        tracing::info!("shutting down job");
                     }
                 }
             }));
@@ -440,7 +502,7 @@ where
 
         // spawn db recorder
         let db_cancellation_token = CancellationToken::new();
-        cancellation_tokens.push(db_cancellation_token.clone());
+        cancellation_tokens.push((db_cancellation_token.clone(), None));
         handles.push(spawn(async move {
             tokio::select! {
                 db_error = self.recorder.record() => {
@@ -456,7 +518,7 @@ where
 
         // spawn config reader
         let config_reader_cancellation_token = CancellationToken::new();
-        cancellation_tokens.push(config_reader_cancellation_token.clone());
+        cancellation_tokens.push((config_reader_cancellation_token.clone(), None));
         if let Some(config_reader) = self.config_reader {
             handles.push(spawn(async move {
                 tokio::select! {
@@ -596,13 +658,13 @@ mod tests {
             NoopExecutor::default(),
         );
 
-        let (shutdown, _) = scheduler.schedule_all().await?;
+        let (shutdown, tracker) = scheduler.schedule_all().await?;
         let result = rx.recv().await.unwrap();
 
         assert!(result.0 == ThreadId(0));
         assert!(!result.1);
 
-        shutdown.shutdown().await;
+        shutdown.shutdown(tracker).await;
 
         Ok(())
     }
@@ -619,13 +681,13 @@ mod tests {
             NoopExecutor::default(),
         );
 
-        let (shutdown, _) = scheduler.schedule_all().await?;
+        let (shutdown, tracker) = scheduler.schedule_all().await?;
         let result = rx.recv().await.unwrap();
 
         assert!(result.0 == ThreadId(0));
         assert!(!result.1);
 
-        shutdown.shutdown().await;
+        shutdown.shutdown(tracker).await;
 
         Ok(())
     }
@@ -645,14 +707,14 @@ mod tests {
             },
         );
 
-        let (shutdown, _) = scheduler.schedule_all().await?;
+        let (shutdown, tracker) = scheduler.schedule_all().await?;
         let result = rx.recv().await.unwrap();
 
         assert!(result.0 == ThreadId(0));
         // job fails
         assert!(result.1);
 
-        shutdown.shutdown().await;
+        shutdown.shutdown(tracker).await;
 
         Ok(())
     }
@@ -673,7 +735,7 @@ mod tests {
             },
         );
 
-        let (shutdown, _) = scheduler.schedule_all().await?;
+        let (shutdown, tracker) = scheduler.schedule_all().await?;
 
         assert!(rx.recv().await.unwrap().1);
         assert!(rx.recv().await.unwrap().1);
@@ -681,7 +743,7 @@ mod tests {
         assert!(rx.recv().await.unwrap().1);
         assert!(rx.recv().await.unwrap().1);
 
-        shutdown.shutdown().await;
+        shutdown.shutdown(tracker).await;
 
         Ok(())
     }
@@ -701,13 +763,13 @@ mod tests {
             },
         );
 
-        let (shutdown, _) = scheduler.schedule_all().await?;
+        let (shutdown, tracker) = scheduler.schedule_all().await?;
         let result = rx.recv().await.unwrap();
 
         assert!(result.0 == ThreadId(0));
         assert!(result.1);
 
-        shutdown.shutdown().await;
+        shutdown.shutdown(tracker).await;
 
         Ok(())
     }
@@ -748,9 +810,9 @@ mod tests {
                 NoopExecutor::default(),
             );
 
-        let (shutdown, _tracker) = scheduler.schedule_all().await?;
+        let (shutdown, tracker) = scheduler.schedule_all().await?;
 
-        shutdown.shutdown().await;
+        shutdown.shutdown(tracker).await;
 
         let shutdown_val = rx.recv().await.unwrap();
 

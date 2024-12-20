@@ -30,6 +30,7 @@ use crate::downstream::DownstreamSetup;
 use crate::executor::DefaultExecutor;
 use crate::give_job::{DBPoller, DBRecorder};
 use crate::read_config::DBConfigReader;
+use crate::scheduler::Tracker;
 use crate::state_db::StateDatabase;
 
 /// The default behavior of Lorry is to immediately shutdown anytime a thread
@@ -110,7 +111,7 @@ async fn init_config(
     Ok(())
 }
 
-async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
+async fn graceful_shutdown(shutdown_func: ShutdownHandle, tracker: Tracker) {
     let mut interrupt_future =
         signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
     let mut terminate_future =
@@ -122,7 +123,19 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
     }
 
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");
-    shutdown_func.shutdown().await;
+    tokio::select! {
+        _ = shutdown_func.shutdown(tracker) => {
+            tracing::info!("Shut down peacefully");
+        },
+        _ = interrupt_future.recv() => {
+            tracing::info!("Caught Second Interrupt")
+            // ADD FORCE SHUTDOWN FUNCTION
+        },
+        _ = terminate_future.recv() => {
+            tracing::info!("Caught Second Interrupt")
+            // ADD FORCE SHUTDOWN FUNCTION
+        },
+    }
 }
 
 #[tokio::main]
@@ -318,14 +331,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let app = web::app(
             db.into(),
             settings.clone(),
-            tracker.unwrap_or(scheduler::tracker()),
+            tracker.clone().unwrap_or(scheduler::tracker()),
         )
         .await;
 
         let listener = TcpListener::bind(addr).await?;
 
         serve(listener, app.router)
-            .with_graceful_shutdown(graceful_shutdown(shutdown.unwrap()))
+            .with_graceful_shutdown(graceful_shutdown(
+                shutdown.unwrap(),
+                tracker.unwrap_or(scheduler::tracker()),
+            ))
             .await
             .expect("Failed to run server..");
 

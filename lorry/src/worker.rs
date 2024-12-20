@@ -10,6 +10,7 @@ use tokio::sync::mpsc::{channel, Sender};
 use tokio::sync::Mutex;
 use tokio::task::spawn;
 use tokio::time::{sleep, Instant};
+use tokio_util::sync::CancellationToken;
 use work_queue::LocalQueue;
 use workerlib::{Error, MirrorStatus};
 
@@ -59,6 +60,9 @@ where
 {
     /// Unique thread ID
     pub thread_id: ThreadId,
+
+    // Worker cancellation token
+    pub cancellation_token: CancellationToken,
 
     /// Static runner implementation, typically just DefaultRunner
     pub runner: Arc<Mutex<Box<E>>>,
@@ -234,6 +238,7 @@ mod tests {
 
         let worker = DefaultWorker {
             thread_id: ThreadId(0),
+            cancellation_token: CancellationToken::new(),
             runner: Arc::new(Mutex::new(Box::new(NoopRunner {}))),
             polling_interval: Duration::from_millis(300),
             url_builder: UrlBuilder::default(),
