@@ -1,3 +1,7 @@
+//!
+//! View a job's history, and request/schedule a re-run.
+//!
+
 use crate::state_db::models::Job;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
@@ -18,7 +22,10 @@ pub struct Jobs<'a> {
     this_url: String,
 }
 
-pub(crate) async fn get(
+/// Handle a GET request to `/jobs/{job-path}`.
+///
+/// Display the job's history (id, time started, runtime, status, warnings)
+pub(crate) async fn handle_get_job_by_name(
     State(state): State<ControllerState>,
     Path(name): Path<String>,
     request: Request,
@@ -35,7 +42,9 @@ pub(crate) async fn get(
     })
 }
 
-pub(crate) async fn post(
+/// Handle a POST request to `/jobs/{job-path}` which schedules a re-run of
+/// that job
+pub(crate) async fn handle_post_schedule_job_re_run_by_path(
     State(state): State<ControllerState>,
     Path(name): Path<String>,
     request: Request,

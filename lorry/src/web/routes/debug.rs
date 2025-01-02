@@ -1,3 +1,7 @@
+//!
+//! Display debug info such as the status of Lorry threads.
+//!
+
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
 use crate::worker::State as WorkerState;
@@ -30,9 +34,10 @@ fn read_threads(state: ControllerState) -> Vec<Thread> {
     threads
 }
 
+/// Handle a GET request to `/debug`
 #[axum_macros::debug_handler]
 #[tracing::instrument(skip_all)]
-pub(crate) async fn route(
+pub(crate) async fn handle_get_debug(
     State(state): State<ControllerState>,
 ) -> Result<Index<'static>, WebError> {
     let threads = read_threads(state.clone());

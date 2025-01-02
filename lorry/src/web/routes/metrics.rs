@@ -1,4 +1,5 @@
-//! Endpoint to expose Prometheus metrics
+//!
+//! Endpoint to expose Prometheus metrics.
 //!
 
 use crate::state_db::models::{JobStatus, LorryStatus};
@@ -78,9 +79,13 @@ fn to_namespaces(
     )
 }
 
+/// Handle a GET request to [PATH]
+///
 /// Check that all the components of the controller are working properly
 #[tracing::instrument(skip_all)]
-pub(crate) async fn metrics(State(state): State<ControllerState>) -> Result<String, MetricsError> {
+pub(crate) async fn handle_get_metrics(
+    State(state): State<ControllerState>,
+) -> Result<String, MetricsError> {
     let mut body = String::new();
 
     // FIXME: Do not merge until we add an index to speed up this query

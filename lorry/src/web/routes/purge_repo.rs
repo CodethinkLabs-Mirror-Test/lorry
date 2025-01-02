@@ -1,4 +1,6 @@
-//! Tell minions that check in to delete old copies of a mirror, because it is believed that corruption or other unrecoverable error occurred.
+//!
+//! Tell minions that check in to delete old copies of a mirror, because it is
+//! believed that corruption or other unrecoverable error occurred.
 //!
 
 use crate::web::ControllerState;
@@ -35,6 +37,8 @@ impl axum::response::IntoResponse for PurgeError {
     }
 }
 
+/// Handle a GET request to [PATH]
+///
 /// In some scenarios, it is possible for the internal repositories kept by
 /// minions to be damaged in some way.  This will result in errors when
 /// carrying out the mirroring operation. The only recovery method would be to
@@ -45,7 +49,7 @@ impl axum::response::IntoResponse for PurgeError {
 /// Lorry should delete internal repos from before the time the endpoint was
 /// called.
 #[tracing::instrument(skip_all)]
-pub(crate) async fn purge_repo(
+pub(crate) async fn handle_post_purge_repo(
     State(state): State<ControllerState>,
 ) -> Result<Json<String>, PurgeError> {
     state.db.set_repo_to_purge().await?;

@@ -1,4 +1,7 @@
-//! Give a list of all lorries, as well as status information, such as the last run results, or the mirroring interval.
+//!
+//! Give a list of all lorries, as well as status information, such as the last
+//! run results, or the mirroring interval.
+//!
 
 use crate::{comms, state_db, web::ControllerSettings, web::ControllerState};
 use axum::{extract::State, http::StatusCode, Json};
@@ -70,9 +73,11 @@ async fn get_all_lorries(
         .collect::<Vec<_>>())
 }
 
+/// Handle a GET request to [PATH]
+///
 /// Return a list of all the mirror configurations.
 #[tracing::instrument(skip_all)]
-pub(crate) async fn list_all_lorries(
+pub(crate) async fn handle_get_list_all_lorries(
     State(state): State<ControllerState>,
 ) -> Result<Json<Vec<LorryResult>>, ListAllLorriesAsJsonError> {
     get_all_lorries(&state.db, state.app_settings)

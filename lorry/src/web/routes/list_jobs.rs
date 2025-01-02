@@ -1,4 +1,6 @@
-//! Give a list of all jobs that have been or are running, as well as status information on them.
+//!
+//! Give a list of all jobs that have been or are running, as well as status
+//! information on them.
 //!
 
 use crate::{comms, state_db, web::ControllerSettings, web::ControllerState};
@@ -7,9 +9,12 @@ use axum::{extract::State, http::StatusCode, Json};
 /// Path to the endpoint to display all mirroing job's history
 pub const PATH: &str = "/1.0/list-jobs";
 
-/// Respond with a list of all the jobs that have ever been run in this controller's history,
+/// Handle a GET request to [PATH]
+///
+/// Respond with a list of all the jobs that have ever been run in this
+/// controller's history.
 #[tracing::instrument(skip_all)]
-pub(crate) async fn list_all_jobs(
+pub(crate) async fn handle_get_list_all_jobs(
     State(state): State<ControllerState>,
 ) -> Result<Json<Vec<JobResult>>, ListAllJobsAsJsonError> {
     // TODO: perhaps pre-sort to put running jobs up top and then sort by date issued?
