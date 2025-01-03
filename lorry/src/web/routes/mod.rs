@@ -12,6 +12,7 @@ pub mod list_lorries;
 pub mod metrics;
 pub mod purge_repo;
 pub mod read_config;
+pub mod read_failed;
 pub mod read_job;
 pub mod read_jobs;
 pub mod read_spec;
