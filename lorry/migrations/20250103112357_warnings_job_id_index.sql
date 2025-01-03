@@ -1,0 +1,1 @@
+CREATE INDEX warnings_job_id ON warnings(job_id);
