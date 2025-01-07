@@ -45,7 +45,7 @@ pub enum SchedulerError {
 }
 
 struct Timing {
-    poller_interval: Duration,
+    allocator_interval: Duration,
     config_reader_interval: Duration,
     worker_interval: Duration,
 }
@@ -53,7 +53,7 @@ struct Timing {
 impl Default for Timing {
     fn default() -> Self {
         Timing {
-            poller_interval: Duration::from_millis(800),
+            allocator_interval: Duration::from_millis(800),
             config_reader_interval: Duration::from_millis(5000),
             worker_interval: Duration::from_millis(1500),
         }
@@ -98,7 +98,7 @@ pub fn component<T>(t: T) -> Component<T> {
 
 /// Responsible for checking for new lorries to run as jobs
 #[async_trait]
-pub trait JobPoller: Send + 'static {
+pub trait JobAllocator: Send + 'static {
     /// Return the next available lorry to run from the database
     async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>>;
 
@@ -111,7 +111,7 @@ pub trait JobPoller: Send + 'static {
 /// Job poller that runs at a set interval
 struct IntervalJobPoller<T>
 where
-    T: JobPoller + Send + 'static,
+    T: JobAllocator + Send + 'static,
 {
     pub poller: Component<T>,
     pub interval: Duration,
@@ -121,7 +121,7 @@ where
 
 impl<T> IntervalJobPoller<T>
 where
-    T: JobPoller + Send + 'static,
+    T: JobAllocator + Send + 'static,
 {
     async fn poll(&self) -> Result<(), SchedulerError> {
         let mut interval = time::interval(self.interval);
@@ -306,7 +306,7 @@ impl Builder {
 
     /// Time between checking for new jobs in the database
     pub fn poller_interval(mut self, duration: Duration) -> Self {
-        self.timing.poller_interval = duration;
+        self.timing.allocator_interval = duration;
         self
     }
 
@@ -325,7 +325,7 @@ impl Builder {
         executor: E,
     ) -> Scheduler<P, R, C, E>
     where
-        P: JobPoller + Send + 'static,
+        P: JobAllocator + Send + 'static,
         R: Recorder + Send + 'static,
         C: ConfigReader + Send + 'static,
         E: Executor + Clone + Send + Sync + 'static,
@@ -360,7 +360,7 @@ impl Builder {
             tracker: tracker.clone(),
             poller: IntervalJobPoller {
                 poller: Arc::new(Mutex::new(Box::new(poller))),
-                interval: self.timing.poller_interval,
+                interval: self.timing.allocator_interval,
                 tracker: tracker.clone(),
                 queue,
             },
@@ -380,7 +380,7 @@ impl Builder {
 
 pub struct Scheduler<P, R, C, E>
 where
-    P: JobPoller + Send + 'static,
+    P: JobAllocator + Send + 'static,
     R: Recorder + Send + 'static,
     C: ConfigReader + Send + 'static,
     E: Executor + Clone + Send + Sync + 'static,
@@ -394,7 +394,7 @@ where
 
 impl<P, R, C, E> Scheduler<P, R, C, E>
 where
-    P: JobPoller + Send + 'static,
+    P: JobAllocator + Send + 'static,
     R: Recorder + Send + 'static,
     C: ConfigReader + Send + 'static,
     E: Executor + Clone + Send + Sync + 'static,
@@ -524,7 +524,7 @@ mod tests {
     struct NoopPoller(Option<Sender<bool>>);
 
     #[async_trait]
-    impl JobPoller for NoopPoller {
+    impl JobAllocator for NoopPoller {
         async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>> {
             Ok(Some(LorryEntry {
                 path: LorryPath::new(String::new()),

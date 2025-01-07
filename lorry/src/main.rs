@@ -28,7 +28,7 @@ mod worker;
 use crate::config::load;
 use crate::downstream::DownstreamSetup;
 use crate::executor::DefaultExecutor;
-use crate::give_job::{DBPoller, DBRecorder};
+use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::read_config::DBConfigReader;
 use crate::state_db::StateDatabase;
 
@@ -303,7 +303,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .config_reader_interval(config.confgit_update_period.into())
             .build(
                 &workerlib_args,
-                DBPoller(db.clone(), settings.clone()),
+                DBJobAllocator(db.clone(), settings.clone()),
                 DBRecorder(db.clone()),
                 config_reader,
                 DefaultExecutor {},
