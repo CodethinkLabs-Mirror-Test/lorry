@@ -2,9 +2,8 @@ use crate::comms;
 use crate::comms::Job;
 use crate::downstream;
 use crate::downstream::DownstreamError;
-use crate::scheduler::JobPoller;
+use crate::scheduler::JobAllocator;
 use crate::scheduler::Recorder;
-use crate::state_db;
 use crate::state_db::models::JobStatus;
 use crate::state_db::LorryEntry;
 use crate::state_db::StateDatabase;
@@ -78,10 +77,10 @@ impl Recorder for DBRecorder {
 }
 
 /// Adapter to request jobs from the lorry state database
-pub struct DBPoller(pub StateDatabase, pub ControllerSettings);
+pub struct DBJobAllocator(pub StateDatabase, pub ControllerSettings);
 
 #[async_trait]
-impl JobPoller for DBPoller {
+impl JobAllocator for DBJobAllocator {
     async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>> {
         if let Some(lorry) = self.0.next().await? {
             let lorry_path = lorry.path.clone();
@@ -90,63 +89,62 @@ impl JobPoller for DBPoller {
                 // from running immediately after it was issued.
                 self.0.toggle_priority_run(&lorry_path, false).await?;
             };
-            return Ok(Some(lorry));
+            // TODO: Due to the desired statelessness of the Lorry controller there is
+            // no way to infer the default branch of a given mirror because we would
+            // have to reach out either to the mirror on disk or the remote repository.
+            //
+            // Wire up the worker side to detect the HEAD of the mirror and then
+            // configure it here. Although the current use case is that of a single
+            // process with full Gitlab access there are security considerations once
+            // split between controllers and workers.
+            match self
+                .1
+                .downstream
+                .prepare_repo(
+                    &lorry.path,
+                    downstream::RepoMetadata {
+                        head: None,
+                        description: Some(format!("Mirror: {}", lorry.lorry_name)),
+                    },
+                )
+                .await
+                .map_err(|e| JobGivingError::PreparingDownstreamError(e, lorry.path.clone()))
+            {
+                Ok(_) => return Ok(Some(lorry.clone())),
+                Err(e) => {
+                    tracing::error!("Failed to prepare upstream repository: {}", e);
+                    // Consider the job not viable if we can't configure the
+                    // downstream repository but don't crash.
+                    return Ok(None);
+                }
+            }
         };
         Ok(None)
     }
 
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>> {
-        let job = issue_job(&self.0, entry.clone(), &self.1).await?;
-        Ok(job)
+        let new_job_id = self
+            .0
+            .issue(
+                &entry.path.to_string(),
+                &self.1.hostname,
+                self.1.current_pid,
+            )
+            .await
+            .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, entry.path.clone()))?;
+        Ok(comms::Job {
+            lorry_name: entry.lorry_name.clone(),
+            lorry_spec: entry.lorry_spec.clone(),
+            id: comms::JobId(new_job_id),
+            path: entry.path.clone(),
+            purge_cutoff: entry.purge_before,
+            insecure: self.1.downstream.insecure(),
+            mirror_server_base_url: self.1.downstream.mirror_base_url(),
+        })
     }
 
     async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>> {
         self.0.reset().await?;
         Ok(())
     }
-}
-
-/// Issue a job for the given Lorry
-pub async fn issue_job(
-    db: &state_db::StateDatabase,
-    lorry_row: state_db::LorryEntry,
-    app_settings: &ControllerSettings,
-) -> Result<comms::Job, JobGivingError> {
-    let path = lorry_row.path;
-    // TODO: Due to the desired statelessness of the Lorry controller there is
-    // no way to infer the default branch of a given mirror because we would
-    // have to reach out either to the mirror on disk or the remote repository.
-    //
-    // Wire up the worker side to detect the HEAD of the mirror and then
-    // configure it here. Although the current use case is that of a single
-    // process with full Gitlab access there are security considerations once
-    // split between controllers and workers.
-    app_settings
-        .downstream
-        .prepare_repo(
-            &path,
-            downstream::RepoMetadata {
-                head: None,
-                description: Some(format!("Mirror: {}", lorry_row.lorry_name)),
-            },
-        )
-        .await
-        .map_err(|e| JobGivingError::PreparingDownstreamError(e, path.clone()))?;
-    let new_job_id = db
-        .issue(
-            &path.to_string(),
-            &app_settings.hostname,
-            app_settings.current_pid,
-        )
-        .await
-        .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, path.clone()))?;
-    Ok(comms::Job {
-        lorry_name: lorry_row.lorry_name,
-        lorry_spec: lorry_row.lorry_spec,
-        id: comms::JobId(new_job_id),
-        path,
-        purge_cutoff: lorry_row.purge_before,
-        insecure: app_settings.downstream.insecure(),
-        mirror_server_base_url: app_settings.downstream.mirror_base_url(),
-    })
 }
