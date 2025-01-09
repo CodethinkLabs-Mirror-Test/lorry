@@ -70,10 +70,13 @@ impl UrlBuilder {
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, io::Write};
+    use tempfile::tempdir;
+
     use super::*;
 
     #[test]
-    fn test_url_builder() {
+    fn test_url_builder_token() {
         let base_url = Url::parse("https://github.com/rsc/hello").unwrap();
         let builder = UrlBuilder {
             username: Some(String::from("oauth2")),
@@ -84,5 +87,34 @@ mod tests {
         };
         let target = builder.build(&base_url, Some(true));
         assert!(target.to_string() == "http://oauth2:super-secret-token@localhost:8080/rsc/hello");
+    }
+
+    #[test]
+    fn test_url_builder_token_file() {
+        let tempdir = tempdir().expect("Could not get temporary directory");
+        let tempfile_path = tempdir.path().join(".token");
+        fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .create_new(true)
+            .open(&tempfile_path)
+            .unwrap();
+
+        let mut tempfile_writer =
+            fs::File::create(tempfile_path.clone()).expect("Could not create file");
+        tempfile_writer
+            .write(b"token")
+            .expect("Could not write to tempfile");
+
+        let base_url = Url::parse("https://github.com/rsc/hello").unwrap();
+        let builder = UrlBuilder {
+            username: Some(String::from("oauth2")),
+            private_token: None,
+            token_file: Some(tempfile_path),
+            hostname: Some(String::from("localhost")),
+            port: Some(8080),
+        };
+        let target = builder.build(&base_url, Some(true));
+        assert!(target.to_string() == "http://oauth2:token@localhost:8080/rsc/hello");
     }
 }
