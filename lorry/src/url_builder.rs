@@ -1,27 +1,40 @@
 use url::Url;
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct UrlBuilder {
-    pub username: Option<String>,
+    pub username: String,
     pub private_token: Option<String>,
     pub token_file: Option<std::path::PathBuf>,
     pub hostname: Option<String>,
     pub port: Option<u16>,
 }
 
+impl Default for UrlBuilder {
+    fn default() -> Self {
+        Self::new("oauth2")
+    }
+}
+
 impl UrlBuilder {
+    pub fn new(username: &str) -> Self {
+        UrlBuilder {
+            username: username.to_string(),
+            private_token: None,
+            token_file: None,
+            hostname: None,
+            port: None,
+        }
+    }
+
     pub fn build(&self, base_url: &Url, insecure: Option<bool>) -> Url {
         let token = if self.private_token.is_some() {
             self.private_token.clone()
         } else {
             self.token_file.as_ref().map(|path| {
-                {
-                    std::fs::read_to_string(path).unwrap_or_else(|_| {
-                        panic!("Could not read the token file: {}", path.display())
-                    })
-                }
-                .trim()
-                .to_string()
+                std::fs::read_to_string(path)
+                    .unwrap_or_else(|_| panic!("Could not read the token file: {}", path.display()))
+                    .trim()
+                    .to_string()
             })
         };
 
@@ -33,8 +46,8 @@ impl UrlBuilder {
         } else {
             tracing::info!("Using https to push to mirror");
         };
-            url.set_username(&self.username.clone().expect("Internal error: private token provided without username - lorry should've caught this earlier!"))
-            .expect("Internal error: Lorry failed to apply credentials for downstream server");
+            url.set_username(&self.username)
+                .expect("Internal error: Lorry failed to apply credentials for downstream server");
             url.set_password(Some(token))
                 .expect("Internal error: Lorry failed to apply credentials for downstream server");
             url
@@ -79,7 +92,7 @@ mod tests {
     fn test_url_builder_token() {
         let base_url = Url::parse("https://github.com/rsc/hello").unwrap();
         let builder = UrlBuilder {
-            username: Some(String::from("oauth2")),
+            username: String::from("oauth2"),
             private_token: Some(String::from("super-secret-token")),
             token_file: None,
             hostname: Some(String::from("localhost")),
@@ -108,7 +121,7 @@ mod tests {
 
         let base_url = Url::parse("https://github.com/rsc/hello").unwrap();
         let builder = UrlBuilder {
-            username: Some(String::from("oauth2")),
+            username: String::from("oauth2"),
             private_token: None,
             token_file: Some(tempfile_path),
             hostname: Some(String::from("localhost")),

@@ -276,7 +276,7 @@ pub struct Builder {
 impl Builder {
     /// Username of the downstream git forge
     pub fn username(mut self, username: &str) -> Self {
-        self.url_builder.username = Some(username.to_string());
+        self.url_builder.username = username.to_string();
         self
     }
 
