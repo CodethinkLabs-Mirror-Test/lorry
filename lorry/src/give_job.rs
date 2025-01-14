@@ -76,7 +76,6 @@ impl Recorder for DBRecorder {
         Ok(())
     }
 }
-
 /// Adapter to request jobs from the lorry state database
 pub struct DBJobAllocator(pub StateDatabase, pub ControllerSettings);
 
@@ -150,11 +149,24 @@ impl JobAllocator for DBJobAllocator {
             purge_cutoff: entry.purge_from_before,
             insecure: self.1.downstream.insecure(),
             mirror_server_base_url: self.1.downstream.mirror_base_url(),
+            cancelled: false,
         })
     }
 
     async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>> {
         self.0.reset().await?;
         Ok(())
+    }
+
+    // Fetch Job cancelled status and JobStatus (successful, failed...)
+    async fn get_job_cancel_status_by_id(
+        &self,
+        job_id: i64,
+    ) -> Result<(bool, JobStatus), Box<dyn StdError>> {
+        if let Some(status) = self.0.get_job_by_id(job_id).await? {
+            Ok((status.cancelled, status.status))
+        } else {
+            Ok((false, JobStatus::None))
+        }
     }
 }

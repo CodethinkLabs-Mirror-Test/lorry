@@ -4,6 +4,7 @@
 //! Uses the [axum] crate.
 //!
 
+pub mod cancel_jobs;
 pub mod debug;
 pub mod health_check;
 pub mod index;

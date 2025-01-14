@@ -7,8 +7,12 @@
 
 <h5> Mirror: {{ name }} </h5>
 
-<form action="{{this_url}}" method="post">
+<form action="/schedule{{ this_url }}" method="post">
   <button type="submit">Schedule Run</button>
+</form>
+
+<form action="/cancel{{ this_url }}" method="post">
+  <button type="submit">Schedule Cancel</button>
 </form>
 
 <table>

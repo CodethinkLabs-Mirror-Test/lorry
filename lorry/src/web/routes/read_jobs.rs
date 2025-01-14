@@ -44,16 +44,16 @@ pub(crate) async fn handle_get_job_by_name(
     })
 }
 
-/// Handle a POST request to `/jobs/{job-path}` which schedules a re-run of
-/// that job
-pub(crate) async fn handle_post_schedule_job_re_run_by_path(
+/// Handle a POST request to `/jobs/schedule/{job-path}`
+///
+/// If found rerun the requested job by toggling priority using
+/// [toggle_priority_run](crate::state_db::StateDatabase::toggle_priority_run)
+pub(crate) async fn handle_post_job_by_name(
     State(state): State<ControllerState>,
     Path(name): Path<String>,
-    request: Request,
 ) -> Result<Redirect, WebError> {
     let path = crate::comms::LorryPath::new(name.clone());
     tracing::info!("user is requesting priority for {}", name);
     state.db.toggle_priority_run(&path, true).await?;
-    let target = request.uri().path();
-    Ok(Redirect::to(target))
+    Ok(Redirect::to(format!("/jobs/{}", name).as_ref()))
 }

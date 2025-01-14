@@ -81,7 +81,7 @@ pub mod models {
     }
 
     /// The status of a given Job after it has executed
-    #[derive(Default, Debug, Clone)]
+    #[derive(Default, Debug, PartialEq, Clone)]
     pub enum JobStatus {
         /// No job has been run
         #[default]
@@ -173,6 +173,7 @@ pub mod models {
         pub output: Option<String>,
         pub status: JobStatus,
         pub warnings: i64,
+        pub cancelled: bool,
     }
 
     #[derive(Debug, Clone)]
@@ -578,6 +579,7 @@ DESC LIMIT 1
             output: r.output.clone(),
             warnings: r.warnings,
             status: models::JobStatus::from(r.status),
+            cancelled: false,
         })
     }
 
@@ -881,6 +883,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     comms::JobExitStatus::FinishedExitCode(c)
                 }),
                 host: r.host,
+                cancelled: false,
             })
             .fetch_all(&self.0)
             .await
@@ -903,6 +906,7 @@ SELECT
     jobs.exit, 
     jobs.status,
     jobs.output,
+    jobs.cancelled,
     COUNT(warnings.id) as warnings
 FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
 WHERE jobs.id = ?
@@ -922,6 +926,7 @@ GROUP BY jobs.id
                 output: r.output,
                 warnings: r.warnings,
                 status: r.status.into(),
+                cancelled: r.cancelled,
             })
         })
     }

@@ -36,6 +36,9 @@ pub struct Job {
     // the base URL. We have all the information to do so server-side, and would simplify the client.
     pub insecure: Option<bool>,
     pub mirror_server_base_url: Url,
+
+    // Indicates whether a job has been requested to cancel
+    pub cancelled: bool,
 }
 
 // Represents the partial file path that identifies a lorry spec; i.e by the relative upstream path it will be mirrored to.

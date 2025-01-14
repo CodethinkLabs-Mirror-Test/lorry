@@ -176,12 +176,18 @@ pub async fn app(
             get(routes::read_spec::handle_get_spec_by_name),
         )
         .route(
-            "/jobs/*name",
-            get(routes::read_jobs::handle_get_job_by_name),
+            "/schedule/jobs/*name",
+            post(routes::read_jobs::handle_post_job_by_name),
+        )
+        // This route queries a Lorry by name and pulls the associated job
+        // Updates job by job ID.
+        .route(
+            "/cancel/jobs/*name",
+            post(routes::cancel_jobs::handle_post_cancel_job_by_name),
         )
         .route(
             "/jobs/*name",
-            post(routes::read_jobs::handle_post_schedule_job_re_run_by_path),
+            get(routes::read_jobs::handle_get_job_by_name),
         )
         .route("/job/:job_id", get(routes::read_job::handle_get_job_by_id))
         .route(

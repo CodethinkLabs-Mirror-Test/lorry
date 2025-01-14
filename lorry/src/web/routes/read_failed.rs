@@ -21,7 +21,6 @@ pub struct Index<'a> {
 
 pub(crate) async fn handle_post_schedule_failed(
     State(state): State<ControllerState>,
-    request: Request,
 ) -> Result<Redirect, WebError> {
     let failed_lorries = state.db.get_all_failed_lorries_info().await?;
     for lorry in failed_lorries {
@@ -29,8 +28,7 @@ pub(crate) async fn handle_post_schedule_failed(
         let path = crate::comms::LorryPath::new(lorry.path);
         state.db.toggle_priority_run(&path, true).await?;
     }
-    let target = request.uri().path();
-    Ok(Redirect::to(target))
+    Ok(Redirect::to("/"))
 }
 
 #[axum_macros::debug_handler]

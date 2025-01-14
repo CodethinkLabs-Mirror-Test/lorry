@@ -1,5 +1,6 @@
 use crate::comms::Job;
 use crate::executor::Executor;
+use crate::state_db::models::JobStatus;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
 use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
@@ -106,6 +107,12 @@ pub trait JobAllocator: Send + 'static {
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>>;
 
     async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>>;
+
+    /// Return the status of a job [JobStatus] and if a job has been requested to cancel
+    async fn get_job_cancel_status_by_id(
+        &self,
+        job_id: i64,
+    ) -> Result<(bool, JobStatus), Box<dyn StdError>>;
 }
 
 /// Job poller that runs at a set interval
@@ -125,9 +132,9 @@ where
 {
     async fn poll(&self) -> Result<(), SchedulerError> {
         let mut interval = time::interval(self.interval);
-        let poller = self.poller.lock().await;
         tracing::info!("Initializing job poller");
         loop {
+            let poller = self.poller.lock().await;
             if let Some(lorry) = poller
                 .next()
                 .await
@@ -137,11 +144,14 @@ where
                 let (tx, mut rx) = channel::<JobAccepted>(1);
                 self.queue.push(JobReady(lorry.clone(), tx));
                 let result = rx.recv().await.unwrap();
+
                 let job = poller
                     .issue(&lorry)
                     .await
                     .map_err(|e| SchedulerError::Polling(e.to_string()))?;
                 let job_id = job.id;
+                // send cancellation token from here
+                let _ = self.watch_job(result.3, job_id.0).await;
                 result
                     .2
                     .send_timeout(job, Duration::from_millis(CHANNEL_TIMEOUT_MS))
@@ -153,6 +163,7 @@ where
                     .unwrap()
                     .insert(result.0, State::Busy((lorry_path.to_string(), job_id)));
             } else {
+                drop(poller);
                 interval.tick().await;
             }
         }
@@ -164,6 +175,56 @@ where
             .cleanup_db()
             .await
             .map_err(|e| SchedulerError::Polling(e.to_string()))
+    }
+
+    /// This is called from [poll()](IntervalJobPoller::poll()) upon receiving a
+    /// [JobAccepted] from a worker. Each job has an associated tokio
+    /// [CancellationToken](tokio_util::sync::CancellationToken) so
+    /// that the job can be requested to cancel. If [Job] is requested to
+    /// cancel, cancels the cancellation token.
+    ///
+    /// Use the poller's ([DBJobAllocator](crate::give_job::DBJobAllocator))
+    /// access to the DB to check a job's status (`jobs.status`) and
+    /// cancellation status (`jobs.cancelled`).
+    ///
+    /// Spawns a background task which loops until target [Job] fails.
+    /// Polls every 2 seconds and locks access to the poller.
+    ///
+    async fn watch_job(
+        &self,
+        cancellation_token: CancellationToken,
+        job_id: i64,
+    ) -> Result<(), SchedulerError> {
+        tracing::debug!("Initializing watch for {}", job_id);
+        let poller = Arc::clone(&self.poller);
+        tokio::task::spawn(async move {
+            let cancel_poll_interval = Duration::from_millis(2000);
+            loop {
+                // Acquire poller mutex
+                let poller = poller.lock().await;
+                let status = poller
+                    .get_job_cancel_status_by_id(job_id)
+                    .await
+                    .map_err(|e| SchedulerError::Polling(e.to_string()))
+                    .unwrap();
+                if status.1 != JobStatus::None {
+                    break;
+                }
+                // Check cancellation status
+                match status.0 {
+                    true => {
+                        cancellation_token.cancel();
+                        break;
+                    }
+                    _ => {
+                        drop(poller);
+                        tokio::time::sleep(cancel_poll_interval).await;
+                    }
+                }
+            }
+        });
+        // Exit out if worker is freed
+        Ok(())
     }
 }
 
@@ -344,6 +405,8 @@ impl Builder {
             (0..self.settings.threads).map(|n| (ThreadId(n), State::Idle)),
         )));
 
+        // Maps queue to workers and assigns localQueue to each worker
+        // Typically you will have a local queue for each instance of a thread bound worker
         let workers: Vec<(LocalQueue<JobReady>, DefaultWorker<E>)> = queue
             .local_queues()
             .enumerate()
@@ -557,6 +620,7 @@ mod tests {
                 purge_cutoff: TimeStamp(0),
                 insecure: None,
                 mirror_server_base_url: Url::parse("http://localhost").unwrap(),
+                cancelled: false,
             })
         }
 
@@ -565,6 +629,15 @@ mod tests {
                 chan.send(true).await.unwrap();
             }
             Ok(())
+        }
+
+        // TODO: I think there is currently no way to test functions that
+        // Require database access.
+        async fn get_job_cancel_status_by_id(
+            &self,
+            _job_id: i64,
+        ) -> Result<(bool, JobStatus), Box<dyn StdError>> {
+            Ok((true, JobStatus::None))
         }
     }
 

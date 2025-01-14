@@ -156,6 +156,10 @@ pub enum Error {
     /// Indicates the ignore pattern was not a valid regular expression
     #[error("Invalid ignore pattern: {0}")]
     InvalidIgnorePattern(String),
+
+    /// Default error for a job that is specified to fail
+    #[error("User Request: Job has been killed")]
+    JobCancelled,
 }
 
 impl Error {
