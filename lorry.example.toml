@@ -35,6 +35,15 @@ askpass-program = "./contrib/lorry-askpass"
 # If sha256sums are required for all raw file mirrors.
 sha256sums-required = true
 
+# Gitlab private token string
+# gitlab-private-token = "GPLAT..."
+
+# Optional path to a gitlab GPLAT token file
+# gitlab-private-token-file = ".token"
+
+# If neither gitlab-private-token or gitlab-private-token-file are specified
+# Lorry will attempt to read LORRY_GITLAB_PRIVATE_TOKEN from your environment.
+
 # Username which should be configured for automated commits of Lorry raw-file
 # mirrors. This name will show up in the Git log.
 # username = "lorry@example.org"

@@ -227,17 +227,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Err(err) => panic!("failed to load controller config:\n{err}"),
     };
 
-    let private_token = config
-        .gitlab_private_token
-        .clone()
-        .expect("gitlab private token not set");
-
     // only gitlab is currently supported
     let downstream =
         async_convert::TryInto::<downstream::Downstream>::try_into(DownstreamSetup::Gitlab {
             hostname,
             downstream_visibility: config.visibility,
-            private_token: private_token.clone(),
+            private_token: config.gitlab_private_token.clone(),
+            token_file: config.gitlab_private_token_file.clone(),
             insecure: config.insecure,
         })
         .await?;
@@ -298,7 +294,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let scheduler = scheduler::Builder::default()
             .username(&config.username.unwrap())
             .hostname(&config.hostname)
-            .private_token(&config.gitlab_private_token.unwrap())
+            .private_token(config.gitlab_private_token)
+            .token_file(config.gitlab_private_token_file)
             .threads(config.n_threads)
             .config_reader_interval(config.confgit_update_period.into())
             .build(
