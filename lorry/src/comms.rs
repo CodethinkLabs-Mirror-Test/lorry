@@ -1,48 +1,12 @@
 use serde::{Deserialize, Serialize};
-use std::fmt::Display;
 use url::Url;
 
-/// Sent by the worker to the controller to inform on the status of its current job
-#[derive(Serialize, Deserialize, Debug)]
-pub struct StatusUpdate {
-    /// Which job is the minion carrying out?
-    pub job_id: JobId,
-
-    /// Are we informing the controller that the job was finished, and if so, what the exit code was.
-    pub exit_status: JobExitStatus,
-
-    /// Any error message encountered by the worker
-    pub error_message: Option<String>,
-}
-
-/// The status of a given job; either it is running (or has never been completed before), or it is completed,
-/// with some exit status, and disk usage value.
+/// The status of a given job; either it is running (or has never been
+/// completed before), or it is completed, with some exit status.
 #[derive(Serialize, Deserialize, PartialEq, Copy, Clone, Debug)]
 pub enum JobExitStatus {
-    Finished(JobFinishedResults), // TODO perhaps this could further be broken into a Success and Failure tuple
+    FinishedExitCode(i64),
     Running,
-}
-
-#[derive(Copy, Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct JobFinishedResults {
-    /// The exit code the job finished with
-    pub exit_code: i64,
-}
-
-#[derive(Serialize, Deserialize, Debug)]
-pub struct JobInfo {
-    pub kill: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type)]
-#[sqlx(transparent)]
-pub struct DiskUsage(i64);
-
-/// Sent by the worker to the controller to request a new job, if one exists
-#[derive(Serialize, Deserialize, Debug)]
-pub struct JobRequest {
-    pub host: String, // TODO not sure if this should be OsString or what...
-    pub pid: u32,
 }
 
 /// Sent by the controller to the worker to specify the job the worker should work on
@@ -78,14 +42,6 @@ impl std::fmt::Display for LorryPath {
     }
 }
 
-impl std::ops::Deref for LorryPath {
-    type Target = str;
-
-    fn deref(&self) -> &Self::Target {
-        self.0.as_str()
-    }
-}
-
 impl LorryPath {
     pub fn new(s: String) -> Self {
         LorryPath(s)
@@ -107,52 +63,14 @@ impl<'a> From<&'a LorryPath> for gitlab::api::common::NameOrId<'a> {
 #[sqlx(transparent)]
 pub struct JobId(pub i64);
 
-impl JobId {
-    pub fn new(v: i64) -> Self {
-        Self(v)
-    }
-}
-
-impl Display for JobId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-#[derive(
-    Serialize,
-    Deserialize,
-    Copy,
-    Clone,
-    sqlx::Type,
-    Debug,
-    sqlx::FromRow,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-)]
+#[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug, sqlx::FromRow)]
 #[sqlx(transparent)]
-pub struct TimeStamp(i64);
-
-impl std::ops::Sub for TimeStamp {
-    type Output = Interval;
-
-    fn sub(self, rhs: Self) -> Self::Output {
-        Interval(self.0 - rhs.0)
-    }
-}
+pub struct TimeStamp(pub i64);
 
 // TODO might it make sense to replace this with inbuilt Duration type?
 #[derive(Copy, Clone, sqlx::Type, Debug, sqlx::FromRow, PartialEq, PartialOrd)]
 #[sqlx(transparent)]
 pub struct Interval(pub i64);
-
-impl Interval {
-    pub fn new(now: i64) -> Self {
-        Self(now)
-    }
-}
 
 // TODO: Delete everything below this line.
 
@@ -203,39 +121,5 @@ impl Serialize for Interval {
             millisecond: 0,
         })
         .serialize(serializer)
-    }
-}
-
-impl std::ops::Add<Interval> for TimeStamp {
-    type Output = TimeStamp;
-
-    fn add(self, rhs: Interval) -> Self::Output {
-        TimeStamp(self.0 + rhs.0)
-    }
-}
-
-impl std::ops::Mul<i64> for Interval {
-    type Output = Self;
-
-    fn mul(self, rhs: i64) -> Self::Output {
-        Self(self.0 * rhs)
-    }
-}
-
-impl Display for Interval {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl Display for TimeStamp {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl TimeStamp {
-    pub fn new(now: i64) -> Self {
-        Self(now)
     }
 }
