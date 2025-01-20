@@ -208,7 +208,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::comms::{Interval, JobExitStatus, JobFinishedResults, LorryPath, TimeStamp};
+    use crate::comms::{Interval, JobExitStatus, LorryPath, TimeStamp};
     use async_trait::async_trait;
     use tokio::sync::mpsc::channel;
     use url::Url;
@@ -254,13 +254,13 @@ mod tests {
                 lorry_name: String::new(),
                 lorry_spec: LorrySpec::Git(SingleLorry::default()),
                 running_job: None,
-                last_run: TimeStamp::new(0),
-                last_attempted: TimeStamp::new(0),
+                last_run: TimeStamp(0),
+                last_attempted: TimeStamp(0),
                 interval: Interval(0),
                 lorry_timeout: Interval(10), // 10s timeout
-                last_run_results: JobExitStatus::Finished(JobFinishedResults { exit_code: -1 }),
+                last_run_results: JobExitStatus::FinishedExitCode(-1),
                 last_run_error: None,
-                purge_before: TimeStamp::new(0),
+                purge_before: TimeStamp(0),
                 priority: false,
             },
             tx,
@@ -275,7 +275,7 @@ mod tests {
                 lorry_spec: LorrySpec::Git(SingleLorry::default()),
                 id: JobId(0),
                 path: LorryPath::new(String::new()),
-                purge_cutoff: TimeStamp::new(0),
+                purge_cutoff: TimeStamp(0),
                 insecure: None,
                 mirror_server_base_url: Url::parse("http://localhost:8080").unwrap(),
             })

@@ -537,14 +537,14 @@ mod tests {
                 lorry_name: String::new(),
                 lorry_spec: LorrySpec::Git(SingleLorry::default()),
                 running_job: None,
-                last_run: TimeStamp::new(0),
-                last_attempted: TimeStamp::new(0),
-                interval: Interval::new(0),
+                last_run: TimeStamp(0),
+                last_attempted: TimeStamp(0),
+                interval: Interval(0),
                 // 1s timeout for lorry jobs
-                lorry_timeout: Interval::new(1),
+                lorry_timeout: Interval(1),
                 last_run_results: JobExitStatus::Running,
                 last_run_error: None,
-                purge_before: TimeStamp::new(0),
+                purge_before: TimeStamp(0),
                 priority: false,
             }))
         }
@@ -553,9 +553,9 @@ mod tests {
             Ok(Job {
                 lorry_name: String::new(),
                 lorry_spec: LorrySpec::Git(SingleLorry::default()),
-                id: JobId::new(0),
+                id: JobId(0),
                 path: LorryPath::new(String::new()),
-                purge_cutoff: TimeStamp::new(0),
+                purge_cutoff: TimeStamp(0),
                 insecure: None,
                 mirror_server_base_url: Url::parse("http://localhost").unwrap(),
             })

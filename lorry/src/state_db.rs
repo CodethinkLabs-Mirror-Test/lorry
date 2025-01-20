@@ -268,12 +268,6 @@ pub(crate) struct JobRow {
     // output: todo!()
 }
 
-impl From<JobRow> for comms::JobInfo {
-    fn from(value: JobRow) -> Self {
-        Self { kill: value.kill }
-    }
-}
-
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub(crate) struct LorryEntry {
@@ -310,7 +304,7 @@ impl From<LorriesRow> for LorryEntry {
             interval: value.interval,
             lorry_timeout: value.lorry_timeout,
             last_run_results: if let Some(e) = value.last_run_exit {
-                comms::JobExitStatus::Finished(comms::JobFinishedResults { exit_code: e })
+                comms::JobExitStatus::FinishedExitCode(e)
             } else {
                 comms::JobExitStatus::Running // or, technically, has not been run yet
             },
@@ -358,13 +352,13 @@ impl StateDatabase {
                     name,
                     spec,
                     running_job: l.running_job,
-                    last_run: comms::TimeStamp::new(l.last_run),
-                    last_attempted: comms::TimeStamp::new(l.last_attempted),
-                    interval: comms::Interval::new(l.interval),
-                    lorry_timeout: comms::Interval::new(l.lorry_timeout),
+                    last_run: comms::TimeStamp(l.last_run),
+                    last_attempted: comms::TimeStamp(l.last_attempted),
+                    interval: comms::Interval(l.interval),
+                    lorry_timeout: comms::Interval(l.lorry_timeout),
                     last_run_exit: l.last_run_exit,
                     last_run_error: l.last_run_error,
-                    purge_from_before: comms::TimeStamp::new(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
+                    purge_from_before: comms::TimeStamp(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
                     priority: l.priority,
                 }
                 .into()
@@ -396,13 +390,13 @@ impl StateDatabase {
                     name,
                     spec,
                     running_job: l.running_job,
-                    last_run: comms::TimeStamp::new(l.last_run),
-                    last_attempted: comms::TimeStamp::new(l.last_attempted),
-                    interval: comms::Interval::new(l.interval),
-                    lorry_timeout: comms::Interval::new(l.lorry_timeout),
+                    last_run: comms::TimeStamp(l.last_run),
+                    last_attempted: comms::TimeStamp(l.last_attempted),
+                    interval: comms::Interval(l.interval),
+                    lorry_timeout: comms::Interval(l.lorry_timeout),
                     last_run_exit: l.last_run_exit,
                     last_run_error: l.last_run_error,
-                    purge_from_before: comms::TimeStamp::new(l.purge_from_before),
+                    purge_from_before: comms::TimeStamp(l.purge_from_before),
                     priority: l.priority,
                 }
                 .into()
@@ -683,13 +677,13 @@ LIMIT 1
                 name,
                 spec,
                 running_job: l.running_job,
-                last_run: comms::TimeStamp::new(l.last_run),
-                last_attempted: comms::TimeStamp::new(l.last_attempted),
-                interval: comms::Interval::new(l.interval),
-                lorry_timeout: comms::Interval::new(l.lorry_timeout),
+                last_run: comms::TimeStamp(l.last_run),
+                last_attempted: comms::TimeStamp(l.last_attempted),
+                interval: comms::Interval(l.interval),
+                lorry_timeout: comms::Interval(l.lorry_timeout),
                 last_run_exit: l.last_run_exit,
                 last_run_error: l.last_run_error,
-                purge_from_before: comms::TimeStamp::new(l.purge_from_before),
+                purge_from_before: comms::TimeStamp(l.purge_from_before),
                 priority: l.priority,
             };
             return Ok(Some(ret.into()));
@@ -745,13 +739,13 @@ WHERE running_job IS NOT NULL;
             name,
             spec,
             running_job: l.running_job,
-            last_run: comms::TimeStamp::new(l.last_run),
-            last_attempted: comms::TimeStamp::new(l.last_attempted),
-            interval: comms::Interval::new(l.interval),
-            lorry_timeout: comms::Interval::new(l.lorry_timeout),
+            last_run: comms::TimeStamp(l.last_run),
+            last_attempted: comms::TimeStamp(l.last_attempted),
+            interval: comms::Interval(l.interval),
+            lorry_timeout: comms::Interval(l.lorry_timeout),
             last_run_exit: l.last_run_exit,
             last_run_error: l.last_run_error,
-            purge_from_before: comms::TimeStamp::new(l.purge_from_before),
+            purge_from_before: comms::TimeStamp(l.purge_from_before),
             priority: l.priority,
         };
         Ok(ret.into())
@@ -769,7 +763,7 @@ WHERE running_job IS NOT NULL;
         let text = serde_yaml::to_string(text).unwrap(); // TODO pass up an error instead
                                                          // TODO
 
-        let now = comms::TimeStamp::new(chrono::Utc::now().timestamp());
+        let now = comms::TimeStamp(chrono::Utc::now().timestamp());
         match self.get_lorry_info(path).await {
             Err(_)=>sqlx::query!(
                 "INSERT INTO lorries    (path, text, last_run, last_attempted, interval, lorry_timeout, running_job, purge_from_before)
@@ -816,7 +810,7 @@ WHERE running_job IS NOT NULL;
 
     #[tracing::instrument(skip_all)]
     pub(crate) async fn set_repo_to_purge(&self) -> Result<SqliteQueryResult, sqlx::Error> {
-        let now = comms::TimeStamp::new(chrono::Utc::now().timestamp());
+        let now = comms::TimeStamp(chrono::Utc::now().timestamp());
 
         sqlx::query!("UPDATE lorries SET purge_from_before = ?", now)
             .execute(&self.0)
@@ -833,10 +827,10 @@ WHERE running_job IS NOT NULL;
     ) -> Result<Vec<list_jobs::JobResult>, sqlx::Error> {
         sqlx::query!("SELECT id, path, exit, host FROM jobs ORDER BY id DESC")
             .map(|r| list_jobs::JobResult {
-                id: comms::JobId::new(r.id),
+                id: comms::JobId(r.id),
                 path: r.path,
                 exit_status: r.exit.map_or(comms::JobExitStatus::Running, |c| {
-                    comms::JobExitStatus::Finished(comms::JobFinishedResults { exit_code: c })
+                    comms::JobExitStatus::FinishedExitCode(c)
                 }),
                 host: r.host,
             })
