@@ -22,6 +22,7 @@ use workerlib::Arguments;
 /// Maximum amount of time sending a message on a channel can wait until it
 /// causes a panic and the scheduler shuts down.
 pub const CHANNEL_TIMEOUT_MS: u64 = 900;
+pub const CANCELLATION_TIMEOUT_MS: u64 = 10000;
 
 /// Globally readable object that records the status of each running thread for
 /// display in the Lorry web UI.
@@ -61,16 +62,26 @@ impl Default for Timing {
     }
 }
 
-// TODO: This can be reworked so that a CancellationToken is referenced to a respective JoinHandle but for now I see no reason to add this
 pub struct ShutdownHandle {
     handles: Vec<JoinHandle<()>>,
     cancellation_tokens: Vec<(CancellationToken, Option<ThreadId>)>,
 }
 
 impl ShutdownHandle {
+    /// Graceful shutdown on SIGINT: This polls the [Tracker] every 100ms to
+    /// track the current [State](WorkerState) of all [Workers](Worker). If a
+    /// Worker is idle, pulls the associated
+    /// [CancellationToken](tokio_util::sync::CancellationToken) from the
+    /// [cancellation_tokens](ShutdownHandle::cancellation_tokens) vector
+    /// and cancels worker - reference
+    /// (schedule_all)[Scheduler::schedule_all].
+    ///
+    /// Attempts to cancel in the following order:
+    /// [Poller](IntervalJobPoller) -> Workers -> [Recorder](FixedRecorder)
+    /// -> [ConfigReader](IntervalConfigReader)
     pub async fn shutdown(self, tracker: Tracker) {
         let start_time = Instant::now();
-        // timeout for testing
+        let mut shutdown_interval = time::interval(Duration::from_millis(100));
 
         tracing::warn!("shutting down scheduler threads");
         tracing::info!(
@@ -80,63 +91,56 @@ impl ShutdownHandle {
                 .filter(|handle| !handle.is_finished())
                 .count()
         );
-
         tracing::info!("cancelling {} tokens", self.cancellation_tokens.len());
-
+        // Cancel Job poller assuming poller is first component built
         self.cancellation_tokens[0].0.cancel();
-        // TEMP cancel poller from start
-
-        loop {
+        // Loop for 10000ms
+        while start_time.elapsed() < Duration::from_millis(CANCELLATION_TIMEOUT_MS) {
+            // Read state of jobs from tracker
             for (key, value) in tracker.read().unwrap().iter() {
                 let name = format!("{:?}", key);
                 match value {
                     WorkerState::Busy(_) => {
-                        tracing::info!("Worker {} is busy, waiting...", name);
+                        tracing::debug!("Worker {} is busy, waiting...", name);
                         continue;
                     }
                     WorkerState::Idle => {
+                        // Find idle worker's associated cancellation token
                         if let Some((token, id)) = self
                             .cancellation_tokens
                             .iter()
                             .find(|(_, id)| id.as_ref() == Some(key))
-                        // Find the Idle token
                         {
+                            // Check if token is cancelled already
                             match token.is_cancelled() {
                                 true => continue,
                                 _ => token.cancel(),
                             }
-                            tracing::info!("Cancelled {:?}", id)
+                            tracing::debug!("Shutdown worker {:?}", id)
                         } else {
-                            tracing::info!("Token not found")
+                            tracing::warn!("Worker not found");
                         }
                     }
                 }
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            if start_time.elapsed() == Duration::from_millis(10000) {
-                break;
-            }
-
+            // Check if all worker threads are cancelled
             match !self
                 .cancellation_tokens
                 .iter()
                 .any(|(token, id)| id.as_ref().is_some() && !token.is_cancelled())
-                // Check if all worker threads are cancelled
             {
                 true => break,
-                _ => continue,
+                _ => tracing::info!("Re-running worker cancellation"),
             }
+            shutdown_interval.tick().await;
         }
-
+        // Cancel Recorder and ConfigReader in the order they are created
         self.cancellation_tokens.iter().for_each(|token| {
             token.0.cancel();
-            tracing::info!("Cancelled {:?}", token)
-            // cancel special threads
+            tracing::debug!("Shutdown worker {:?}", token)
         });
-
-        let x = futures::future::join_all(self.handles).await;
-
-        tracing::info!("x {:?}", x);
+        // Await all cancellations
+        futures::future::join_all(self.handles).await;
         tracing::info!("Completed Shutdown Handle")
     }
 }
@@ -253,17 +257,12 @@ where
                     .record(&result)
                     .await
                     .map_err(|e| SchedulerError::Recorder(e.to_string()))?;
-                tracing::warn!("Job recorded on thread_id {:?}", thread_id);
                 self.tracker.write().unwrap().insert(thread_id, State::Idle);
             } else {
                 tracing::warn!("Results channel has been shutdown");
-                return Ok(());
-                // return Err(SchedulerError::Recorder(String::from(
-                //     "Results channel has shutdown",
-                // )));
-
-                // TEMP I have removed this scheduler error as it only propogates an error once all jobs have cancelled
-                // so I commented it for testing purposes
+                return Err(SchedulerError::Recorder(String::from(
+                    "Results channel has shutdown",
+                )));
             }
         }
     }
