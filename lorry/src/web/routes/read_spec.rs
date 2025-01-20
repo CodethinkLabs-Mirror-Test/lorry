@@ -28,21 +28,18 @@ pub(crate) async fn handle_get_spec_by_name(
     let configs = resolve(&state.app_settings.configuration_directory)
         .map_err(|e| WebError::Message(e.to_string()))?;
     for config in configs {
-        match config.0 {
-            Config::Lorries(cfg) => {
-                if name.starts_with(&cfg.prefix) {
-                    let remainder = name.replace(&cfg.prefix, "");
-                    let remainder = remainder.trim_start_matches('/').to_string();
-                    if let Some(cfg) = config.1.get(&remainder) {
-                        let spec = to_string(cfg)?;
-                        return Ok(Spec {
-                            title: format!("Job Spec: {}", name),
-                            stylesheet: include_str!("../../../assets/pico.min.css"),
-                            logo: include_str!("../../../assets/codethink-logo.svg"),
-                            spec,
-                        });
-                    }
-                }
+        let Config::Lorries(cfg) = config.0;
+        if name.starts_with(&cfg.prefix) {
+            let remainder = name.replace(&cfg.prefix, "");
+            let remainder = remainder.trim_start_matches('/').to_string();
+            if let Some(cfg) = config.1.get(&remainder) {
+                let spec = to_string(cfg)?;
+                return Ok(Spec {
+                    title: format!("Job Spec: {}", name),
+                    stylesheet: include_str!("../../../assets/pico.min.css"),
+                    logo: include_str!("../../../assets/codethink-logo.svg"),
+                    spec,
+                });
             }
         }
     }

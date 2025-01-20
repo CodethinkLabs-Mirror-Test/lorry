@@ -89,7 +89,6 @@ impl<'a> Linter<'a> {
                         }
                     })
                 }
-                workerlib::LorrySpec::Tarball(_) => todo!(),
             })
         });
         if linter_errors.is_empty() {

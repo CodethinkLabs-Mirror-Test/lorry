@@ -9,6 +9,16 @@ pub enum JobExitStatus {
     Running,
 }
 
+impl From<Option<i64>> for JobExitStatus {
+    fn from(value: Option<i64>) -> JobExitStatus {
+        if let Some(exit_code) = value {
+            JobExitStatus::FinishedExitCode(exit_code)
+        } else {
+            JobExitStatus::Running // or, technically, has not been run yet
+        }
+    }
+}
+
 /// Sent by the controller to the worker to specify the job the worker should work on
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Job {

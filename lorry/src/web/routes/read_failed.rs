@@ -23,8 +23,8 @@ pub(crate) async fn handle_post_schedule_failed(
     let failed_lorries = state.db.get_all_failed_lorries_info().await?;
 
     for lorry in failed_lorries {
-        tracing::info!("user is requesting priority for {}", &lorry.lorry_name);
-        let path = crate::comms::LorryPath::new(lorry.lorry_name);
+        tracing::info!("user is requesting priority for {}", &lorry.name);
+        let path = crate::comms::LorryPath::new(lorry.name);
         state.db.toggle_priority_run(&path, true).await?;
     }
     let target = request.uri().path();

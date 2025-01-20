@@ -105,12 +105,9 @@ pub async fn read_config(
     let mut lorries_to_remove = m;
 
     for section in config_obj {
-        match section {
-            Config::Lorries(l) => {
-                let added = add_matching_lorries_to_statedb(db, l, app_settings).await?;
-                lorries_to_remove = &lorries_to_remove - &added;
-            }
-        }
+        let Config::Lorries(l) = section;
+        let added = add_matching_lorries_to_statedb(db, l, app_settings).await?;
+        lorries_to_remove = &lorries_to_remove - &added;
     }
 
     futures::future::join_all(
@@ -257,25 +254,22 @@ pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigErr
     let config = read_config_file(configuration_directory)?;
     let mut results: Vec<(Config, BTreeMap<String, LorrySpec>)> = Vec::with_capacity(config.len());
     for cfg in config {
-        match cfg {
-            Config::Lorries(lorry_cfg) => {
-                let mut inner: BTreeMap<String, LorrySpec> = BTreeMap::new();
-                for pattern in lorry_cfg.globs.iter() {
-                    let config_dir = configuration_directory.to_str().unwrap().to_string();
-                    let target_glob = format!("{}/{}", config_dir, pattern);
-                    let specs = glob::glob(&target_glob)?;
-                    for path in specs {
-                        let path = path?;
-                        let spec = read_to_string(path.as_path())
-                            .map_err(|e| ReadConfigError::IOError(path.to_path_buf(), e))?;
-                        let lorry_spec = extract_lorry_specs(spec)
-                            .map_err(|e| ReadConfigError::SpecParse(path.to_path_buf(), e))?;
-                        inner.extend(lorry_spec);
-                    }
-                }
-                results.push((Config::Lorries(lorry_cfg), inner));
+        let Config::Lorries(lorry_cfg) = cfg;
+        let mut inner: BTreeMap<String, LorrySpec> = BTreeMap::new();
+        for pattern in lorry_cfg.globs.iter() {
+            let config_dir = configuration_directory.to_str().unwrap().to_string();
+            let target_glob = format!("{}/{}", config_dir, pattern);
+            let specs = glob::glob(&target_glob)?;
+            for path in specs {
+                let path = path?;
+                let spec = read_to_string(path.as_path())
+                    .map_err(|e| ReadConfigError::IOError(path.to_path_buf(), e))?;
+                let lorry_spec = extract_lorry_specs(spec)
+                    .map_err(|e| ReadConfigError::SpecParse(path.to_path_buf(), e))?;
+                inner.extend(lorry_spec);
             }
         }
+        results.push((Config::Lorries(lorry_cfg), inner));
     }
     Ok(results)
 }
@@ -359,8 +353,8 @@ async fn git_clone_confgit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::downstream::local::LocalDownstream;
     use crate::downstream::Downstream;
-    use crate::hosts::local::LocalDownstream;
     use indoc::indoc;
     use rand::{distributions::Alphanumeric, thread_rng, Rng};
     use std::fs::{create_dir_all, remove_dir_all, write};

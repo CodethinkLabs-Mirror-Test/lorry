@@ -16,7 +16,6 @@ mod config;
 mod downstream;
 mod executor;
 mod give_job;
-mod hosts;
 mod linter;
 mod read_config;
 mod scheduler;

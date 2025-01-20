@@ -104,7 +104,7 @@ impl JobAllocator for DBJobAllocator {
                     &lorry.path,
                     downstream::RepoMetadata {
                         head: None,
-                        description: Some(format!("Mirror: {}", lorry.lorry_name)),
+                        description: Some(format!("Mirror: {}", lorry.name)),
                     },
                 )
                 .await
@@ -133,11 +133,11 @@ impl JobAllocator for DBJobAllocator {
             .await
             .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, entry.path.clone()))?;
         Ok(comms::Job {
-            lorry_name: entry.lorry_name.clone(),
-            lorry_spec: entry.lorry_spec.clone(),
+            lorry_name: entry.name.clone(),
+            lorry_spec: entry.spec.clone(),
             id: comms::JobId(new_job_id),
             path: entry.path.clone(),
-            purge_cutoff: entry.purge_before,
+            purge_cutoff: entry.purge_from_before,
             insecure: self.1.downstream.insecure(),
             mirror_server_base_url: self.1.downstream.mirror_base_url(),
         })

@@ -26,30 +26,6 @@ impl Deref for StateDatabase {
     }
 }
 
-#[derive(sqlx::FromRow, Debug)] // TODO remove FromRow?
-struct LorriesRow {
-    pub path: comms::LorryPath,
-    pub name: String,
-    pub spec: workerlib::LorrySpec,
-    pub running_job: Option<i64>, // TODO give this its own type?
-    pub last_run: comms::TimeStamp,
-    pub last_attempted: comms::TimeStamp,
-    pub interval: comms::Interval,
-    pub lorry_timeout: comms::Interval,
-    pub last_run_exit: Option<i64>,
-    pub last_run_error: Option<String>, // TODO should probably get its own type
-    pub purge_from_before: comms::TimeStamp,
-    pub priority: bool,
-}
-
-/// This is used so we can return sqlx::Error s wrapped nicely as a JSON value in our errors.
-fn dump_debug<S>(val: impl std::fmt::Debug, s: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    s.serialize_str(&format!("{:?}", val))
-}
-
 /// Models suitable for serialization in the UI
 pub mod models {
     use std::fmt::Display;
@@ -240,40 +216,11 @@ pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-// Several of these fields are unused but maybe be useful further down the line
-#[derive(sqlx::FromRow)]
-#[allow(dead_code)]
-pub(crate) struct JobRow {
-    id: comms::JobId,
-
-    #[allow(unused)]
-    host: String,
-
-    #[allow(unused)]
-    pid: i64,
-
-    #[allow(unused)]
-    started: comms::TimeStamp,
-
-    #[allow(unused)]
-    ended: Option<comms::TimeStamp>,
-
-    updated: comms::TimeStamp,
-    kill: bool,
-    path: comms::LorryPath,
-
-    #[allow(unused)]
-    exit: Option<i64>,
-    // TODO
-    // output: todo!()
-}
-
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LorryEntry {
     pub path: comms::LorryPath,
-    pub lorry_name: String,
-    pub lorry_spec: workerlib::LorrySpec,
+    pub name: String,
+    pub spec: workerlib::LorrySpec,
 
     /// Identifier of the currently running job
     pub running_job: Option<i64>,
@@ -288,41 +235,8 @@ pub(crate) struct LorryEntry {
     pub lorry_timeout: comms::Interval,
     pub last_run_results: comms::JobExitStatus,
     pub last_run_error: Option<String>,
-    pub purge_before: comms::TimeStamp,
+    pub purge_from_before: comms::TimeStamp,
     pub priority: bool,
-}
-
-impl From<LorriesRow> for LorryEntry {
-    fn from(value: LorriesRow) -> Self {
-        LorryEntry {
-            path: value.path,
-            lorry_name: value.name,
-            lorry_spec: value.spec,
-            running_job: value.running_job,
-            last_run: value.last_run,
-            last_attempted: value.last_attempted,
-            interval: value.interval,
-            lorry_timeout: value.lorry_timeout,
-            last_run_results: if let Some(e) = value.last_run_exit {
-                comms::JobExitStatus::FinishedExitCode(e)
-            } else {
-                comms::JobExitStatus::Running // or, technically, has not been run yet
-            },
-            last_run_error: value.last_run_error,
-            purge_before: value.purge_from_before,
-            priority: value.priority,
-        }
-    }
-}
-
-#[derive(thiserror::Error, Debug, serde::Serialize)]
-pub(crate) enum FindLorryFromJobError {
-    #[error("DB backend access failed")]
-    DBOperationError(
-        #[from]
-        #[serde(serialize_with = "dump_debug")]
-        sqlx::Error,
-    ),
 }
 
 impl StateDatabase {
@@ -347,7 +261,7 @@ impl StateDatabase {
                         .into_iter()
                         .next()
                         .unwrap(); // Lorry entry should only ever hold ONE lorry spec
-                LorriesRow {
+                LorryEntry {
                     path: comms::LorryPath::new(l.path),
                     name,
                     spec,
@@ -356,12 +270,11 @@ impl StateDatabase {
                     last_attempted: comms::TimeStamp(l.last_attempted),
                     interval: comms::Interval(l.interval),
                     lorry_timeout: comms::Interval(l.lorry_timeout),
-                    last_run_exit: l.last_run_exit,
+                    last_run_results: l.last_run_exit.into(),
                     last_run_error: l.last_run_error,
                     purge_from_before: comms::TimeStamp(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
                     priority: l.priority,
                 }
-                .into()
             })
             .fetch_all(&self.0)
             .await
@@ -372,8 +285,6 @@ impl StateDatabase {
     }
 
     /// This function returns modifiable fields of all failed lorries for updating the database.
-    ///
-    /// Transforms a [LorriesRow] into a [LorryEntry]
     #[tracing::instrument(skip_all)] //TODO: Integrate this into the function above with a parameter for failed?
     pub async fn get_all_failed_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
         sqlx::query!("SELECT * FROM lorries WHERE last_run_exit = -1 ORDER BY (max(last_run, last_attempted) + interval)")
@@ -385,7 +296,7 @@ impl StateDatabase {
                         .into_iter()
                         .next()
                         .unwrap(); // Lorry entry should only ever hold ONE lorry spec
-                LorriesRow {
+                LorryEntry {
                     path: comms::LorryPath::new(l.path),
                     name,
                     spec,
@@ -394,12 +305,11 @@ impl StateDatabase {
                     last_attempted: comms::TimeStamp(l.last_attempted),
                     interval: comms::Interval(l.interval),
                     lorry_timeout: comms::Interval(l.lorry_timeout),
-                    last_run_exit: l.last_run_exit,
+                    last_run_results: l.last_run_exit.into(),
                     last_run_error: l.last_run_error,
                     purge_from_before: comms::TimeStamp(l.purge_from_before),
                     priority: l.priority,
                 }
-                .into()
             })
             .fetch_all(&self.0)
             .await
@@ -672,7 +582,7 @@ LIMIT 1
                     .into_iter()
                     .next()
                     .unwrap(); // Lorry entry should only ever hold ONE lorry spec
-            let ret = LorriesRow {
+            let ret = LorryEntry {
                 path: comms::LorryPath::new(l.path),
                 name,
                 spec,
@@ -681,12 +591,12 @@ LIMIT 1
                 last_attempted: comms::TimeStamp(l.last_attempted),
                 interval: comms::Interval(l.interval),
                 lorry_timeout: comms::Interval(l.lorry_timeout),
-                last_run_exit: l.last_run_exit,
+                last_run_results: l.last_run_exit.into(),
                 last_run_error: l.last_run_error,
                 purge_from_before: comms::TimeStamp(l.purge_from_before),
                 priority: l.priority,
             };
-            return Ok(Some(ret.into()));
+            return Ok(Some(ret));
         };
         Ok(None)
     }
@@ -734,7 +644,7 @@ WHERE running_job IS NOT NULL;
             .into_iter()
             .next()
             .unwrap(); // Lorry entry should only ever hold ONE lorry spec
-        let ret = LorriesRow {
+        let ret = LorryEntry {
             path: comms::LorryPath::new(l.path),
             name,
             spec,
@@ -743,12 +653,12 @@ WHERE running_job IS NOT NULL;
             last_attempted: comms::TimeStamp(l.last_attempted),
             interval: comms::Interval(l.interval),
             lorry_timeout: comms::Interval(l.lorry_timeout),
-            last_run_exit: l.last_run_exit,
+            last_run_results: l.last_run_exit.into(),
             last_run_error: l.last_run_error,
             purge_from_before: comms::TimeStamp(l.purge_from_before),
             priority: l.priority,
         };
-        Ok(ret.into())
+        Ok(ret)
     }
 
     // TODO maybe these args could be combined into one LorryRow or something?

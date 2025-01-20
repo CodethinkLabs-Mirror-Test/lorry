@@ -2,11 +2,13 @@
 //! // TODO the way this is implemented, it might make more sense to use a Trait Object instead of an enum?
 //!
 
+pub mod git_lab;
+pub mod local;
+
 use crate::comms;
-use crate::hosts;
-use crate::hosts::gitlab::PrepareRepoError;
-use crate::hosts::gitlab::TokenSource;
-use crate::hosts::local::PrepareLocalRepoError;
+use git_lab::PrepareRepoError;
+use git_lab::TokenSource;
+use local::PrepareLocalRepoError;
 use url::Url;
 
 /// Metadata about the mirrored repo. Should be reasonably lowest common denominator
@@ -22,8 +24,8 @@ pub struct RepoMetadata {
 /// Connection to a downstream host.
 #[derive(Clone, Debug)]
 pub enum Downstream {
-    GitLab(hosts::gitlab::GitLabDownstream),
-    Local(hosts::local::LocalDownstream),
+    GitLab(git_lab::GitLabDownstream),
+    Local(local::LocalDownstream),
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -119,9 +121,7 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
     async fn try_from(value: DownstreamSetup) -> Result<Self, Self::Error> {
         match value {
             DownstreamSetup::Local { base_dir } => {
-                Ok(Downstream::Local(hosts::local::LocalDownstream {
-                    base_dir,
-                }))
+                Ok(Downstream::Local(local::LocalDownstream { base_dir }))
             }
             DownstreamSetup::Gitlab {
                 hostname,
@@ -129,7 +129,7 @@ impl async_convert::TryFrom<DownstreamSetup> for Downstream {
                 private_token,
                 token_file,
                 insecure,
-            } => Ok(Downstream::GitLab(hosts::gitlab::GitLabDownstream {
+            } => Ok(Downstream::GitLab(git_lab::GitLabDownstream {
                 downstream_visibility: downstream_visibility.into(),
                 git_url: hostname,
                 token_source: if let Some(t) = private_token {
