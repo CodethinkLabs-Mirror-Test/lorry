@@ -79,7 +79,7 @@ impl ShutdownHandle {
     /// Attempts to cancel in the following order:
     /// [Poller](IntervalJobPoller) -> Workers -> [Recorder](FixedRecorder)
     /// -> [ConfigReader](IntervalConfigReader)
-    pub async fn shutdown(self, tracker: Tracker) {
+    pub async fn shutdown(self, tracker: Tracker, mut force_shutdown_rx: Receiver<bool>) {
         let start_time = Instant::now();
         let mut shutdown_interval = time::interval(Duration::from_millis(100));
 
@@ -113,7 +113,7 @@ impl ShutdownHandle {
                         {
                             // Check if token is cancelled already
                             match token.is_cancelled() {
-                                true => continue,
+                                true => tracing::debug!("Token {:?} already cancelled", id),
                                 _ => token.cancel(),
                             }
                             tracing::debug!("Shutdown worker {:?}", id)
@@ -129,12 +129,16 @@ impl ShutdownHandle {
                 .iter()
                 .any(|(token, id)| id.as_ref().is_some() && !token.is_cancelled())
             {
-                true => break,
+                true => continue,
                 _ => tracing::info!("Re-running worker cancellation"),
+            }
+            if force_shutdown_rx.try_recv().is_ok() {
+                break;
             }
             shutdown_interval.tick().await;
         }
         // Cancel Recorder and ConfigReader in the order they are created
+        // OR cancel all workers instantly on force shutdown
         self.cancellation_tokens.iter().for_each(|token| {
             token.0.cancel();
             tracing::debug!("Shutdown worker {:?}", token)
@@ -648,6 +652,7 @@ mod tests {
     #[tokio::test]
     async fn scheduler_run_1x_thread() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+        let (_force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
 
         let scheduler = Builder::default().threads(1).build(
             &Arguments::default(),
@@ -663,7 +668,7 @@ mod tests {
         assert!(result.0 == ThreadId(0));
         assert!(!result.1);
 
-        shutdown.shutdown(tracker).await;
+        shutdown.shutdown(tracker, force_shutdown_rx).await;
 
         Ok(())
     }
@@ -671,6 +676,7 @@ mod tests {
     #[tokio::test]
     async fn scheduler_run_3x_thread() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+        let (_force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
 
         let scheduler = Builder::default().threads(3).build(
             &Arguments::default(),
@@ -686,7 +692,7 @@ mod tests {
         assert!(result.0 == ThreadId(0));
         assert!(!result.1);
 
-        shutdown.shutdown(tracker).await;
+        shutdown.shutdown(tracker, force_shutdown_rx).await;
 
         Ok(())
     }
@@ -694,6 +700,7 @@ mod tests {
     #[tokio::test]
     async fn scheduler_run_exceeds_runtime() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+        let (_force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
 
         let scheduler = Builder::default().threads(3).build(
             &Arguments::default(),
@@ -713,7 +720,7 @@ mod tests {
         // job fails
         assert!(result.1);
 
-        shutdown.shutdown(tracker).await;
+        shutdown.shutdown(tracker, force_shutdown_rx).await;
 
         Ok(())
     }
@@ -722,6 +729,7 @@ mod tests {
     async fn scheduler_run_2_threads_5_jobs_all_blocking() -> Result<(), Box<dyn std::error::Error>>
     {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+        let (_force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
 
         let scheduler = Builder::default().threads(2).build(
             &Arguments::default(),
@@ -742,7 +750,7 @@ mod tests {
         assert!(rx.recv().await.unwrap().1);
         assert!(rx.recv().await.unwrap().1);
 
-        shutdown.shutdown(tracker).await;
+        shutdown.shutdown(tracker, force_shutdown_rx).await;
 
         Ok(())
     }
@@ -750,6 +758,7 @@ mod tests {
     #[tokio::test]
     async fn scheduler_run_job_fails() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
+        let (_force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
 
         let scheduler = Builder::default().threads(3).build(
             &Arguments::default(),
@@ -768,7 +777,7 @@ mod tests {
         assert!(result.0 == ThreadId(0));
         assert!(result.1);
 
-        shutdown.shutdown(tracker).await;
+        shutdown.shutdown(tracker, force_shutdown_rx).await;
 
         Ok(())
     }
@@ -798,6 +807,7 @@ mod tests {
     #[tokio::test]
     async fn scheduler_graceful_shutdown() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<bool>(1);
+        let (_force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
         let scheduler = Builder::default()
             .threads(3)
             .poller_interval(Duration::from_millis(100))
@@ -811,7 +821,7 @@ mod tests {
 
         let (shutdown, tracker) = scheduler.schedule_all().await?;
 
-        shutdown.shutdown(tracker).await;
+        shutdown.shutdown(tracker, force_shutdown_rx).await;
 
         let shutdown_val = rx.recv().await.unwrap();
 
@@ -819,4 +829,27 @@ mod tests {
 
         Ok(())
     }
+
+    //     #[tokio::test]
+    //     #[should_panic]
+    //     async fn scheduler_forceful_shutdown() {
+    //         let (tx, _rx) = channel::<bool>(1);
+    //         let (force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
+    //         let scheduler = Builder::default()
+    //             .threads(3)
+    //             .poller_interval(Duration::from_millis(100))
+    //             .build(
+    //                 &Arguments::default(),
+    //                 NoopPoller(Some(tx)),
+    //                 NoopRecorder(None),
+    //                 Some(NoopConfigReader {}),
+    //                 NoopExecutor::default(),
+    //             );
+
+    //         let (shutdown, tracker) = scheduler.schedule_all().await.unwrap();
+    //         let _ = force_shutdown_tx.send(true);
+
+    //         shutdown.shutdown(tracker, force_shutdown_rx).await;
+    //     }
+    // }
 }

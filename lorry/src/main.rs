@@ -1,12 +1,14 @@
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
-use scheduler::ShutdownHandle;
+use scheduler::{ShutdownHandle, CHANNEL_TIMEOUT_MS};
 use std::error::Error;
 use std::panic::set_hook;
+use std::time::Duration;
 use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::mpsc::channel;
 use tracing::Level;
 use url::Url;
 use web::ControllerSettings;
@@ -122,18 +124,20 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle, tracker: Tracker) {
         _ = terminate_future.recv() => {},
     }
 
+    // Signal second SIGINT using oneshot channel
+    let (force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");
     tokio::select! {
-        _ = shutdown_func.shutdown(tracker) => {
+        _ = shutdown_func.shutdown(tracker, force_shutdown_rx) => {
             tracing::info!("Shut down peacefully");
         },
         _ = interrupt_future.recv() => {
-            tracing::info!("Caught Second Interrupt")
-            // ADD FORCE SHUTDOWN FUNCTION
+            tracing::info!("Caught Second Interrupt");
+            let _ = force_shutdown_tx.send_timeout(true, Duration::from_secs(CHANNEL_TIMEOUT_MS)).await;
         },
         _ = terminate_future.recv() => {
-            tracing::info!("Caught Second Interrupt")
-            // ADD FORCE SHUTDOWN FUNCTION
+            tracing::info!("Caught Second Interrupt");
+            let _ = force_shutdown_tx.send_timeout(true, Duration::from_secs(CHANNEL_TIMEOUT_MS)).await;
         },
     }
 }
