@@ -40,7 +40,7 @@ pub struct Linter<'a> {
 }
 
 impl<'a> Linter<'a> {
-    pub fn new(path: &'a Path) -> Linter {
+    pub fn new(path: &'a Path) -> Linter<'a> {
         Self { path }
     }
 

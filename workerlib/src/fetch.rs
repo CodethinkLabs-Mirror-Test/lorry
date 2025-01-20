@@ -56,7 +56,7 @@ pub struct Fetch<'a> {
     pub git_config_path: &'a Path,
 }
 
-impl<'a> Fetch<'a> {
+impl Fetch<'_> {
     async fn fetch_with_git(&self) -> Result<(), Error> {
         execute(
             &FetchCommand {
