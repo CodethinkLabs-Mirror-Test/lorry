@@ -21,10 +21,9 @@ pub(crate) async fn handle_post_schedule_failed(
     request: Request,
 ) -> Result<Redirect, WebError> {
     let failed_lorries = state.db.get_all_failed_lorries_info().await?;
-
     for lorry in failed_lorries {
-        tracing::info!("user is requesting priority for {}", &lorry.name);
-        let path = crate::comms::LorryPath::new(lorry.name);
+        tracing::info!("user is requesting priority for (path) {}", &lorry.path);
+        let path = crate::comms::LorryPath::new(lorry.path);
         state.db.toggle_priority_run(&path, true).await?;
     }
     let target = request.uri().path();
@@ -37,7 +36,7 @@ pub(crate) async fn handle_get_failed(
     State(state): State<ControllerState>,
 ) -> Result<Index<'static>, WebError> {
     let db = state.db.clone();
-    let lorries = db.get_all_failed_lorries_info_simple().await?;
+    let lorries = db.get_all_failed_lorries_info().await?;
     Ok(Index {
         title: "Failed Lorries",
         lorries,
