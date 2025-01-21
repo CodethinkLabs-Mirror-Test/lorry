@@ -223,6 +223,20 @@ fn get_refs(n_refs: usize, stdout: &str) -> Result<PushRefs, Error> {
     }
 }
 
+/// Match refs ignoring refs/{heads,tags}/ unless they're explicitly specified
+fn match_ref(pattern: &Pattern, input: &str) -> bool {
+    let pattern_str = pattern.as_str();
+    if pattern_str.starts_with("refs/heads/") || pattern_str.starts_with("refs/tags/") {
+        pattern.matches(input)
+    } else {
+        pattern.matches(
+            input
+                .trim_start_matches("refs/heads/")
+                .trim_start_matches("refs/tags/"),
+        )
+    }
+}
+
 /// Given all of the refs return a vec of those with some matches and a vec of
 /// any patterns that didn't result in any matches at all.
 fn parse_refs(
@@ -251,7 +265,9 @@ fn parse_refs(
         .iter()
         .filter_map(|ref_name| {
             if ignore_globs.as_ref().is_some_and(|ignore_globs| {
-                ignore_globs.iter().any(|pattern| pattern.matches(ref_name))
+                ignore_globs
+                    .iter()
+                    .any(|pattern| match_ref(pattern, ref_name))
             }) {
                 None
             } else {
@@ -276,14 +292,11 @@ fn parse_refs(
             }
         })?;
 
-        return Ok((
+        Ok((
             refs.iter().fold(Vec::new(), |mut accm, ref_name| {
                 if let Some(matching_glob) = globs.iter().find_map(|glob_pattern| {
-                    if glob_pattern.matches(ref_name)
-                        || glob_pattern.matches(ref_name.trim_start_matches("refs/heads/"))
-                        || glob_pattern.matches(ref_name.trim_start_matches("refs/tags/"))
-                    {
-                        Some(glob_pattern.as_str().to_string())
+                    if match_ref(glob_pattern, ref_name) {
+                        Some(glob_pattern.to_string())
                     } else {
                         None
                     }
@@ -303,7 +316,7 @@ fn parse_refs(
                     }
                 })
                 .collect(),
-        ));
+        ))
     } else {
         Ok((refs.to_vec(), vec![]))
     }
@@ -582,7 +595,11 @@ mod test {
                 String::from("notgonnamatch"),
             ]),
             // ignore RC releases
-            Some(&[String::from("refs/tags/*-rc*")]),
+            Some(&[
+                String::from("refs/tags/*-rc*"),
+                String::from("*-rc*"),
+                String::from("*ef*"), // Will not match refs/...
+            ]),
         )
         .unwrap();
         assert!(refs.iter().any(|key| *key == "refs/heads/master"));
@@ -592,6 +609,24 @@ mod test {
         assert!(!refs.iter().any(|key| *key == "refs/tags/v1.0.2-rc1"));
         assert!(missing.first().unwrap() == "notgonnamatch");
         assert!(missing.len() == 1);
+    }
+
+    #[test]
+    fn test_parse_refs_conflict() {
+        let (refs, missing) = parse_refs(
+            &[
+                String::from("refs/heads/master"),
+                String::from("refs/heads/v1.0.0"),
+                String::from("refs/tags/v1.0.0"),
+            ],
+            Some(&[String::from("v1.0.0")]),
+            Some(&[String::from("master")]), // pointless
+        )
+        .unwrap();
+        assert!(refs.len() == 2);
+        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.0"));
+        assert!(refs.iter().any(|key| *key == "refs/heads/v1.0.0"));
+        assert!(missing.is_empty());
     }
 
     #[tokio::test]
