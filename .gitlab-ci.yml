@@ -1,8 +1,9 @@
 variables:
   SQLX_OFFLINE: "true"
-  RUST_BUILD_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.84-bookworm"
+  CI_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/ci:v5-1.84.1"
+  # RUST_BUILD_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.84-bookworm"
   ALPINE_BASE_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/alpine:3"
-  PODMAN_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/podman:v5"
+  # PODMAN_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/podman:v5"
 
 stages:
   - lint
@@ -33,18 +34,15 @@ helm-lint:
 
 cargo-lint:
   stage: lint
-  image: $RUST_BUILD_IMAGE 
-  before_script:
-    - rustup component add rustfmt
+  image: $CI_IMAGE
   script:
+    # - env
     - cargo fmt --check
   <<: *rules-all
 
 cargo-clippy:
   stage: test
-  image: $RUST_BUILD_IMAGE
-  before_script:
-    - rustup component add clippy
+  image: $CI_IMAGE
   script:
     - cargo clippy -- -Dwarnings
   needs: ["cargo-lint"]
@@ -52,7 +50,7 @@ cargo-clippy:
 
 cargo-test:
   stage: test
-  image: $RUST_BUILD_IMAGE
+  image: $CI_IMAGE
   script:
     - cargo test
   needs: ["cargo-lint"]
@@ -60,7 +58,7 @@ cargo-test:
 
 cargo-build:
   stage: test
-  image: $RUST_BUILD_IMAGE
+  image: $CI_IMAGE
   script:
     - cargo build --release
   needs: ["cargo-test"]
@@ -68,7 +66,7 @@ cargo-build:
 
 docs-test:
   stage: test
-  image: $RUST_BUILD_IMAGE
+  image: $CI_IMAGE
   before_script:
     - cargo install mdbook
   script:
@@ -78,7 +76,7 @@ docs-test:
 
 pages:
   stage: docs
-  image: $RUST_BUILD_IMAGE
+  image: $CI_IMAGE
   before_script:
     - cargo install mdbook
   script:
@@ -91,7 +89,7 @@ pages:
 
 mr-container:
   stage: container
-  image: $PODMAN_IMAGE
+  image: $CI_IMAGE
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
@@ -104,7 +102,7 @@ mr-container:
 # Build a tagged container on a new version
 release-container:
   stage: container
-  image: $PODMAN_IMAGE
+  image: $CI_IMAGE
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
@@ -119,7 +117,7 @@ release-container:
 # Build a "mainline" container on each commit to main
 main-container:
   stage: container
-  image: $PODMAN_IMAGE
+  image: $CI_IMAGE
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
@@ -207,7 +205,23 @@ release-helm:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
   needs: ["release-container"]
 
-# TODO: Replace with a podman based test
+e2e-test-podman:
+  stage: e2e
+  image: $CI_IMAGE
+  needs:
+    ["cargo-build"]
+  script:
+    - mkdir lorry/db
+    - ./scripts/run_gitlab.sh -ci
+    - ./scripts/wait_until_gitlab_is_ready.sh
+    - source ./scripts/request_gitlab_token.sh
+    - cargo test -- --ignored
+
+mr-e2e-podman-testing:
+  extends: .e2e-test-podman
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
 .e2e-testing:
   stage: e2e
   image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
@@ -235,7 +249,6 @@ mr-e2e-testing:
   needs: ["mr-helm"]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-
 
 main-e2e-testing:
   extends: .e2e-testing
