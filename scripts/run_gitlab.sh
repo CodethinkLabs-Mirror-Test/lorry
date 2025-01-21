@@ -2,7 +2,7 @@
 # Simple script to launch a local instance of Gitlab via podman
 set -e
 
-GITLAB_VERSION="17.2.2-ce.0"
+GITLAB_VERSION="17.8.0-ce.0"
 GITLAB_HTTP_PORT=9999
 # GITLAB_SSH_PORT=2022
 GITLAB_INSECURE_PASSWORD=insecure1111
