@@ -158,7 +158,8 @@ impl JobAllocator for DBJobAllocator {
         Ok(())
     }
 
-    // Fetch Job cancelled status and JobStatus (successful, failed...)
+    // Fetch Job cancelled status and JobStatus (successful, failed...) from
+    // get_job_by_id query
     async fn get_job_cancel_status_by_id(
         &self,
         job_id: i64,

@@ -1,5 +1,5 @@
+use crate::web::error::WebError;
 use crate::web::ControllerState;
-use crate::{state_db::models::JobStatus, web::error::WebError};
 use axum::{
     extract::{Path, State},
     response::Redirect,

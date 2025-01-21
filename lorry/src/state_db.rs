@@ -931,6 +931,19 @@ GROUP BY jobs.id
         })
     }
 
+    /// Requests to cancel a currently running job. Identifies job using job id.
+    /// Equivalent to failing a job.
+    pub(crate) async fn cancel_job_by_id(&self, job_id: i64) -> Result<(), sqlx::Error> {
+        sqlx::query!("UPDATE jobs SET cancelled = 1 WHERE jobs.id = ?", job_id)
+            .execute(&self.0)
+            .await
+            .map_err(|e| {
+                tracing::error!("DB operation failed:{}", e);
+                e
+            })
+            .map(|_| ())
+    }
+
     /// Toggle the priority column on the given lorry so that it will
     pub(crate) async fn toggle_priority_run(
         &self,
