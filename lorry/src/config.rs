@@ -36,33 +36,22 @@ pub enum CloneEngine {
 /// Clone options
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[serde(default)]
 pub struct Clone {
     /// Tool to use to accomplish mirroring the remote, can be libgit2 or
     /// the native git binary. Each option has different performance and
     /// security implications.
-    #[serde(default = "Clone::default_clone_engine")]
     pub engine: CloneEngine,
 
     /// Number of threads to use for cloning, this setting only effects
     /// the operation when using the git binary
-    #[serde(default = "Clone::default_n_threads")]
     pub n_threads: usize,
-}
-
-impl Clone {
-    pub fn default_clone_engine() -> CloneEngine {
-        CloneEngine::GitBinary
-    }
-
-    pub fn default_n_threads() -> usize {
-        1
-    }
 }
 
 impl Default for Clone {
     fn default() -> Self {
         Clone {
-            engine: Clone::default_clone_engine(),
+            engine: CloneEngine::GitBinary,
             n_threads: 1,
         }
     }
@@ -72,6 +61,7 @@ impl Default for Clone {
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[serde(default)]
 pub struct Configuration {
     /// Local directory populated with configuration files. This will be populated when the /read_config
     /// endpoint is called. Initially, this is not read, and the endpoint must be called for controller
@@ -84,7 +74,6 @@ pub struct Configuration {
     /// from configuration_directory.
     pub confgit_url: Option<String>,
 
-    #[serde(default = "self::default_confgit_branch")]
     pub confgit_branch: String,
 
     /// The period between lorry's attempt to re-read the confgit
@@ -93,15 +82,12 @@ pub struct Configuration {
     ///
     /// Note, Lorry reads the confgit immediately at startup, regardless of the
     /// value set here.
-    #[serde(default = "self::default_confgit_update_period")]
     pub confgit_update_period: Duration,
 
     /// Path to the state database. If there is no database at this path, one will be created.
-    #[serde(default = "self::default_state_db")]
     #[serde(rename = "statedb")]
     pub state_db: String,
 
-    #[serde(default = "self::default_log_level")]
     #[serde_as(as = "DisplayFromStr")]
     pub log_level: Level,
 
@@ -113,7 +99,6 @@ pub struct Configuration {
     // TODO: Support more targets
     pub hostname: String,
 
-    #[serde(default)]
     pub visibility: Visibility,
 
     /// Private token for use with Gitlab
@@ -130,13 +115,11 @@ pub struct Configuration {
 
     /// If enabled non-TLS communication will be prefered (useful for
     /// development or testing purposes only)
-    #[serde(default)]
     #[serde(rename = "gitlab-insecure-http")]
     pub insecure: bool,
 
     /// Number of workers to spawn that a responsible for cloning repositories
     /// defaults to the number of CPUs that are available on your system.
-    #[serde(default = "self::default_n_threads")]
     pub n_threads: usize,
 
     // Worker/thread settings below
@@ -148,25 +131,20 @@ pub struct Configuration {
     #[serde(rename = "maximum-redirects")]
     pub maximum_redirects: Option<u32>,
 
-    #[serde(default = "self::default_working_area")]
     pub working_area: PathBuf,
 
     /// Clone/fetch related options.
-    #[serde(default = "Clone::default")]
     pub clone: Clone,
 
     /// Email address used as the administrator contact as well as part of
     /// the global git configuration.
-    #[serde(default = "default_email")]
     pub email: String,
 
     /// Path to the managed git configuration file
-    #[serde(default = "default_git_config_path")]
     pub git_config_path: PathBuf,
 
     /// Path to the program that returns the basic authentication password
     /// when pushing updates via LFS
-    #[serde(default = "default_askpass_program")]
     pub askpass_program: PathBuf,
 
     /// When enabled any raw-file mirror without a sha256sum will cause the
@@ -179,67 +157,38 @@ pub struct Configuration {
     /// Metrics are exposed via prometheus to based on this value so that
     /// "mirror owners" can be alerted when failures or miss-configurations
     /// occur in mirrors that they are responsible for.
-    #[serde(default = "default_namespace_depth")]
     pub namespace_depth: usize,
 }
 
-/// Lookup a program from the current PATH
-fn get_program(name: &Path) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .filter_map(|dir| {
-                let full_path = dir.join(name);
-                if full_path.is_file() {
-                    Some(full_path)
-                } else {
-                    None
-                }
-            })
-            .next()
-    })
-}
-
 // Default configuration values
-
-fn default_log_level() -> Level {
-    Level::INFO
-}
-
-fn default_namespace_depth() -> usize {
-    4
-}
-
-fn default_confgit_branch() -> String {
-    "main".into()
-}
-
-fn default_state_db() -> String {
-    "db".into()
-}
-
-fn default_confgit_update_period() -> Duration {
-    duration("PT2M").unwrap()
-}
-
-fn default_n_threads() -> usize {
-    let n_cpus = available_parallelism().unwrap();
-    n_cpus.get()
-}
-
-fn default_working_area() -> PathBuf {
-    PathBuf::from("workd")
-}
-
-fn default_email() -> String {
-    String::from("lorry@example.org")
-}
-
-fn default_askpass_program() -> PathBuf {
-    Path::new("lorry-askpass").to_path_buf()
-}
-
-fn default_git_config_path() -> PathBuf {
-    Path::new(workerlib::git_config::DEFAULT_GIT_CONFIG_PATH).to_path_buf()
+impl Default for Configuration {
+    fn default() -> Self {
+        Configuration {
+            configuration_directory: PathBuf::default(),
+            confgit_url: None,
+            confgit_branch: String::from("main"),
+            confgit_update_period: duration("PT2M").unwrap(),
+            state_db: String::from("db"),
+            log_level: Level::INFO,
+            port: 3000,
+            hostname: String::from("localhost"),
+            visibility: Visibility::default(),
+            gitlab_private_token: None,
+            gitlab_private_token_file: None,
+            insecure: bool::default(),
+            n_threads: available_parallelism().unwrap().get(),
+            username: None,
+            maximum_redirects: None,
+            working_area: PathBuf::from("workd"),
+            clone: Clone::default(),
+            email: String::default(), // was "lorry@example.org"
+            git_config_path: Path::new(workerlib::git_config::DEFAULT_GIT_CONFIG_PATH)
+                .to_path_buf(),
+            askpass_program: Path::new("lorry-askpass").to_path_buf(),
+            sha256sums_required: None,
+            namespace_depth: 4,
+        }
+    }
 }
 
 pub fn load_str(config: &str) -> Result<Configuration, Error> {
@@ -299,6 +248,22 @@ pub fn load(path: &Path) -> Result<Configuration, Error> {
     let cfg_str = read_to_string(path)?;
     let cfg = load_str(&cfg_str)?;
     Ok(cfg)
+}
+
+/// Lookup a program from the current PATH
+fn get_program(name: &Path) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .filter_map(|dir| {
+                let full_path = dir.join(name);
+                if full_path.is_file() {
+                    Some(full_path)
+                } else {
+                    None
+                }
+            })
+            .next()
+    })
 }
 
 #[cfg(test)]

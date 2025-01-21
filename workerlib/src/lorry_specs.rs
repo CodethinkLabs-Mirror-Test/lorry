@@ -14,9 +14,6 @@ pub enum LorrySpec {
 
     #[serde(rename = "raw-file")]
     RawFiles(MultipleRawFiles),
-
-    #[serde(rename = "tarball")]
-    Tarball(SingleLorry),
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]

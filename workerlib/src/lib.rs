@@ -67,7 +67,6 @@ impl Warning {
 /// git push --porcelain origin 'refs/heads/*' 2>/dev/null`
 /// ```
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)]
 pub struct PushRefs(pub Vec<(String, String)>, pub Vec<(String, String)>);
 
 /// Contains the status of a single mirror operation
@@ -75,20 +74,6 @@ pub struct PushRefs(pub Vec<(String, String)>, pub Vec<(String, String)>);
 pub struct MirrorStatus {
     pub push_refs: PushRefs,
     pub warnings: Vec<Warning>,
-}
-
-#[derive(
-    Copy, Clone, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, Debug, serde::Deserialize,
-)]
-pub enum WhenToOperate {
-    #[serde(rename = "first")]
-    First,
-
-    #[serde(rename = "never")]
-    Never,
-
-    #[serde(rename = "always")]
-    Always,
 }
 
 /// Top-level error type containing all possible errors during a mirroring operation.
@@ -561,8 +546,6 @@ pub async fn try_mirror(
                 warnings: vec![],
             })
         }
-
-        LorrySpec::Tarball(_) => unimplemented!("This will be removed soon"),
     }
 }
 

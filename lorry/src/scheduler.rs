@@ -534,8 +534,8 @@ mod tests {
         async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>> {
             Ok(Some(LorryEntry {
                 path: LorryPath::new(String::new()),
-                lorry_name: String::new(),
-                lorry_spec: LorrySpec::Git(SingleLorry::default()),
+                name: String::new(),
+                spec: LorrySpec::Git(SingleLorry::default()),
                 running_job: None,
                 last_run: TimeStamp(0),
                 last_attempted: TimeStamp(0),
@@ -544,7 +544,7 @@ mod tests {
                 lorry_timeout: Interval(1),
                 last_run_results: JobExitStatus::Running,
                 last_run_error: None,
-                purge_before: TimeStamp(0),
+                purge_from_before: TimeStamp(0),
                 priority: false,
             }))
         }
