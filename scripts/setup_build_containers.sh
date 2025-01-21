@@ -17,6 +17,7 @@ MIRRORS=(
   "docker://docker.io/library/alpine:3 docker://$REGISTRY/$NAMESPACE/alpine:3"
   "docker://docker.io/library/debian:bookworm docker://$REGISTRY/$NAMESPACE/debian:bookworm"
   "docker://quay.io/podman/stable:v5 docker://$REGISTRY/$NAMESPACE/podman:v5"
+  "docker://docker.io/gitlab/gitlab-ce:17.8.0-ce.0 docker://$REGISTRY/$NAMESPACE/gitlab-ce:17.8.0-ce.0"
 )
 
 BASE_BUILD_IMAGE="docker.io/library/$RUST_IMAGE"

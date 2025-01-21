@@ -7,8 +7,7 @@ GITLAB_HTTP_PORT=9999
 # GITLAB_SSH_PORT=2022
 GITLAB_INSECURE_PASSWORD=insecure1111
 
-DOCKER="podman"
-IMAGE_NAME="docker.io/gitlab/gitlab-ce:$GITLAB_VERSION"
+IMAGE_NAME="registry.gitlab.com/codethinklabs/lorry/lorry2/gitlab-ce:$GITLAB_VERSION"
 GITLAB_HOME="$PWD/.gitlab-container"
 
 mkdir -p "$GITLAB_HOME/config"
@@ -21,7 +20,15 @@ make_config() {
   printf "nginx[\"listen_port\"] = %s" "$GITLAB_HTTP_PORT"
 }
 
-$DOCKER run --rm -ti \
+if [ -n "$CI" ]; then
+  DOCKER="docker"
+  DOCKER_ARGS="-d"
+else
+  DOCKER="podman"
+  DOCKER_ARGS="--rm -ti"
+fi
+
+$DOCKER run $DOCKER_ARGS \
   --hostname gitlab.example.com \
   --env GITLAB_ROOT_PASSWORD=$GITLAB_INSECURE_PASSWORD \
   --env GITLAB_OMNIBUS_CONFIG="$(make_config)" \

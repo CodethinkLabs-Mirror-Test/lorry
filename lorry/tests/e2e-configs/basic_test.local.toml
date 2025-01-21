@@ -1,0 +1,15 @@
+statedb = "./db/lorries.sqlite"
+username = "oauth2"
+hostname = "localhost:9999"
+working-area = "./workd"
+maximum-redirects = 1
+configuration-directory = "./tests/e2e-configs/basic_test"
+log-level = "INFO"
+port = 3000
+gitlab-insecure-http = true
+sha256sums-required = true
+namespace_depth = 4
+
+[clone]
+engine = "GitBinary"
+n-threads = 1

@@ -1,4 +1,5 @@
 variables:
+  CI: "true"
   SQLX_OFFLINE: "true"
   RUST_BUILD_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.84-bookworm"
   ALPINE_BASE_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/alpine:3"
@@ -207,7 +208,31 @@ release-helm:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
   needs: ["release-container"]
 
-# TODO: Replace with a podman based test
+.e2e-test-podman:
+  stage: e2e
+  image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
+  needs:
+    ["cargo-build"]
+  services:
+    - docker:24.0.9-dind
+  variables:
+    RUSTFLAGS: "-Ctarget-feature=-crt-static"
+  before_script:
+    - apk add openssl-dev curl jq git rustup gcc musl-dev
+    - rustup-init -y --profile=minimal
+    - source "$HOME/.cargo/env"
+  script:
+    - mkdir lorry/db
+    - ./scripts/run_gitlab.sh
+    - ./scripts/wait_until_gitlab_is_ready.sh
+    - source ./scripts/request_gitlab_token.sh
+    - cargo test -- --ignored
+
+mr-e2e-podman-testing:
+  extends: .e2e-test-podman
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
 .e2e-testing:
   stage: e2e
   image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
@@ -235,7 +260,6 @@ mr-e2e-testing:
   needs: ["mr-helm"]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-
 
 main-e2e-testing:
   extends: .e2e-testing
