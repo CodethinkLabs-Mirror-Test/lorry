@@ -16,9 +16,14 @@ This example uses Gitlab which is the primary [software forge](https://en.wikipe
 ```sh
 # In a seperate terminal pane you can launch Gitlab. This will take a few minutes.
 scripts/run_gitlab.sh
+
 # Request an authentication token from Gitlab. Note that you need to wait about
 # five minutes before running this since Gitlab will not immediately be ready.
+#
+# "file" can optionally be passed in as the first argument to save the GitLab
+# PAT to the `.token` file.  Otherwise, it is put into the ENV.
 source scripts/request_gitlab_token.sh
+
 # Launch the watch script which will restart Lorry on code changes.
 scripts/watch.sh
 ```
@@ -27,7 +32,7 @@ scripts/watch.sh
 
 Documentation is managaed with [mdbook](https://rust-lang.github.io/mdBook/).
 
-Ensure you have that installed and then run `scripts/docs.sh` to launch the
+Ensure you have that installed and then run `scripts/gen_book.sh` to launch the
 server. Documentation content is located under `docs/content/`.
 
 ## API Documentation
