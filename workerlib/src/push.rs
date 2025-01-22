@@ -48,7 +48,6 @@ impl Push<'_> {
     ///       =
     ///           for a ref that was up to date and did not need pushing.
     /// ```
-
     pub fn parse_output(output: &str) -> Result<PushRefs, String> {
         tracing::debug!("Parsing push output: {}", output);
         output

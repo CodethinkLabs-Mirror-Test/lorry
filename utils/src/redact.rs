@@ -29,7 +29,7 @@ mod tests {
         pub expected: &'a str,
     }
 
-    impl<'a> TestCase<'a> {
+    impl TestCase<'_> {
         pub fn check(&self) {
             let result = redact(&self.input.to_string());
             assert!(result == self.expected);

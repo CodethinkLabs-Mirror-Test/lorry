@@ -8,7 +8,7 @@
 set -ex
 
 # Change this value to update the version of Rust used in builds.
-RUST_IMAGE="rust:1.82-bookworm"
+RUST_IMAGE="rust:1.84-bookworm"
 
 REGISTRY="registry.gitlab.com"
 NAMESPACE="codethinklabs/lorry/lorry2"
@@ -26,7 +26,6 @@ podman login "$REGISTRY"
 
 echo "Setting up build image"
 
-podman pull "$TARGET_BUILD_IMAGE"
 podman build \
   --build-arg BASE_BUILD_IMAGE="$BASE_BUILD_IMAGE" \
   -t $TARGET_BUILD_IMAGE \

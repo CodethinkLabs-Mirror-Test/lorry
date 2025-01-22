@@ -1,6 +1,6 @@
 variables:
   SQLX_OFFLINE: "true"
-  RUST_BUILD_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.82-bookworm"
+  RUST_BUILD_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.84-bookworm"
   ALPINE_BASE_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/alpine:3"
   PODMAN_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/podman:v5"
 
