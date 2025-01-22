@@ -46,6 +46,7 @@ impl Config {
         n_threads: i64,
         no_ssl_verify: bool,
         ask_pass_program: &Path,
+        git_credentials_file: Option<&Path>,
     ) -> Result<(), Error> {
         if metadata(&self.0).is_err() {
             write(&self.0, [])?;
@@ -76,6 +77,13 @@ impl Config {
         // Program responsible for reading the downstream oauth password
         cfg.set_str("core.askPass", &ask_pass_program.to_string_lossy())?;
 
+        if let Some(gitcredentials_path) = git_credentials_file {
+            cfg.set_str(
+                "credential.helper",
+                &format!("store --file {}", gitcredentials_path.display()),
+            )?;
+        }
+
         Ok(())
     }
 }
@@ -92,7 +100,7 @@ mod tests {
         let git_config_path = test_dir.path().join("gitconfig");
         let git_config = GitConfig(git_config_path);
         git_config
-            .setup("hello@example.org", 1, false, Path::new("/dev/null"))
+            .setup("hello@example.org", 1, false, Path::new("/dev/null"), None)
             .unwrap();
     }
 }

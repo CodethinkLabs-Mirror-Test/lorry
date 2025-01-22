@@ -158,6 +158,13 @@ pub struct Configuration {
     /// "mirror owners" can be alerted when failures or miss-configurations
     /// occur in mirrors that they are responsible for.
     pub namespace_depth: usize,
+
+    /// The path to a credentials store that only works with the git binary.
+    /// More on the credentials store in the
+    /// [git documentation](https://git-scm.com/docs/git-credential-store)
+    /// Format your file according to this
+    /// [storage format](https://git-scm.com/docs/git-credential-store)
+    pub git_credentials_file: Option<PathBuf>,
 }
 
 // Default configuration values
@@ -184,6 +191,7 @@ impl Default for Configuration {
             email: String::default(), // was "lorry@example.org"
             git_config_path: Path::new(workerlib::git_config::DEFAULT_GIT_CONFIG_PATH)
                 .to_path_buf(),
+            git_credentials_file: None,
             askpass_program: Path::new("lorry-askpass").to_path_buf(),
             sha256sums_required: None,
             namespace_depth: 4,
@@ -224,6 +232,11 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
         cfg.askpass_program = program
     } else {
         cfg.askpass_program = std::path::absolute(cfg.askpass_program.as_path())?;
+    }
+
+    // Set the absolute path to the credentials file
+    if let Some(credential_configuration) = cfg.git_credentials_file {
+        cfg.git_credentials_file = Some(std::path::absolute(credential_configuration.as_path())?);
     }
 
     // You cannot specify a private token without a username

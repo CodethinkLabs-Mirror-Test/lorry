@@ -197,6 +197,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         config.n_threads as i64,
         config.insecure,
         &config.askpass_program,
+        config.git_credentials_file.as_deref(),
     )?;
 
     let formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
