@@ -212,7 +212,8 @@ release-helm:
   stage: e2e
   image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
   services:
-    - docker:24.0.9-dind
+    - name: docker:24.0.9-dind
+      command: ["--registry-mirror", "https://registry.dmz.codethink.co.uk/"]
   before_script:
     - docker build -t lorry-e2e:latest e2e-tests
     - apk add git

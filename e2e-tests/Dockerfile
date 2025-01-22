@@ -17,6 +17,8 @@ RUN curl -Lo /usr/local/bin/kubectl https://dl.k8s.io/release/v1.32.1/bin/linux/
 RUN curl -Lo /tmp/docker.tgz https://download.docker.com/linux/static/stable/x86_64/docker-27.5.0.tgz \
     && tar --extract --file /tmp/docker.tgz --strip-components 1 --directory /usr/local/bin
 
+RUN mkdir -p /etc/docker && echo "{ \"registry-mirrors\": [\"https://registry.dmz.codethink.co.uk\"] }" > /etc/docker/daemon.json
+
 # copy in the tests themselves
 RUN mkdir -p /tests
 COPY . /tests
