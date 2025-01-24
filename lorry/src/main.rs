@@ -9,6 +9,8 @@ use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::mpsc::channel;
+use tokio_stream::wrappers::SignalStream;
+use tokio_stream::StreamExt;
 use tracing::Level;
 use url::Url;
 use web::ControllerSettings;
@@ -114,26 +116,31 @@ async fn init_config(
 }
 
 async fn graceful_shutdown(shutdown_func: ShutdownHandle, tracker: Tracker) {
-    let mut interrupt_future =
-        signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
-    let mut terminate_future =
-        signal(SignalKind::terminate()).expect("Failed to setup terminate signal");
+    let mut interrupt_future = SignalStream::new(
+        signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal"),
+    );
+    let mut terminate_future = SignalStream::new(
+        signal(SignalKind::terminate()).expect("Failed to setup terminate signal"),
+    );
 
     tokio::select! {
-        _ = interrupt_future.recv() => {},
-        _ = terminate_future.recv() => {},
+        _ = interrupt_future.next() => {
+            tracing::info!("caught interrupt, shutting down lorry, peacefully.");
+        },
+        _ = terminate_future.next() => {
+            tracing::info!("caught terminate, shutting down lorry, peacefully.");
+        },
     }
-
+    tracing::info!("{:?}", interrupt_future.next());
     // Signal second SIGINT using oneshot channel
     let (force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
-    tracing::info!("caught interrupt, shutting down lorry, peacefully.");
     tokio::task::spawn(async move {
         shutdown_func.shutdown(tracker, force_shutdown_rx).await;
     });
-    tracing::info!("second code part");
+
     tokio::select! {
-        _ = interrupt_future.recv() => {},
-        _ = terminate_future.recv() => {},
+        _ = interrupt_future.next() => {},
+        _ = terminate_future.next() => {},
     }
 
     tracing::info!("Caught Second Interrupt");
