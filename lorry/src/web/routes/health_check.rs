@@ -21,7 +21,7 @@ pub(crate) async fn handle_get_health_check(
     //Test the DB connection is working
     state
         .db
-        .test_connection()
+        .check_connection()
         .await
         .map_err(HealthError::DBConnectionBroken)?;
 

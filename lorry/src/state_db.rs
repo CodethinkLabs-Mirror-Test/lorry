@@ -9,6 +9,8 @@ use std::ops::Deref;
 use std::str::FromStr;
 use workerlib::{PushRefs, Warning}; // FIXME: these abstractions leak
 
+mod count;
+
 #[derive(Debug, Clone)]
 pub struct StateDatabase(SqlitePool);
 
@@ -174,7 +176,7 @@ pub mod models {
     #[derive(Debug, Clone)]
     #[allow(dead_code)]
     pub struct Lorry {
-        pub path: String,
+        pub path: String, // LorryPath?
         pub interval: i64,
         pub timeout: i64,
         pub status: Status,
@@ -218,7 +220,7 @@ pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LorryEntry {
-    pub path: comms::LorryPath,
+    pub path: comms::LorryPath, // Possibly same as name
     pub name: String,
     pub spec: workerlib::LorrySpec,
 
@@ -240,6 +242,7 @@ pub(crate) struct LorryEntry {
 }
 
 impl StateDatabase {
+    /// Connect to the DB
     #[tracing::instrument(skip_all)]
     pub async fn connect(db_url: &str, read_only: bool) -> Result<StateDatabase, sqlx::Error> {
         let mut connect_opts = SqliteConnectOptions::from_str(db_url)?;
@@ -250,6 +253,7 @@ impl StateDatabase {
         Ok(StateDatabase(pool))
     }
 
+    /// Get all [LorryEntry]s from the DB
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
         sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
@@ -273,41 +277,6 @@ impl StateDatabase {
                     last_run_results: l.last_run_exit.into(),
                     last_run_error: l.last_run_error,
                     purge_from_before: comms::TimeStamp(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
-                    priority: l.priority,
-                }
-            })
-            .fetch_all(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-    }
-
-    /// This function returns modifiable fields of all failed lorries for updating the database.
-    #[tracing::instrument(skip_all)] //TODO: Integrate this into the function above with a parameter for failed?
-    pub async fn get_all_failed_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM lorries WHERE last_run_exit = -1 ORDER BY (max(last_run, last_attempted) + interval)")
-            // TODO: This code is repeated with find_lorry_running_job; maybe they can be squashed together?
-            .map(|l| {
-                let (name, spec): (String, workerlib::LorrySpec) =
-                    workerlib::extract_lorry_specs(l.text)
-                        .unwrap()
-                        .into_iter()
-                        .next()
-                        .unwrap(); // Lorry entry should only ever hold ONE lorry spec
-                LorryEntry {
-                    path: comms::LorryPath::new(l.path),
-                    name,
-                    spec,
-                    running_job: l.running_job,
-                    last_run: comms::TimeStamp(l.last_run),
-                    last_attempted: comms::TimeStamp(l.last_attempted),
-                    interval: comms::Interval(l.interval),
-                    lorry_timeout: comms::Interval(l.lorry_timeout),
-                    last_run_results: l.last_run_exit.into(),
-                    last_run_error: l.last_run_error,
-                    purge_from_before: comms::TimeStamp(l.purge_from_before),
                     priority: l.priority,
                 }
             })
@@ -361,9 +330,7 @@ ORDER BY
     ///
     /// Uses the [models::Lorry] struct
     #[tracing::instrument(skip_all)] // TODO: Integrate into the function above with a parameter for failed?
-    pub async fn get_all_failed_lorries_info_simple(
-        &self,
-    ) -> Result<Vec<models::Lorry>, sqlx::Error> {
+    pub async fn get_all_failed_lorries_info(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
         sqlx::query!(
             r#"
 SELECT * FROM lorries 
@@ -403,6 +370,7 @@ ORDER BY
 
     // NOTE the use of nullability
     // [overrides](https://docs.rs/sqlx/latest/sqlx/macro.query.html#overrides-cheatsheet)
+    /// Get the latest [Job]
     #[tracing::instrument(skip_all)]
     pub async fn get_latest_job(&self, path: &str) -> Result<models::Job, sqlx::Error> {
         sqlx::query!(
@@ -438,6 +406,7 @@ DESC LIMIT 1
         })
     }
 
+    /// Get a jobs refs by its ID from the DB
     #[tracing::instrument(skip_all)]
     pub async fn get_job_refs(&self, job_id: i64) -> Result<Vec<models::Ref>, sqlx::Error> {
         Ok(sqlx::query!(
@@ -459,6 +428,7 @@ FROM refs WHERE job_id = ?
         .collect())
     }
 
+    /// Get the warnings for a job by its ID from the DB
     #[tracing::instrument(skip_all)]
     pub async fn get_job_warnings(&self, job_id: i64) -> Result<Vec<models::Warning>, sqlx::Error> {
         Ok(sqlx::query!(
@@ -474,6 +444,7 @@ SELECT id, kind, message FROM warnings WHERE job_id = ?
         .collect())
     }
 
+    /// Get info about lorry jobs from the last 24 hours
     #[tracing::instrument(skip_all)]
     pub async fn get_latest_lorry_statuses(&self) -> Result<Vec<models::LorryStatus>, sqlx::Error> {
         let statuses: Vec<models::LorryStatus> = sqlx::query!(
@@ -513,42 +484,6 @@ GROUP BY ordered.path
         })
         .collect();
         Ok(statuses)
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub async fn get_amount_of_lorries(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!("SELECT COUNT(*) AS count FROM lorries")
-            .fetch_one(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-            .map(|r| r.count)
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub async fn get_amount_of_failing_lorries(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!("SELECT COUNT(*) AS count FROM lorries WHERE last_run_exit != 0")
-            .fetch_one(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-            .map(|r| r.count)
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub async fn get_amount_of_successful_lorries(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!("SELECT COUNT(*) AS count FROM lorries WHERE last_run_exit == 0")
-            .fetch_one(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-            .map(|r| r.count)
     }
 
     /// Return any available job for running or None if there is nothing to do
@@ -628,6 +563,7 @@ WHERE running_job IS NOT NULL;
         Ok(result.rows_affected())
     }
 
+    /// Get a single [LorryEntry] using its path
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_lorry_info(
         &self,
@@ -636,9 +572,7 @@ WHERE running_job IS NOT NULL;
         let l = sqlx::query!("SELECT * FROM lorries WHERE path is ?", path)
             .fetch_one(&self.0)
             .await?;
-
         // These unwraps should be OK. if the data was uninitilaized in the DB, then it is a program error, not a user error
-
         let (name, spec): (String, workerlib::LorrySpec) = workerlib::extract_lorry_specs(l.text)
             .unwrap()
             .into_iter()
@@ -661,6 +595,7 @@ WHERE running_job IS NOT NULL;
         Ok(ret)
     }
 
+    /// Add a lorry to the DB
     // TODO maybe these args could be combined into one LorryRow or something?
     #[tracing::instrument(skip_all)]
     pub(crate) async fn add_to_lorries(
@@ -671,18 +606,41 @@ WHERE running_job IS NOT NULL;
         timeout: comms::Interval,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         let text = serde_yaml::to_string(text).unwrap(); // TODO pass up an error instead
-                                                         // TODO
-
         let now = comms::TimeStamp(chrono::Utc::now().timestamp());
         match self.get_lorry_info(path).await {
-            Err(_)=>sqlx::query!(
-                "INSERT INTO lorries    (path, text, last_run, last_attempted, interval, lorry_timeout, running_job, purge_from_before)
-                 VALUES                 (?,    ?,    ?,        ?,              ?,        ?,             ?,           ?)",
-                                        path,  text, 0,        0,              interval, timeout,       Option::<i64>::None, now
+            Err(_) => sqlx::query!(
+                r#"
+INSERT INTO lorries
+(
+    path,
+    text,
+    last_run,
+    last_attempted,
+    interval,
+    lorry_timeout,
+    running_job,
+    purge_from_before
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+"#,
+                path,
+                text,
+                0,
+                0,
+                interval,
+                timeout,
+                Option::<i64>::None,
+                now
             ),
-            Ok(_)=>
-                sqlx::query!("UPDATE lorries SET text=?, interval=?, lorry_timeout=? WHERE path IS ?",text, interval, timeout, path),
-        }.execute(&self.0)
+            Ok(_) => sqlx::query!(
+                "UPDATE lorries SET text=?, interval=?, lorry_timeout=? WHERE path IS ?",
+                text,
+                interval,
+                timeout,
+                path
+            ),
+        }
+        .execute(&self.0)
         .await
         .map_err(|e| {
             tracing::error!("DB operation failed:{}", e);
@@ -690,6 +648,7 @@ WHERE running_job IS NOT NULL;
         })
     }
 
+    /// Get all lorry paths from the DB
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_lorries_paths(
         &self,
@@ -704,6 +663,7 @@ WHERE running_job IS NOT NULL;
             })
     }
 
+    /// Remove a lorry from the DB using its path
     #[tracing::instrument(skip_all)]
     pub(crate) async fn remove_lorry(
         &self,
@@ -715,13 +675,13 @@ WHERE running_job IS NOT NULL;
             .map_err(|e| {
                 tracing::error!("DB operation failed:{}", e);
                 e
-            }) // TODO this map_err is everywhere, it's a bit boilerplatey now, no?
+            })
     }
 
+    /// Set the DB to purge all
     #[tracing::instrument(skip_all)]
     pub(crate) async fn set_repo_to_purge(&self) -> Result<SqliteQueryResult, sqlx::Error> {
         let now = comms::TimeStamp(chrono::Utc::now().timestamp());
-
         sqlx::query!("UPDATE lorries SET purge_from_before = ?", now)
             .execute(&self.0)
             .await
@@ -731,6 +691,7 @@ WHERE running_job IS NOT NULL;
             })
     }
 
+    /// Get [JobResults] from DB
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_individual_job_records(
         &self,
@@ -748,56 +709,7 @@ WHERE running_job IS NOT NULL;
             .await
     }
 
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_amount_of_job_records(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!("SELECT COUNT(*) AS count FROM jobs")
-            .fetch_one(&self.0)
-            .await
-            .map(|r| r.count)
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_amount_of_failing_jobs(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!("SELECT COUNT(*) AS count FROM jobs WHERE exit != 0 OR status != 'Successful'")
-            .fetch_one(&self.0)
-            .await
-            .map(|r| r.count)
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_amount_of_successful_jobs(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!(
-            "SELECT COUNT(*) AS count FROM jobs WHERE exit == 0 AND status == 'Successful'"
-        )
-        .fetch_one(&self.0)
-        .await
-        .map(|r| r.count)
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_latest_errors(&self) -> Result<i32, sqlx::Error> {
-        sqlx::query!("SELECT COUNT(*) AS count FROM jobs WHERE exit == 0")
-            .fetch_one(&self.0)
-            .await
-            .map(|r| r.count)
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-    }
-
+    /// Get up to 500 [Job]s from the DB
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_mirror_jobs(
         &self,
@@ -836,6 +748,7 @@ DESC LIMIT 500
         .await
     }
 
+    /// Get a [Job] by its ID
     #[tracing::instrument(skip_all)]
     pub(crate) async fn get_job_by_id(
         &self,
@@ -1032,7 +945,6 @@ INSERT INTO refs (
                 .await?;
             }
         };
-
         if let Some(warnings) = warnings {
             for warning in warnings {
                 let (kind, message) = match warning {
@@ -1056,13 +968,13 @@ INSERT INTO warnings (
                 .await?;
             }
         }
-
         tx.commit().await?;
         Ok(())
     }
 
+    /// Check the DB connection
     #[tracing::instrument(skip_all)]
-    pub(crate) async fn test_connection(&self) -> Result<(), sqlx::Error> {
+    pub(crate) async fn check_connection(&self) -> Result<(), sqlx::Error> {
         self.0.acquire().await?;
         Ok(())
     }

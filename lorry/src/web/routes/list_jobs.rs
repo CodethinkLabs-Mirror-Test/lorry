@@ -65,6 +65,5 @@ async fn get_all_jobs(
     db: &state_db::StateDatabase,
     _app_settings: ControllerSettings,
 ) -> Result<Vec<JobResult>, sqlx::Error> {
-    // let now = db.get_current_time().await;
     db.get_individual_job_records().await
 }
