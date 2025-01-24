@@ -1,0 +1,5 @@
+Mirror {{ path }} has completed successfully!
+
+Visit {{ job_url }} for more information.
+
+Sent via Lorry @ {{ timestamp }}

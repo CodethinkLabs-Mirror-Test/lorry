@@ -17,10 +17,11 @@ maximum-redirects = 1
 # Optional URL from with a Lorry configuration can be cloned from and will be
 # updated periodically.
 # confgit-url = "https://my-git-repository.example.org/lorry-config"
+confgit-url = "http://127.0.0.1:9999/root/config.git"
 # an optional branch to use as part of the remote git configuration
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
-configuration-directory = "./example"
+configuration-directory = "./example-test"
 # Logging level 
 log-level = "INFO"
 # The port that Lorry should listen to for incoming network connections on.
@@ -80,3 +81,36 @@ engine = "GitBinary"
 # typically a good setting here because several concurrent clone operations
 # can degrade performance considerably.
 n-threads = 1
+
+# Optional configuration for sending SMTP notifications on Failures and Ref
+# errors during mirroring operations. If not configured no notifications will
+# be sent.
+# [smtp]
+# # # STARTTLS enabled SMTP endpoint 
+# endpoint = "127.0.0.1"
+# # # Port used to communicate over SMTP with
+# port = 2525
+# # Supports: None | Starttls | Required
+# # Starttls    # Starttls required
+# # Required    # Connection 100% over TLS
+# # None        # Insecure
+# security = "None"
+# # SMTP Username
+# # username = "lorry"
+# # SMTP Password, if not specified LORRY_SMTP_PASSWORD will be loaded from the
+# # environment of the Lorry process.
+# # password = "supersecure11!"
+# # Base URL used to construct links to a Lorry instance which might be runnning
+# # from behind a reverse proxy. E.g.
+# # https://lorry.production.example.com/jobs/<jobid>
+# # If not specified it will be constructed from Lorry's hostname configuration.
+# base-url = "http://127.0.0.1:3000"
+# # MAIL FROM address used when sending SMTP notifications
+# from-address = "lorry@example.org"
+# # Alert Groups allow you to specify alert recipients for particular mirrors,
+# # for example you can assign different individuals or mailing lists 
+# # notifications for certain groups of mirrors.
+# [[alert-groups]]
+# # Send notifications for all mirrors to fuu@example.org
+# recipient = "fuu@example.org"
+# pattern = ".*"

@@ -2,6 +2,7 @@ use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
 use downstream::git_lab::GitLabDownstream;
+use notify::{DbNotifier, Notifier};
 use scheduler::ShutdownHandle;
 use std::error::Error;
 use std::panic::set_hook;
@@ -19,6 +20,7 @@ mod downstream;
 mod executor;
 mod give_job;
 mod linter;
+mod notify;
 mod read_config;
 mod scheduler;
 mod state_db;
@@ -326,6 +328,33 @@ async fn main() -> Result<(), Box<dyn Error>> {
         shutdown = Some(_shutdown);
         tracker = Some(_tracker);
     };
+
+    if let Some(smtp_config) = config.smtp {
+        let mut notifier = Notifier::builder()
+            .endpoint(&smtp_config.endpoint)
+            .tls(smtp_config.tls_config())
+            .from_address(&smtp_config.from_address)
+            .alert_groups(&config.alert_groups.map_or(Vec::new(), |alert_config| {
+                alert_config
+                    .iter()
+                    .map(|group| (group.recipient.to_string(), group.pattern.to_string()))
+                    .collect()
+            }))
+            .lorry_url_base(&smtp_config.base_url.unwrap()); // set in config.rs
+        if let Some(port) = smtp_config.port {
+            notifier = notifier.port(port);
+        }
+        if let Some(username) = smtp_config.username {
+            notifier = notifier.credentials(&username, &smtp_config.password.unwrap());
+        }
+        let notifier = notifier.build()?;
+        let notifier = DbNotifier(db.clone(), notifier);
+        // FIXME: Wire in shutdown
+        tokio::spawn(async move {
+            tracing::info!("Launching SMTP Notifier");
+            notifier.poll().await
+        });
+    }
 
     if args.enable_http.is_some_and(|http| http) {
         tracing::info!("Launching http server listening on port {}", config.port);

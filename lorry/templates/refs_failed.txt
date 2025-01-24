@@ -1,0 +1,5 @@
+Some refs have failed for mirror {{ path }}.
+
+Visit {{ job_url }} for more information.
+
+Sent via Lorry @ {{ timestamp }}

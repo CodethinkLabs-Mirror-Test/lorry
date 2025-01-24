@@ -1,5 +1,6 @@
 use crate::downstream::Visibility;
 use iso8601::{duration, Duration};
+use lettre::transport::smtp::client::{Tls, TlsParameters};
 use serde::Deserialize;
 use serde_with::{serde_as, DisplayFromStr};
 use std::env::var;
@@ -55,6 +56,54 @@ impl Default for Clone {
             n_threads: 1,
         }
     }
+}
+
+#[derive(Default, Debug, Deserialize, Clone)]
+pub enum SmtpSecruity {
+    #[default]
+    Starttls,
+    Required,
+    None,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Smtp {
+    pub endpoint: String,
+    pub port: Option<u16>,
+    pub security: SmtpSecruity,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    /// From email address
+    #[serde(default = "Smtp::default_from_address")]
+    pub from_address: String,
+    /// Url used in construction of links sent in e-mail notifications
+    pub base_url: Option<String>,
+}
+
+impl Smtp {
+    pub fn tls_config(&self) -> Tls {
+        match self.security {
+            SmtpSecruity::Required => {
+                Tls::Wrapper(TlsParameters::new(self.endpoint.clone()).unwrap())
+            }
+            SmtpSecruity::Starttls => {
+                Tls::Required(TlsParameters::new(self.endpoint.clone()).unwrap())
+            }
+            SmtpSecruity::None => Tls::None,
+        }
+    }
+
+    fn default_from_address() -> String {
+        String::from("lorry@localhost")
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct AlertGroup {
+    pub recipient: String,
+    pub pattern: String,
 }
 
 /// Settings for the creating the lorry controller server.
@@ -165,6 +214,9 @@ pub struct Configuration {
     /// Format your file according to this
     /// [storage format](https://git-scm.com/docs/git-credential-store)
     pub git_credentials_file: Option<PathBuf>,
+
+    pub smtp: Option<Smtp>,
+    pub alert_groups: Option<Vec<AlertGroup>>,
 }
 
 // Default configuration values
@@ -195,6 +247,8 @@ impl Default for Configuration {
             askpass_program: Path::new("lorry-askpass").to_path_buf(),
             sha256sums_required: None,
             namespace_depth: 4,
+            smtp: None,
+            alert_groups: None,
         }
     }
 }
@@ -253,6 +307,20 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
             "missing username since private token is provided".to_string(),
         ));
     }
+
+    if let Some(smtp_config) = cfg.smtp.as_mut() {
+        if smtp_config.username.is_some() && smtp_config.password.is_none() {
+            smtp_config.password = var("LORRY_SMTP_PASSWORD").ok();
+        }
+        if smtp_config.username.is_some() && smtp_config.password.is_none() {
+            return Err(Error::RequiredValue(
+                "SMTP password cannot be resolved".to_string(),
+            ));
+        };
+        if smtp_config.base_url.is_none() {
+            smtp_config.base_url = Some(format!("http://{}", cfg.hostname))
+        }
+    };
 
     Ok(cfg)
 }
