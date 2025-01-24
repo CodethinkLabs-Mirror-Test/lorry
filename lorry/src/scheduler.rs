@@ -82,7 +82,7 @@ impl ShutdownHandle {
     pub async fn shutdown(self, tracker: Tracker, mut force_shutdown_rx: Receiver<bool>) {
         let start_time = Instant::now();
         let mut shutdown_interval = time::interval(Duration::from_millis(100));
-
+        tokio::time::sleep(Duration::from_secs(3)).await;
         tracing::warn!("shutting down scheduler threads");
         tracing::info!(
             "running threads: {}",
@@ -129,8 +129,8 @@ impl ShutdownHandle {
                 .iter()
                 .any(|(token, id)| id.as_ref().is_some() && !token.is_cancelled())
             {
-                true => continue,
-                _ => tracing::info!("Re-running worker cancellation"),
+                true => tracing::info!("Re-running worker cancellation"),
+                _ => break,
             }
             if force_shutdown_rx.try_recv().is_ok() {
                 break;

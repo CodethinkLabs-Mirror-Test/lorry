@@ -127,19 +127,19 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle, tracker: Tracker) {
     // Signal second SIGINT using oneshot channel
     let (force_shutdown_tx, force_shutdown_rx) = channel::<bool>(1);
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");
+    tokio::task::spawn(async move {
+        shutdown_func.shutdown(tracker, force_shutdown_rx).await;
+    });
+    tracing::info!("second code part");
     tokio::select! {
-        _ = shutdown_func.shutdown(tracker, force_shutdown_rx) => {
-            tracing::info!("Shut down peacefully");
-        },
-        _ = interrupt_future.recv() => {
-            tracing::info!("Caught Second Interrupt");
-            let _ = force_shutdown_tx.send_timeout(true, Duration::from_secs(CHANNEL_TIMEOUT_MS)).await;
-        },
-        _ = terminate_future.recv() => {
-            tracing::info!("Caught Second Interrupt");
-            let _ = force_shutdown_tx.send_timeout(true, Duration::from_secs(CHANNEL_TIMEOUT_MS)).await;
-        },
+        _ = interrupt_future.recv() => {},
+        _ = terminate_future.recv() => {},
     }
+
+    tracing::info!("Caught Second Interrupt");
+    let _ = force_shutdown_tx
+        .send_timeout(true, Duration::from_secs(CHANNEL_TIMEOUT_MS))
+        .await;
 }
 
 #[tokio::main]
