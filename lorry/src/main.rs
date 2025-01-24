@@ -21,6 +21,7 @@ mod read_config;
 mod scheduler;
 mod state_db;
 mod url_builder;
+mod validator;
 mod web;
 mod worker;
 
@@ -171,6 +172,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
                             true
                         }
+                    }
+                    // Exit if there's a GitLab name error
+                    linter::LinterError::GitLabName(gitlab_error) => {
+                        match gitlab_error {
+                            validator::GitLabNameError::Group(error_msg)
+                            | validator::GitLabNameError::SubGroup(error_msg)
+                            | validator::GitLabNameError::Project(error_msg)
+                            | validator::GitLabNameError::Path(error_msg) => {
+                                eprintln!("{}: {}", Red.paint("[ERROR]"), error_msg);
+                            }
+                        }
+                        true
                     }
                 }) {
                     std::process::exit(1)

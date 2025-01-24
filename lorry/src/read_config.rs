@@ -72,6 +72,13 @@ pub struct LorryConfig {
     pub lfs: Option<bool>,
 }
 
+impl LorryConfig {
+    /// Get group/subgroup/subgroup slug
+    pub fn get_group_and_subgroups_slug(&self) -> String {
+        self.prefix.clone()
+    }
+}
+
 /// ConfigPoller waits for new configuration to be loaded from the remote source
 /// and then populates the database accordingly.
 pub struct DBConfigReader(pub StateDatabase, pub ControllerSettings);
