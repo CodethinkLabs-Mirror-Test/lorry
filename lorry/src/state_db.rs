@@ -242,8 +242,8 @@ pub(crate) struct LorryEntry {
     /// The time a job was last attempted to run, meaning when it began
     pub last_attempted: comms::TimeStamp,
 
-    pub interval: comms::Interval,
-    pub lorry_timeout: comms::Interval,
+    pub interval: std::time::Duration,
+    pub lorry_timeout: std::time::Duration,
     pub last_run_results: comms::JobExitStatus,
     pub last_run_error: Option<String>,
     pub purge_from_before: comms::TimeStamp,
@@ -281,8 +281,8 @@ impl StateDatabase {
                     running_job: l.running_job,
                     last_run: comms::TimeStamp(l.last_run),
                     last_attempted: comms::TimeStamp(l.last_attempted),
-                    interval: comms::Interval(l.interval),
-                    lorry_timeout: comms::Interval(l.lorry_timeout),
+                    interval: std::time::Duration::from_secs(l.interval as u64),
+                    lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
                     last_run_results: l.last_run_exit.into(),
                     last_run_error: l.last_run_error,
                     purge_from_before: comms::TimeStamp(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
@@ -533,8 +533,8 @@ LIMIT 1
                 running_job: l.running_job,
                 last_run: comms::TimeStamp(l.last_run),
                 last_attempted: comms::TimeStamp(l.last_attempted),
-                interval: comms::Interval(l.interval),
-                lorry_timeout: comms::Interval(l.lorry_timeout),
+                interval: std::time::Duration::from_secs(l.interval as u64),
+                lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
                 last_run_results: l.last_run_exit.into(),
                 last_run_error: l.last_run_error,
                 purge_from_before: comms::TimeStamp(l.purge_from_before),
@@ -594,8 +594,8 @@ WHERE running_job IS NOT NULL;
             running_job: l.running_job,
             last_run: comms::TimeStamp(l.last_run),
             last_attempted: comms::TimeStamp(l.last_attempted),
-            interval: comms::Interval(l.interval),
-            lorry_timeout: comms::Interval(l.lorry_timeout),
+            interval: std::time::Duration::from_secs(l.interval as u64),
+            lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
             last_run_results: l.last_run_exit.into(),
             last_run_error: l.last_run_error,
             purge_from_before: comms::TimeStamp(l.purge_from_before),
@@ -611,11 +611,13 @@ WHERE running_job IS NOT NULL;
         &self,
         path: &comms::LorryPath,
         text: &std::collections::BTreeMap<&comms::LorryPath, workerlib::LorrySpec>,
-        interval: comms::Interval,
-        timeout: comms::Interval,
+        interval: std::time::Duration,
+        timeout: std::time::Duration,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         let text = serde_yaml::to_string(text).unwrap(); // TODO pass up an error instead
         let now = comms::TimeStamp(chrono::Utc::now().timestamp());
+        let interval_secs = interval.as_secs() as i32;
+        let timeout_secs = timeout.as_secs() as i32;
         match self.get_lorry_info(path).await {
             Err(_) => sqlx::query!(
                 r#"
@@ -636,16 +638,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 text,
                 0,
                 0,
-                interval,
-                timeout,
+                interval_secs,
+                timeout_secs,
                 Option::<i64>::None,
                 now
             ),
             Ok(_) => sqlx::query!(
                 "UPDATE lorries SET text=?, interval=?, lorry_timeout=? WHERE path IS ?",
                 text,
-                interval,
-                timeout,
+                interval_secs,
+                timeout_secs,
                 path
             ),
         }

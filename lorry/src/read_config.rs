@@ -1,4 +1,5 @@
 use crate::command_wrapper;
+use crate::comms;
 use crate::scheduler::ConfigReader;
 use crate::{state_db::StateDatabase, web::ControllerSettings};
 use async_trait::async_trait;
@@ -58,17 +59,26 @@ pub enum Config {
 /// Configuration block corresponding to a set of lorry mirrors.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LorryConfig {
-    // TODO give default value of 1 day
-    pub interval: super::comms::Interval,
+    /// Controls how often should a Lorry be run. Is deserialised from an ISO
+    /// 8601 duration string by [comms::deserialise_duration]
+    #[serde(
+        deserialize_with = "comms::deserialise_duration",
+        serialize_with = "comms::serialise_duration"
+    )]
+    pub interval: std::time::Duration,
+
+    // TODO is this value even used anywhere?
+    // If not, we should drop it from the DB too
+    /// Controls how long a Lorry can run for before it's stopped. Is
+    /// deserialised from an ISO 8601 duration string by [comms::deserialise_duration]
+    #[serde(
+        deserialize_with = "comms::deserialise_duration",
+        serialize_with = "comms::serialise_duration"
+    )]
+    pub timeout: std::time::Duration,
 
     pub prefix: String,
     pub globs: Vec<String>,
-
-    // TODO give default value of 1 day
-    // TODO is this value even used anywhere?
-    // If not, we should drop it from the DB too
-    pub timeout: super::comms::Interval,
-
     pub lfs: Option<bool>,
 }
 
@@ -76,6 +86,19 @@ impl LorryConfig {
     /// Get group/subgroup/subgroup slug
     pub fn get_group_and_subgroups_slug(&self) -> String {
         self.prefix.clone()
+    }
+}
+
+impl Default for LorryConfig {
+    fn default() -> Self {
+        let secs_in_day = 60 * 60 * 24;
+        Self {
+            interval: std::time::Duration::from_secs(secs_in_day),
+            timeout: std::time::Duration::from_secs(secs_in_day),
+            prefix: String::default(),
+            globs: Vec::default(),
+            lfs: Option::default(),
+        }
     }
 }
 
@@ -112,8 +135,8 @@ pub async fn read_config(
     let mut lorries_to_remove = m;
 
     for section in config_obj {
-        let Config::Lorries(l) = section;
-        let added = add_matching_lorries_to_statedb(db, l, app_settings).await?;
+        let Config::Lorries(lorry_config) = section;
+        let added = add_matching_lorries_to_statedb(db, lorry_config, app_settings).await?;
         lorries_to_remove = &lorries_to_remove - &added;
     }
 
@@ -133,10 +156,10 @@ pub async fn read_config(
 #[tracing::instrument(skip_all)]
 async fn add_matching_lorries_to_statedb(
     db: &StateDatabase,
-    l: LorryConfig,
+    lorry_config: LorryConfig,
     app_settings: &ControllerSettings,
 ) -> Result<std::collections::HashSet<super::comms::LorryPath>, ReadConfigError> {
-    let (filenames, errors): (Vec<_>, Vec<_>) = l
+    let (filenames, errors): (Vec<_>, Vec<_>) = lorry_config
         .globs
         .into_iter()
         .map(|i| {
@@ -160,16 +183,16 @@ async fn add_matching_lorries_to_statedb(
     let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
 
     // TODO sort `filenames` rather than just iterating over it. Then again, is that strictly necessary?
-    let mut lorry_specs = read_spec_files(filenames, l.lfs)?;
+    let mut lorry_specs = read_spec_files(filenames, lorry_config.lfs)?;
 
     tracing::debug!("read lorry specs: {:?}", lorry_specs);
 
     // TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
     lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
 
-    let interval = l.interval;
-    let timeout = l.timeout;
-    let prefix = &l.prefix;
+    let interval = lorry_config.interval;
+    let timeout = lorry_config.timeout;
+    let prefix = &lorry_config.prefix;
     let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
         let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
 
