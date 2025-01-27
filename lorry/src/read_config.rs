@@ -1,3 +1,4 @@
+use crate::command_wrapper;
 use crate::scheduler::ConfigReader;
 use crate::{state_db::StateDatabase, web::ControllerSettings};
 use async_trait::async_trait;
@@ -10,7 +11,6 @@ use std::{
     path::{Path, PathBuf},
 };
 use tracing::error;
-use utils::command_wrapper::CommandBuilder;
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 
 const CONFIG_FILENAME: &str = "lorry-controller.conf";
@@ -318,21 +318,21 @@ async fn update_confgit(
     // in workerlib, refactor this.
     tracing::info!("Updating CONFGIT in {:?}", &confdir);
 
-    CommandBuilder::new("git")
+    command_wrapper::CommandBuilder::new("git")
         .args(&["reset", "--hard"])
         .execute(&confdir)
         .await?;
 
-    CommandBuilder::new("git")
+    command_wrapper::CommandBuilder::new("git")
         .args(&["clean", "-fdx"])
         .execute(&confdir)
         .await?;
 
-    CommandBuilder::new("git")
+    command_wrapper::CommandBuilder::new("git")
         .args(&["remote", "update", "origin"])
         .execute(&confdir)
         .await?;
-    CommandBuilder::new("git")
+    command_wrapper::CommandBuilder::new("git")
         .args(&["reset", "--hard", &format!("origin/{}", &config_branch)])
         .execute(&confdir)
         .await?;
@@ -347,7 +347,7 @@ async fn git_clone_confgit(
     confdir: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tracing::info!("Cloning {} to {:?}", config_url, confdir);
-    CommandBuilder::new("git")
+    command_wrapper::CommandBuilder::new("git")
         .args(&["clone", "-b"])
         .arg(config_branch)
         .arg(config_url)

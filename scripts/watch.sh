@@ -7,5 +7,5 @@ CONFIG_FILE="lorry.example.toml"
 
 # cargo watch crashes due to not being able to access .gitlab-container
 # so you have to explicitly tell it what to watch instead of using --ignore
-cargo watch -w lorry -w workerlib -w utils \
+cargo watch -w lorry -w workerlib \
 	-x "run --bin $BINARY_NAME -- --config $CONFIG_FILE"

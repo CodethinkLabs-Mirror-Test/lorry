@@ -24,22 +24,6 @@ pub enum CommandExecutionError {
     },
 }
 
-impl CommandExecutionError {
-    /// Return the underlying process status code if applicable
-    pub fn status(&self) -> Option<i32> {
-        if let CommandExecutionError::CommandError {
-            command: _,
-            status,
-            stderr: _,
-        } = self
-        {
-            status.code()
-        } else {
-            None
-        }
-    }
-}
-
 /// This is a wrapper around the `std::Command` struct that just allows us to
 /// write commands less verbosely by supplying the defaults implicitly (i.e
 /// setting up the STDOUT/STDERR) as well as debug information and handing out
@@ -65,16 +49,6 @@ impl CommandBuilder {
     /// Appends asequence of arguments to the command
     pub fn args<A: AsRef<OsStr>>(mut self, args: &[A]) -> CommandBuilder {
         self.internal.args(args);
-        self
-    }
-
-    /// Sets enviroment variables for the process the command will execute in.
-    /// Each pair in the argument array is the name:value of each enviroment
-    /// variable.
-    pub fn env<A: AsRef<OsStr>>(mut self, env: &[(A, A)]) -> CommandBuilder {
-        for (key, val) in env {
-            self.internal.env(key, val);
-        }
         self
     }
 

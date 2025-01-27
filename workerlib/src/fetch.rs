@@ -2,9 +2,9 @@
 //!
 
 use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
+use crate::redact::redact;
 use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
 use std::path::Path;
-use utils::redact::redact;
 
 /// Fetch all refs from the an upstream source into a file system directory
 struct FetchCommand<'a> {

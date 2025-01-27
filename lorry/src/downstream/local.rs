@@ -1,13 +1,13 @@
 //! TODO
 //!
 
+use crate::command_wrapper;
 use crate::comms;
 use std::{
     fs::File,
     io::{Error, Write},
     path::PathBuf,
 };
-use utils::command_wrapper::CommandExecutionError;
 
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum PrepareLocalRepoError {
@@ -15,7 +15,7 @@ pub(crate) enum PrepareLocalRepoError {
     Io(#[from] Error),
 
     #[error("Failure preparing command executor: {0}")]
-    CommandExecution(#[from] CommandExecutionError),
+    CommandExecution(#[from] command_wrapper::CommandExecutionError),
 }
 
 #[derive(Clone, Debug)]
@@ -36,7 +36,7 @@ impl LocalDownstream {
         std::fs::create_dir_all(&repo_path)?;
 
         let cwd = std::env::current_dir()?;
-        utils::command_wrapper::CommandBuilder::new("git")
+        command_wrapper::CommandBuilder::new("git")
             // TODO this code is not ideal: (see how if metadata.head is None then we create the repo with the default branch but then only call git-dir if it was set...), I have a feeling in practice head should never be None and its just defensive programming on the part of the old version; we can ascertain this when we implement concrete upstreams.
             .args(&[
                 "init",
@@ -52,7 +52,7 @@ impl LocalDownstream {
             .await?;
 
         if let Some(head) = metadata.head {
-            utils::command_wrapper::CommandBuilder::new("git")
+            command_wrapper::CommandBuilder::new("git")
                 .arg("--git-dir")
                 .arg(&repo_path)
                 .args(&["symbolic-ref", "HEAD"])
