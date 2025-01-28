@@ -1,5 +1,6 @@
 use crate::comms;
 use crate::downstream;
+use downstream::Visibility;
 use futures::StreamExt;
 use futures::TryStreamExt;
 use gitlab::api::groups::CreateGroupBuilderError;
@@ -106,6 +107,27 @@ pub struct GitLabDownstream {
 }
 
 impl GitLabDownstream {
+    pub fn new(
+        hostname: Url,
+        downstream_visibility: Visibility,
+        private_token: Option<String>,
+        token_file: Option<PathBuf>,
+        insecure: bool,
+    ) -> Self {
+        Self {
+            downstream_visibility: downstream_visibility.into(),
+            git_url: hostname,
+            token_source: if let Some(t) = private_token {
+                TokenSource::Token(t)
+            } else if let Some(f) = token_file {
+                TokenSource::Path(f)
+            } else {
+                panic!("No token source given")
+            },
+            insecure,
+        }
+    }
+
     async fn get_current_client(&self) -> Result<AsyncGitlab, PrepareRepoError> {
         let token = match &self.token_source {
             TokenSource::Token(t) => t.to_owned(),
