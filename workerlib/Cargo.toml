@@ -18,7 +18,6 @@ url = { version = "2.3.1", features = ["serde"] }
 walkdir = "2.3.3"
 tokio = { version = "1.27.0", features = ["rt", "macros", "time", "io-util"] }
 futures = "0.3.28"
-utils = { path = "../utils" }
 clap = { version = "4.1.8", features = ["derive"] }
 mockito = "1.4.0"
 tempfile = "3.4.0"

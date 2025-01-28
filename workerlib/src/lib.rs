@@ -9,6 +9,8 @@ pub mod git_config;
 mod importer;
 pub mod lorry_specs;
 mod push;
+pub mod redact;
+
 mod raw_files;
 pub mod workspace;
 

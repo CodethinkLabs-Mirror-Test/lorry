@@ -11,6 +11,7 @@ use tracing::Level;
 use url::Url;
 use web::ControllerSettings;
 
+mod command_wrapper;
 mod comms;
 mod config;
 mod downstream;
@@ -131,7 +132,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     std::panic::set_hook(Box::new(|info| {
         eprintln!("=====💣=¡Don't panic, Lorry has panicked!=💣=====");
-        eprintln!("{}", utils::redact::redact(info));
+        eprintln!("{}", workerlib::redact::redact(info));
         eprintln!("=================================================");
     }));
 
@@ -215,7 +216,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
         let field_str = format!("{:?}", value);
-        write!(writer, "{}: {}", field, utils::redact::redact(&field_str))
+        write!(
+            writer,
+            "{}: {}",
+            field,
+            workerlib::redact::redact(&field_str)
+        )
     });
 
     tracing_subscriber::fmt()
