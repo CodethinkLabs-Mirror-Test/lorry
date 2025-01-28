@@ -239,13 +239,9 @@ pub(crate) struct LorryEntry {
     /// The time the job last ran
     pub last_run: comms::TimeStamp,
 
-    /// The time a job was last attempted to run, meaning when it began
-    pub last_attempted: comms::TimeStamp,
-
     pub interval: std::time::Duration,
     pub lorry_timeout: std::time::Duration,
     pub last_run_results: comms::JobExitStatus,
-    pub last_run_error: Option<String>,
     pub purge_from_before: comms::TimeStamp,
     pub priority: bool,
 }
@@ -468,7 +464,7 @@ impl StateDatabase {
     /// Get all [LorryEntry]s from the DB
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
+        sqlx::query!("SELECT * FROM lorries ORDER BY last_run + interval")
             // TODO: This code is repeated with find_lorry_running_job; maybe they can be squashed together?
             .map(|l| {
                 let (name, spec): (String, workerlib::LorrySpec) =
@@ -483,11 +479,9 @@ impl StateDatabase {
                     spec,
                     running_job: l.running_job,
                     last_run: comms::TimeStamp(l.last_run),
-                    last_attempted: comms::TimeStamp(l.last_attempted),
                     interval: std::time::Duration::from_secs(l.interval as u64),
                     lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
                     last_run_results: l.last_run_exit.into(),
-                    last_run_error: l.last_run_error,
                     purge_from_before: comms::TimeStamp(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
                     priority: l.priority,
                 }
@@ -516,8 +510,8 @@ ORDER BY
         ELSE 0
     END DESC,
     -- then order by last run
-    max(last_run, last_attempted)
-"#,
+    last_run
+"#
         )
         .map(|l| models::Lorry {
             path: l.path,
@@ -526,7 +520,7 @@ ORDER BY
             last_run: l.last_run,
             status: models::Status::new(
                 l.running_job.is_some_and(|running| running > 0),
-                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
+                models::UnixTime(l.last_run),
                 models::UnixTime(l.interval),
             ),
             last_successful_run: l.last_successful_run,
@@ -667,7 +661,7 @@ GROUP BY ordered.path
 SELECT * FROM lorries 
 WHERE 
     (priority = 1 AND running_job IS NULL)
-    OR (strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval AND running_job IS NULL)
+    OR (strftime('%s', 'now') - last_run > interval AND running_job IS NULL)
 ORDER BY
     CASE
         -- priority runs happen asap
@@ -696,11 +690,9 @@ LIMIT 1
                 spec,
                 running_job: l.running_job,
                 last_run: comms::TimeStamp(l.last_run),
-                last_attempted: comms::TimeStamp(l.last_attempted),
                 interval: std::time::Duration::from_secs(l.interval as u64),
                 lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
                 last_run_results: l.last_run_exit.into(),
-                last_run_error: l.last_run_error,
                 purge_from_before: comms::TimeStamp(l.purge_from_before),
                 priority: l.priority,
             };
@@ -757,11 +749,9 @@ WHERE running_job IS NOT NULL;
             spec,
             running_job: l.running_job,
             last_run: comms::TimeStamp(l.last_run),
-            last_attempted: comms::TimeStamp(l.last_attempted),
             interval: std::time::Duration::from_secs(l.interval as u64),
             lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
             last_run_results: l.last_run_exit.into(),
-            last_run_error: l.last_run_error,
             purge_from_before: comms::TimeStamp(l.purge_from_before),
             priority: l.priority,
         };
@@ -790,17 +780,15 @@ INSERT INTO lorries
     path,
     text,
     last_run,
-    last_attempted,
     interval,
     lorry_timeout,
     running_job,
     purge_from_before
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 "#,
                 path,
                 text,
-                0,
                 0,
                 interval_secs,
                 timeout_secs,
@@ -828,7 +816,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     pub(crate) async fn get_lorries_paths(
         &self,
     ) -> Result<Vec<super::comms::LorryPath>, sqlx::Error> {
-        sqlx::query!("SELECT path FROM lorries ORDER BY (max(last_attempted, last_run) + interval)")
+        sqlx::query!("SELECT path FROM lorries ORDER BY last_run + interval")
             .map(|r| super::comms::LorryPath::new(r.path))
             .fetch_all(&self.0)
             .await

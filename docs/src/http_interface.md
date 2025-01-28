@@ -36,8 +36,7 @@ Example output:
     "path": "lorry-mirrors/github/octocat/hello-world",
     "exit_status": {
       "Finished": {
-        "exit_code": 0,
-        "disk_usage": 311296
+        "exit_code": 0
       }
     },
     "host": "worker-0"
@@ -70,8 +69,7 @@ Example Output:
     "lorry_timeout": "PT60S",
     "last_run_results": {
       "Finished": {
-        "exit_code": 0,
-        "disk_usage": 311296
+        "exit_code": 0
       }
     },
     "last_run_output": "...",
