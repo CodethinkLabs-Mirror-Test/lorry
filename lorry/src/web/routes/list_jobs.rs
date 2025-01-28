@@ -43,7 +43,6 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
         (status, err_msg).into_response()
     }
 }
-
 // Placeholder function that could be used to list jobs with html
 #[allow(unused)]
 pub(crate) async fn list_all_jobs_pretty(

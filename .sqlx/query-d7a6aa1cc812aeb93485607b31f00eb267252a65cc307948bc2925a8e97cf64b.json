@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\nSELECT * FROM lorries \nORDER BY \n    CASE\n        -- show running jobs first\n        WHEN running_job IS NOT NULL THEN 10\n        ELSE 0\n    END DESC,\n    -- then order by last run\n    max(last_run, last_attempted)\n",
+  "query": "\nSELECT * FROM lorries \nWHERE last_run_exit = -1\nORDER BY \n    CASE\n        -- show running jobs first\n        WHEN running_job IS NOT NULL THEN 10\n        ELSE 0\n    END DESC,\n    -- then order by last run\n    max(last_run, last_attempted)\nDESC LIMIT ?\nOFFSET ?\n",
   "describe": {
     "columns": [
       {
@@ -80,7 +80,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 2
     },
     "nullable": [
       false,
@@ -100,5 +100,5 @@
       false
     ]
   },
-  "hash": "c6078834427d12403543c70282e4b7889a2a7c981191171d1bbb1ac3b497dc64"
+  "hash": "d7a6aa1cc812aeb93485607b31f00eb267252a65cc307948bc2925a8e97cf64b"
 }

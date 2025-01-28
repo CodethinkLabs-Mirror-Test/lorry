@@ -1,13 +1,13 @@
 //!
 //! View a job's history, and request/schedule a re-run.
 //!
-
 use crate::state_db::models::Job;
+use crate::state_db::Pagination;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
 use askama::Template;
 use axum::{
-    extract::{Path, Request, State},
+    extract::{Path, Query, Request, State},
     response::Redirect,
 };
 
@@ -20,17 +20,18 @@ pub struct Jobs<'a> {
     name: String,
     jobs: Vec<Job>,
     this_url: String,
+    pagination: Pagination,
 }
-
 /// Handle a GET request to `/jobs/{job-path}`.
 ///
 /// Display the job's history (id, time started, runtime, status, warnings)
 pub(crate) async fn handle_get_job_by_name(
     State(state): State<ControllerState>,
     Path(name): Path<String>,
+    Query(mut pagination): Query<Pagination>,
     request: Request,
 ) -> Result<Jobs<'static>, WebError> {
-    let jobs = state.db.get_mirror_jobs(&name).await?;
+    let jobs = pagination.paginate_jobs(&state.db, &name).await?;
     let this_url = request.uri().path().to_string();
     Ok(Jobs {
         title: "Job History",
@@ -39,6 +40,7 @@ pub(crate) async fn handle_get_job_by_name(
         logo: include_str!("../../../assets/codethink-logo.svg"),
         jobs,
         this_url,
+        pagination,
     })
 }
 

@@ -1,10 +1,12 @@
 use crate::comms;
 use crate::web::routes::list_jobs;
+use serde::Deserialize;
 use sqlx::{
     migrate::MigrateDatabase,
     sqlite::{SqliteConnectOptions, SqliteQueryResult},
     Sqlite, SqlitePool,
 };
+use std::cmp::min;
 use std::ops::Deref;
 use std::str::FromStr;
 use workerlib::{PushRefs, Warning}; // FIXME: these abstractions leak
@@ -250,6 +252,209 @@ pub(crate) struct LorryEntry {
     pub priority: bool,
 }
 
+/// Functions for fetching lorries and job info depending on pagination query
+/// parameters to display on the UI.  
+#[derive(Deserialize, Clone)]
+pub struct Pagination {
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default = "items_per_page_default")]
+    pub items_per_page: u32,
+    #[serde(default)]
+    pub future_page_count: u32,
+}
+
+// LOWER LIMIT IS 5
+fn items_per_page_default() -> u32 {
+    50
+}
+
+impl Pagination {
+    /// Subtracts offset from total to find remaining jobs/lorries and modifies
+    /// struct field `future_page_count`
+    fn set_future_page_count(&mut self, total: u32, offset: u32) {
+        const N_MAXIMUM_NEXT_PAGES: u32 = 3;
+        let mut remaining: u32 = total.saturating_sub(offset);
+        if remaining == self.items_per_page {
+            remaining = 0
+        }
+        // If number of remaining jobs is less than 3 more paginations
+        // prevent user clicking into empty paginations
+        self.future_page_count = min(remaining / self.items_per_page, N_MAXIMUM_NEXT_PAGES);
+    }
+
+    pub async fn paginate_failed_lorries(
+        &mut self,
+        db: &StateDatabase,
+    ) -> Result<Vec<models::Lorry>, sqlx::Error> {
+        let offset = self.page * self.items_per_page;
+        // Begin transaction
+        let mut tx = db.0.begin().await?;
+        // Get total failed lorries
+        let total_lorries =
+            sqlx::query!("SELECT COUNT(*) AS count FROM lorries WHERE last_run_exit != 0")
+                .fetch_one(&mut *tx)
+                .await
+                .map(|r| r.count)?;
+        // set number of future pages
+        self.set_future_page_count(total_lorries as u32, offset);
+        // Get information on failed lorries
+        let failed_lorries = sqlx::query!(
+            r#"
+SELECT * FROM lorries 
+WHERE last_run_exit = -1
+ORDER BY 
+    CASE
+        -- show running jobs first
+        WHEN running_job IS NOT NULL THEN 10
+        ELSE 0
+    END DESC,
+    -- then order by last run
+    max(last_run, last_attempted)
+DESC LIMIT ?
+OFFSET ?
+"#,
+            self.items_per_page,
+            offset
+        )
+        .map(|l| models::Lorry {
+            path: l.path,
+            interval: l.interval,
+            timeout: l.lorry_timeout,
+            last_run: l.last_run,
+            status: models::Status::new(
+                l.running_job.is_some_and(|running| running > 0),
+                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
+                models::UnixTime(l.interval),
+            ),
+            last_successful_run: l.last_successful_run,
+            last_exit_code: l.last_run_exit,
+            last_status: l.last_status.into(),
+            last_warnings: l.last_warnings,
+        })
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })?;
+        // Pass back struct with future page count field set
+        Ok(failed_lorries)
+    }
+
+    pub async fn paginate_jobs(
+        &mut self,
+        db: &StateDatabase,
+        lorry_path: &str,
+    ) -> Result<Vec<models::Job>, sqlx::Error> {
+        let offset = self.page * self.items_per_page;
+        // Begin transaction
+        let mut tx = db.0.begin().await?;
+        // Get total number of jobs
+        let total_jobs = sqlx::query!(
+            "SELECT COUNT(*) AS count FROM jobs WHERE path = ?",
+            lorry_path
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map(|r| r.count)?;
+        // Set future number of pages
+        self.set_future_page_count(total_jobs as u32, offset);
+        // get job info
+        let jobs = sqlx::query!(
+            r#"
+SELECT 
+    jobs.id, 
+    jobs.path, 
+    jobs.started, 
+    jobs.ended, 
+    jobs.exit, 
+    jobs.status,
+    COUNT(warnings.id) as warnings
+FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
+WHERE path = ?
+GROUP BY jobs.id
+ORDER BY jobs.id 
+DESC LIMIT ?
+OFFSET ?
+"#,
+            lorry_path,
+            self.items_per_page,
+            offset
+        )
+        .map(|r| models::Job {
+            id: r.id,
+            path: r.path,
+            started: r.started,
+            ended: r.ended,
+            exit_code: r.exit,
+            output: None,
+            status: r.status.into(),
+            warnings: r.warnings,
+        })
+        .fetch_all(&mut *tx)
+        .await?;
+        // Pass back struct with future page count field set
+        Ok(jobs)
+    }
+
+    pub async fn paginate_lorries(
+        &mut self,
+        db: &StateDatabase,
+    ) -> Result<Vec<models::Lorry>, sqlx::Error> {
+        let offset = self.page * self.items_per_page;
+        // Begin transaction
+        let mut tx = db.0.begin().await?;
+        // Get total number of lorries
+        let total_lorries = sqlx::query!("SELECT COUNT(*) AS count FROM lorries")
+            .fetch_one(&mut *tx)
+            .await
+            .map(|r| r.count)?;
+
+        self.set_future_page_count(total_lorries as u32, offset);
+        let lorries = sqlx::query!(
+            r#"
+SELECT * FROM lorries 
+ORDER BY 
+    CASE
+        -- show running jobs first
+        WHEN running_job IS NOT NULL THEN 10
+        ELSE 0
+    END DESC,
+    -- then order by last run
+    max(last_run, last_attempted)
+DESC LIMIT ?
+OFFSET ?
+"#,
+            self.items_per_page,
+            offset
+        )
+        .map(|l| models::Lorry {
+            path: l.path,
+            interval: l.interval,
+            timeout: l.lorry_timeout,
+            last_run: l.last_run,
+            status: models::Status::new(
+                l.running_job.is_some_and(|running| running > 0),
+                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
+                models::UnixTime(l.interval),
+            ),
+            last_successful_run: l.last_successful_run,
+            last_exit_code: l.last_run_exit,
+            last_status: l.last_status.into(),
+            last_warnings: l.last_warnings,
+        })
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })?;
+        // Pass back struct with future page count field set
+        Ok(lorries)
+    }
+}
+
 impl StateDatabase {
     /// Connect to the DB
     #[tracing::instrument(skip_all)]
@@ -297,44 +502,6 @@ impl StateDatabase {
             })
     }
 
-    #[tracing::instrument(skip_all)]
-    pub async fn get_all_lorries_info_simple(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
-        sqlx::query!(
-            r#"
-SELECT * FROM lorries 
-ORDER BY 
-    CASE
-        -- show running jobs first
-        WHEN running_job IS NOT NULL THEN 10
-        ELSE 0
-    END DESC,
-    -- then order by last run
-    max(last_run, last_attempted)
-"#
-        )
-        .map(|l| models::Lorry {
-            path: l.path,
-            interval: l.interval,
-            timeout: l.lorry_timeout,
-            last_run: l.last_run,
-            status: models::Status::new(
-                l.running_job.is_some_and(|running| running > 0),
-                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
-                models::UnixTime(l.interval),
-            ),
-            last_successful_run: l.last_successful_run,
-            last_exit_code: l.last_run_exit,
-            last_status: l.last_status.into(),
-            last_warnings: l.last_warnings,
-        })
-        .fetch_all(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
-    }
-
     /// Returns the information of all failed lorries transformed to display on the user interface
     ///
     /// Uses the [models::Lorry] struct
@@ -352,7 +519,7 @@ ORDER BY
     END DESC,
     -- then order by last run
     max(last_run, last_attempted)
-"#
+"#,
         )
         .map(|l| models::Lorry {
             path: l.path,
@@ -376,7 +543,6 @@ ORDER BY
             e
         })
     }
-
     // NOTE the use of nullability
     // [overrides](https://docs.rs/sqlx/latest/sqlx/macro.query.html#overrides-cheatsheet)
     /// Get the latest [Job]
@@ -718,45 +884,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             })
             .fetch_all(&self.0)
             .await
-    }
-
-    /// Get up to 500 [Job]s from the DB
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_mirror_jobs(
-        &self,
-        mirror_path: &str,
-    ) -> Result<Vec<models::Job>, sqlx::Error> {
-        // FIXME: Add support for pagination
-        sqlx::query!(
-            r#"
-SELECT 
-    jobs.id, 
-    jobs.path, 
-    jobs.started, 
-    jobs.ended, 
-    jobs.exit, 
-    jobs.status,
-    COUNT(warnings.id) as warnings
-FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
-WHERE path = ?
-GROUP BY jobs.id
-ORDER BY jobs.id 
-DESC LIMIT 500
-"#,
-            mirror_path
-        )
-        .map(|r| models::Job {
-            id: r.id,
-            path: r.path,
-            started: r.started,
-            ended: r.ended,
-            exit_code: r.exit,
-            output: None,
-            status: r.status.into(),
-            warnings: r.warnings,
-        })
-        .fetch_all(&self.0)
-        .await
     }
 
     /// Get a [Job] by its ID
