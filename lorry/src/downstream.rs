@@ -7,7 +7,6 @@ pub mod local;
 
 use crate::comms;
 use git_lab::PrepareRepoError;
-use git_lab::TokenSource;
 use local::PrepareLocalRepoError;
 use url::Url;
 
@@ -23,6 +22,7 @@ pub struct RepoMetadata {
 
 /// Connection to a downstream host.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub enum Downstream {
     GitLab(git_lab::GitLabDownstream),
     Local(local::LocalDownstream),
@@ -112,37 +112,6 @@ pub enum Visibility {
 
     #[serde(rename = "private")]
     Private,
-}
-
-#[async_convert::async_trait]
-impl async_convert::TryFrom<DownstreamSetup> for Downstream {
-    type Error = gitlab::GitlabError;
-
-    async fn try_from(value: DownstreamSetup) -> Result<Self, Self::Error> {
-        match value {
-            DownstreamSetup::Local { base_dir } => {
-                Ok(Downstream::Local(local::LocalDownstream { base_dir }))
-            }
-            DownstreamSetup::Gitlab {
-                hostname,
-                downstream_visibility,
-                private_token,
-                token_file,
-                insecure,
-            } => Ok(Downstream::GitLab(git_lab::GitLabDownstream {
-                downstream_visibility: downstream_visibility.into(),
-                git_url: hostname,
-                token_source: if let Some(t) = private_token {
-                    TokenSource::Token(t)
-                } else if let Some(f) = token_file {
-                    TokenSource::Path(f)
-                } else {
-                    panic!("Not token source given")
-                },
-                insecure,
-            })),
-        }
-    }
 }
 
 impl From<Visibility> for gitlab::api::common::VisibilityLevel {

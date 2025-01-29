@@ -1,6 +1,7 @@
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
+use downstream::git_lab::GitLabDownstream;
 use scheduler::ShutdownHandle;
 use std::error::Error;
 use std::panic::set_hook;
@@ -27,7 +28,6 @@ mod web;
 mod worker;
 
 use crate::config::load;
-use crate::downstream::DownstreamSetup;
 use crate::executor::DefaultExecutor;
 use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::read_config::DBConfigReader;
@@ -246,23 +246,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Err(err) => panic!("failed to load controller config:\n{err}"),
     };
 
-    // only gitlab is currently supported
-    let downstream =
-        async_convert::TryInto::<downstream::Downstream>::try_into(DownstreamSetup::Gitlab {
-            hostname,
-            downstream_visibility: config.visibility,
-            private_token: config.gitlab_private_token.clone(),
-            token_file: config.gitlab_private_token_file.clone(),
-            insecure: config.insecure,
-        })
-        .await?;
+    // Fine to omit local
+    let downstream = GitLabDownstream::new(
+        hostname,
+        config.visibility,
+        config.gitlab_private_token.clone(),
+        config.gitlab_private_token_file.clone(),
+        config.insecure,
+    );
 
     // lookup the hostname of this system
     let resolved_hostname = hostname::get()?.into_string().unwrap();
     tracing::info!("Initializing Lorry controller {}", resolved_hostname);
 
     let settings = web::ControllerSettings {
-        downstream,
+        downstream: downstream::Downstream::GitLab(downstream),
         configuration_directory: config.configuration_directory,
         confgit_url: config.confgit_url,
         confgit_branch: config.confgit_branch,
