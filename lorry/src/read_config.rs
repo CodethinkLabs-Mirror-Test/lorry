@@ -1,25 +1,32 @@
 //!
 //! Configuration for Lorries (not the Lorry programme)
 //!
-
-use crate::command_wrapper;
 use crate::comms;
 use crate::scheduler::ConfigReader;
-use crate::{state_db::StateDatabase, web::ControllerSettings};
+use crate::state_db::StateDatabase;
+use crate::url_builder::UrlBuilder;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::error::Error as StdError;
+use std::time::Duration;
 use std::{
     fmt::Write,
     fs::read_to_string,
     path::{Path, PathBuf},
 };
+use tokio::process::Command;
 use tracing::error;
+use url::Url;
+use workerlib::execute::{execute, CommandBuilder};
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
+use workerlib::workspace::Workspace;
 
 /// The name of the Lorry config file, wherever that may be
 const CONFIG_FILENAME: &str = "lorry-controller.conf";
+
+// Path within the working directory where the special Lorry configuration
+// will be stored.
+pub const CONFGIT_DIR_NAME: &str = "__lorry_confgit";
 
 /// Resolved Lorry configurations (loaded up related config files)
 pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
@@ -28,29 +35,101 @@ pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
 /// local or remote.
 #[derive(thiserror::Error, Debug)]
 pub enum ReadConfigError {
-    #[error("An error occurred when trying to mirror the upstream configuration git repo")]
-    FailedToFetchConfgit(Box<dyn std::error::Error + Send + Sync>),
-
     #[error("An error occurred removing unneeded lorries from config")]
     FailedToRemoveLorries(sqlx::Error),
-
     #[error("Glob Error: {0}")]
     Glob(#[from] glob::GlobError),
-
     #[error("Glob Pattern Invalid: {0}")]
     GlobPattern(#[from] glob::PatternError),
-
     #[error("IO error for file {0:?}: {1}")]
     IOError(PathBuf, std::io::Error),
-
     #[error("Failed to parse specs in {0}: {1}")]
     SpecParse(PathBuf, serde_yaml::Error),
-
     #[error("Failed to read config:\n{}", errors.iter().fold(String::new(), |mut acc, e| {let _ = writeln!(acc, "{e}"); acc}))]
     MultipleReadFails { errors: Vec<ReadConfigError> },
-
     #[error("DB transaction failed: {0}")]
     DBOperationFailed(#[from] sqlx::Error),
+    #[error("Failed to setup configuration workspace: {0}")]
+    Workspace(#[from] workerlib::workspace::Error),
+    #[error("Failed to synchronize confgit: {0}")]
+    Execute(#[from] workerlib::execute::Error),
+    #[error("Failed to construct confgit url: {0}")]
+    UrlBuilder(#[from] crate::url_builder::Error),
+}
+
+// TODO: A future optimization should replace git commands here with libgit2
+// since it has better security properties and cloning operations are cheap
+// for a confgit repository given it's limited size.
+mod commands {
+    use super::*;
+
+    /// Fetch remote confgit
+    pub struct FetchConfgit<'a> {
+        pub target_url: &'a url::Url,
+        pub git_config_path: &'a Path,
+        pub branch_name: &'a str,
+    }
+
+    impl CommandBuilder for FetchConfgit<'_> {
+        fn build(&self, current_dir: &Path) -> tokio::process::Command {
+            let mut cmd = Command::new("git");
+            let refspec = format!(
+                "+refs/heads/{}:refs/heads/{}",
+                self.branch_name, self.branch_name
+            );
+            cmd.current_dir(current_dir);
+            cmd.envs([(
+                workerlib::git_config::GIT_CONFIG_GLOBAL,
+                self.git_config_path.to_string_lossy().as_ref(),
+            )]);
+            cmd.args([
+                "fetch",
+                "--prune",
+                "--update-head-ok",
+                self.target_url.as_ref(),
+                &refspec,
+            ]);
+            cmd
+        }
+    }
+
+    /// Reset remote confgit to a certain branch
+    pub struct ResetHard<'a> {
+        pub branch_name: &'a str,
+        pub git_config_path: &'a Path,
+    }
+
+    impl CommandBuilder for ResetHard<'_> {
+        fn build(&self, current_dir: &Path) -> tokio::process::Command {
+            let mut cmd = Command::new("git");
+            cmd.current_dir(current_dir);
+            cmd.envs([(
+                workerlib::git_config::GIT_CONFIG_GLOBAL,
+                self.git_config_path.to_string_lossy().as_ref(),
+            )]);
+            cmd.args(["reset", "--hard", self.branch_name]);
+            cmd
+        }
+    }
+
+    /// Checkout desired confgit branch
+    pub struct CheckoutBranch<'a> {
+        pub branch_name: &'a str,
+        pub git_config_path: &'a Path,
+    }
+
+    impl CommandBuilder for CheckoutBranch<'_> {
+        fn build(&self, current_dir: &Path) -> tokio::process::Command {
+            let mut cmd = Command::new("git");
+            cmd.current_dir(current_dir);
+            cmd.envs([(
+                workerlib::git_config::GIT_CONFIG_GLOBAL,
+                self.git_config_path.to_string_lossy().as_ref(),
+            )]);
+            cmd.args(["checkout", self.branch_name]);
+            cmd
+        }
+    }
 }
 
 // TODO verify that we actually use other types, becuase looking at gnome it
@@ -73,7 +152,7 @@ pub struct LorryConfig {
         deserialize_with = "comms::deserialise_duration",
         serialize_with = "comms::serialise_duration"
     )]
-    pub interval: std::time::Duration,
+    pub interval: Duration,
 
     // TODO is this value even used anywhere?
     // If not, we should drop it from the DB too
@@ -83,7 +162,7 @@ pub struct LorryConfig {
         deserialize_with = "comms::deserialise_duration",
         serialize_with = "comms::serialise_duration"
     )]
-    pub timeout: std::time::Duration,
+    pub timeout: Duration,
 
     /// Used to create downstream store location.  In the case of GitLab, this
     /// is used to create the group/subgroup/subgroup/etc
@@ -115,121 +194,153 @@ impl Default for LorryConfig {
     }
 }
 
+/// ConfigSource is either a local file system path or a remote URL from which
+/// Lorry uses git to clone remote configuration from.
+#[derive(Clone)]
+pub enum ConfigSource {
+    Local(PathBuf),
+    Remote {
+        // Path to the repository on the remote host
+        repository_path: String,
+        workspace: Workspace,
+        builder: UrlBuilder,
+        global_git_config: PathBuf,
+        branch_name: String,
+    },
+}
+
+impl ConfigSource {
+    /// return the path containing Lorry configuration files
+    pub fn path(&self) -> PathBuf {
+        match self {
+            ConfigSource::Local(path_buf) => path_buf.clone(),
+            ConfigSource::Remote {
+                workspace,
+                repository_path: _,
+                builder: _,
+                global_git_config: _,
+                branch_name: _,
+            } => workspace.repository_path(),
+        }
+    }
+}
+
 /// ConfigPoller waits for new configuration to be loaded from the remote source
 /// and then populates the database accordingly.
-pub struct DBConfigReader(pub StateDatabase, pub ControllerSettings);
+pub struct DBConfigReader {
+    pub db: StateDatabase,
+    pub config: ConfigSource,
+}
 
-#[async_trait]
-impl ConfigReader for DBConfigReader {
-    async fn read(&self) -> Result<(), Box<dyn StdError>> {
-        // TODO: When not using a remote git repository for configuration inotify
-        // style file watching should be used instead of polling.
-        read_config(&self.0, &self.1).await?;
+impl DBConfigReader {
+    async fn add_matching_lorries_to_statedb(
+        &self,
+        l: LorryConfig,
+    ) -> Result<std::collections::HashSet<super::comms::LorryPath>, ReadConfigError> {
+        let config_dir = self.config.path();
+        let (filenames, errors): (Vec<_>, Vec<_>) = l
+            .globs
+            .into_iter()
+            .map(|i| config_dir.join(i))
+            .map(|s| glob::glob(s.to_str().expect("Path cannot be globbed over...")))
+            .flat_map(|s| s.expect("globbing failed"))
+            .partition(Result::is_ok);
+        tracing::debug!("filenames: {:?}", filenames);
+        tracing::debug!("failed to read files: {:?}", errors);
+
+        // File names is safe to unwrap now due to partitioning above
+        let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
+
+        // TODO sort `filenames` rather than just iterating over it. Then again, is that strictly necessary?
+        let mut lorry_specs = read_spec_files(filenames, l.lfs)?;
+
+        tracing::debug!("read lorry specs: {:?}", lorry_specs);
+
+        // TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
+        lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
+
+        let interval = l.interval;
+        let timeout = l.timeout;
+        let prefix = &l.prefix;
+        let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
+            let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
+
+            let mut b = std::collections::BTreeMap::new();
+            b.insert(&path, obj);
+            let spec = b;
+            self.db
+                .add_to_lorries(&path, &spec, interval, timeout)
+                .await?;
+            Ok::<_, ReadConfigError>(path)
+        });
+
+        let added_paths = futures::future::join_all(added_paths)
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(added_paths
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>())
+    }
+
+    /// Pull configuration from the remote configuration repository and update configuration based on it.
+    pub async fn read_config(&self) -> Result<(), ReadConfigError> {
+        match &self.config {
+            ConfigSource::Local(_) => {}
+            ConfigSource::Remote {
+                repository_path,
+                workspace,
+                builder,
+                global_git_config,
+                branch_name,
+            } => {
+                let authenticated_url = builder.build(repository_path)?;
+                update_confgit(
+                    workspace,
+                    global_git_config.as_path(),
+                    &authenticated_url,
+                    branch_name,
+                )
+                .await?;
+            }
+        };
+        let conf_dir = self.config.path();
+        let config_obj = read_config_file(conf_dir.as_path())?;
+        let lorries_to_remove = self.db.get_lorries_paths().await?;
+        let mut m = std::collections::HashSet::new();
+        for i in lorries_to_remove {
+            m.insert(i);
+        }
+        let mut lorries_to_remove = m;
+
+        for section in config_obj {
+            let Config::Lorries(lorries) = section;
+            let added = self.add_matching_lorries_to_statedb(lorries).await?;
+            lorries_to_remove = &lorries_to_remove - &added;
+        }
+
+        futures::future::join_all(
+            lorries_to_remove
+                .iter()
+                .map(|path| async { self.db.remove_lorry(path).await }),
+        )
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(ReadConfigError::FailedToRemoveLorries)?;
         Ok(())
     }
 }
 
-/// Pull configuration from the remote configuration repository and update
-/// configuration based on it.
-#[tracing::instrument(skip_all)]
-pub async fn read_config(
-    db: &StateDatabase,
-    app_settings: &ControllerSettings,
-) -> Result<(), ReadConfigError> {
-    get_confgit(app_settings)
-        .await
-        .map_err(ReadConfigError::FailedToFetchConfgit)?;
-    let config_obj = read_config_file(&app_settings.configuration_directory)?;
-
-    let lorries_to_remove = db.get_lorries_paths().await?;
-    let mut m = std::collections::HashSet::new();
-    for i in lorries_to_remove {
-        m.insert(i);
+#[async_trait]
+impl ConfigReader for DBConfigReader {
+    async fn read(&self) -> Result<(), ReadConfigError> {
+        // TODO: When not using a remote git repository for configuration inotify
+        // style file watching should be used instead of polling.
+        self.read_config().await?;
+        Ok(())
     }
-    let mut lorries_to_remove = m;
-
-    for section in config_obj {
-        let Config::Lorries(lorry_config) = section;
-        let added = add_matching_lorries_to_statedb(db, lorry_config, app_settings).await?;
-        lorries_to_remove = &lorries_to_remove - &added;
-    }
-    futures::future::join_all(
-        lorries_to_remove
-            .iter()
-            .map(|path| async { db.remove_lorry(path).await }),
-    )
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(ReadConfigError::FailedToRemoveLorries)?;
-
-    Ok(())
-}
-
-/// Load up Lorries into the DB
-///
-/// This is called by [`read_config()`]
-#[tracing::instrument(skip_all)]
-async fn add_matching_lorries_to_statedb(
-    db: &StateDatabase,
-    lorry_config: LorryConfig,
-    app_settings: &ControllerSettings,
-) -> Result<std::collections::HashSet<super::comms::LorryPath>, ReadConfigError> {
-    let (filenames, errors): (Vec<_>, Vec<_>) = lorry_config
-        .globs
-        .into_iter()
-        .map(|i| {
-            // This may seem a bit circuitous; the rationale is that
-            // CONFIG_FILENAME may have multiple components, so the call to
-            // parent() won't necessarily just pop it off.
-            let l = app_settings
-                .configuration_directory
-                .join(CONFIG_FILENAME)
-                .parent()
-                .expect("We should have a parent, we JUST APPENDED SOMETHING TO IT")
-                .join(i);
-
-            tracing::debug!("path= {:?}", &l);
-            l
-        })
-        .map(|s| glob::glob(s.to_str().expect("Path cannot be globbed over...")))
-        .flat_map(|s| s.expect("globbing failed"))
-        .partition(Result::is_ok);
-    tracing::debug!("filenames: {:?}", filenames);
-    tracing::debug!("failed to read files: {:?}", errors);
-
-    // File names is safe to unwrap now due to partitioning above
-    let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
-
-    // TODO sort `filenames` rather than just iterating over it. Then again, is that strictly necessary?
-    let mut lorry_specs = read_spec_files(filenames, lorry_config.lfs)?;
-
-    tracing::debug!("read lorry specs: {:?}", lorry_specs);
-
-    // TODO do we need to sort?
-    lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
-
-    let interval = lorry_config.interval;
-    let timeout = lorry_config.timeout;
-    let prefix = &lorry_config.prefix;
-    let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
-        let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
-
-        let mut b = BTreeMap::new();
-        b.insert(&path, obj);
-        let spec = b;
-        db.add_to_lorries(&path, &spec, interval, timeout).await?;
-        Ok::<_, ReadConfigError>(path)
-    });
-
-    let added_paths = futures::future::join_all(added_paths)
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
-
-    Ok(added_paths
-        .into_iter()
-        .collect::<std::collections::HashSet<_>>())
 }
 
 /// Attempt to extract configurations for many specific Lorries held in the
@@ -237,7 +348,7 @@ async fn add_matching_lorries_to_statedb(
 ///
 /// Makes use of [get_valid_lorry_specs] to load each config file
 #[allow(deprecated)]
-pub fn read_spec_files(
+fn read_spec_files(
     filenames: Vec<PathBuf>,
     config_lfs: Option<bool>,
 ) -> Result<Vec<(String, LorrySpec)>, ReadConfigError> {
@@ -257,7 +368,7 @@ pub fn read_spec_files(
         .map(|(name, mut spec)| {
             if let LorrySpec::Git(ref mut single_lorry) = spec {
                 if let Some(refspecs) = single_lorry.refspecs.as_ref() {
-                    tracing::warn!("Deprecated refspecs field in use, use ref_patterns instead. This will be removed in a future version of Lorry");
+                    tracing::debug!("Deprecated refspecs field in use, use ref_patterns instead. This will be removed in a future version of Lorry");
                     single_lorry.ref_patterns = Some(refspecs.clone());
                 }
                 if single_lorry.lfs.is_none() {
@@ -331,90 +442,47 @@ pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigErr
     Ok(results)
 }
 
-/// Get Lorry configuration from a Git repo
-#[tracing::instrument(skip_all)]
-pub(crate) async fn get_confgit(
-    app_settings: &ControllerSettings,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let confdir = &app_settings.configuration_directory;
-    if let Some(config_url) = &app_settings.confgit_url {
-        if confdir.exists() {
-            update_confgit(
-                config_url,
-                &app_settings.confgit_branch,
-                &app_settings.configuration_directory,
-            )
-            .await?
-        } else {
-            git_clone_confgit(
-                config_url,
-                &app_settings.confgit_branch,
-                &app_settings.configuration_directory,
-            )
-            .await?
-        }
-    }
-    // nothing to do
-    Ok(())
-}
-
-/// Update the Lorry config found in a Git repo (clean and reset from remote -
-/// no cloning)
-#[tracing::instrument(skip_all)]
 async fn update_confgit(
-    _config_url: &str,
-    config_branch: &str,
-    confdir: &Path,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // TODO: if the config_url changes you need to change the origin
-    // TODO: These system calls are no longer consistent with how we do things
-    // in workerlib, refactor this.
-    tracing::info!("Updating CONFGIT in {:?}", &confdir);
+    workspace: &Workspace,
+    git_config_path: &Path,
+    authenticated_url: &Url,
+    branch_name: &str,
+) -> Result<(), ReadConfigError> {
+    // fetch confgit source
+    execute(
+        &commands::FetchConfgit {
+            target_url: authenticated_url,
+            git_config_path,
+            branch_name,
+        },
+        &workspace.repository_path(),
+    )
+    .await?;
+    // checkout correct branch
+    execute(
+        &commands::CheckoutBranch {
+            branch_name,
+            git_config_path,
+        },
+        &workspace.repository_path(),
+    )
+    .await?;
 
-    command_wrapper::CommandBuilder::new("git")
-        .args(&["reset", "--hard"])
-        .execute(&confdir)
-        .await?;
-
-    command_wrapper::CommandBuilder::new("git")
-        .args(&["clean", "-fdx"])
-        .execute(&confdir)
-        .await?;
-
-    command_wrapper::CommandBuilder::new("git")
-        .args(&["remote", "update", "origin"])
-        .execute(&confdir)
-        .await?;
-    command_wrapper::CommandBuilder::new("git")
-        .args(&["reset", "--hard", &format!("origin/{}", &config_branch)])
-        .execute(&confdir)
-        .await?;
-    Ok(())
-}
-
-/// Clone a Git repo that holds Lorry config
-#[tracing::instrument(skip_all)]
-async fn git_clone_confgit(
-    config_url: &str,
-    config_branch: &str,
-    confdir: &Path,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    tracing::info!("Cloning {} to {:?}", config_url, confdir);
-    command_wrapper::CommandBuilder::new("git")
-        .args(&["clone", "-b"])
-        .arg(config_branch)
-        .arg(config_url)
-        .arg(confdir)
-        .execute(std::env::current_dir()?)
-        .await?;
+    // Reset working path
+    execute(
+        &commands::ResetHard {
+            branch_name,
+            git_config_path,
+        },
+        &workspace.repository_path(),
+    )
+    .await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::downstream::local::LocalDownstream;
-    use crate::downstream::Downstream;
     use indoc::indoc;
     use rand::{distributions::Alphanumeric, thread_rng, Rng};
     use std::fs::{create_dir_all, remove_dir_all, write};
@@ -430,7 +498,21 @@ mod tests {
             .collect();
         let test_dir_path = format!("./test-data/{}", test_dir_name);
         let test_dir = Path::new(&test_dir_path);
+
         create_dir_all(test_dir).unwrap();
+
+        let git_config_path = test_dir.join("lorry.gitconfig");
+        let git_config = workerlib::git_config::Config(git_config_path.clone());
+        git_config
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                None,
+                Path::new("/dev/null"),
+                None,
+            )
+            .unwrap();
 
         write(
             Path::new(&test_dir_path).join(Path::new("lorry-controller.conf")),
@@ -504,19 +586,7 @@ mod tests {
         )
         .unwrap();
 
-        let settings = ControllerSettings {
-            downstream: Downstream::Local(LocalDownstream {
-                base_dir: test_dir.to_path_buf(),
-            }),
-            configuration_directory: test_dir.to_path_buf(),
-            confgit_url: None,
-            confgit_branch: String::new(),
-            hostname: String::new(),
-            current_pid: 1,
-            namespace_depth: 2,
-        };
-
-        let resolved_config = resolve(&settings.configuration_directory).unwrap();
+        let resolved_config = resolve(Path::new(&test_dir_path)).unwrap();
         assert!(resolved_config.len() == 3);
 
         let first = resolved_config.first().unwrap();

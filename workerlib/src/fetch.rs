@@ -143,7 +143,7 @@ mod test {
         let repos_dir = test_dir.path().join("repos");
         let test_workspace =
             Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
-        test_workspace.init_if_missing(false).unwrap();
+        test_workspace.init_if_missing(false, true).unwrap();
         let address = spawn_test_server(repos_dir.as_path(), &[test_repo.clone()])
             .await
             .unwrap();
@@ -175,7 +175,7 @@ mod test {
         let repos_dir = test_dir.path().join("repos");
         let test_workspace =
             Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
-        test_workspace.init_if_missing(false).unwrap();
+        test_workspace.init_if_missing(false, true).unwrap();
         let address = spawn_test_server(repos_dir.as_path(), &[test_repo.clone()])
             .await
             .unwrap();

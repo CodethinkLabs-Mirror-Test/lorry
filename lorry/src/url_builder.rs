@@ -85,8 +85,15 @@ impl UrlBuilder {
             };
             url
         };
+        let repository = if repository.ends_with(".git") {
+            repository.to_string()
+        } else {
+            let mut repository = repository.to_string();
+            repository.push_str(".git");
+            repository
+        };
         let url = url
-            .join(&format!("{}.git", repository))
+            .join(&repository)
             .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
         Ok(url)
     }

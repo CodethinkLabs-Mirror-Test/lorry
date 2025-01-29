@@ -50,8 +50,10 @@
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
+use config::Configuration;
 use downstream::git_lab::GitLabDownstream;
 use notify::{DbNotifier, Notifier};
+use read_config::ConfigSource;
 use scheduler::ShutdownHandle;
 use std::error::Error;
 use std::panic::set_hook;
@@ -60,9 +62,9 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
 use tracing::Level;
 use url::Url;
-use web::ControllerSettings;
+use url_builder::UrlBuilder;
+use workerlib::workspace::Workspace;
 
-mod command_wrapper;
 mod comms;
 mod config;
 mod downstream;
@@ -148,11 +150,13 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
 /// Initialize the configuration at start, if the configuration is not
 /// available it will crash the server immediately. Subsequent updates are
 /// handled by the ConfigPoller.
-async fn init_config(
-    db: &StateDatabase,
-    settings: &ControllerSettings,
-) -> Result<(), Box<dyn Error>> {
-    read_config::read_config(db, settings).await?;
+async fn init_config(config_src: &ConfigSource, db: &StateDatabase) -> Result<(), Box<dyn Error>> {
+    DBConfigReader {
+        db: db.clone(),
+        config: config_src.clone(),
+    }
+    .read_config()
+    .await?;
     // Purge all jobs recorded as running since the scheduler is only now
     // initializing and no jobs can be running.
     let n_rows = db.reset().await?;
@@ -176,6 +180,36 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
 
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");
     shutdown_func.shutdown().await;
+}
+
+/// Load Lorry's configuration either from a remote or local source
+fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn Error>> {
+    match &config.confgit_url {
+        Some(confgit_url) => {
+            // TODO: Make this seperate from downstream configuration
+            let parsed = Url::parse(confgit_url)?;
+            let hostname = parsed.host_str().unwrap();
+            let workspace =
+                Workspace::new(config.working_area.as_path(), read_config::CONFGIT_DIR_NAME);
+            workspace.init_if_missing(false, false)?;
+            let insecure = if config.insecure { Some(true) } else { None };
+            Ok(ConfigSource::Remote {
+                repository_path: parsed.path().to_string(),
+                workspace,
+                builder: UrlBuilder {
+                    hostname: hostname.to_string(),
+                    username: config.username.clone(),
+                    private_token: config.gitlab_private_token.clone(),
+                    token_file: config.gitlab_private_token_file.clone(),
+                    port: parsed.port(),
+                    insecure,
+                },
+                global_git_config: config.git_config_path.clone(),
+                branch_name: config.confgit_branch.clone(),
+            })
+        }
+        None => Ok(ConfigSource::Local(config.configuration_directory.clone())),
+    }
 }
 
 /// Lorry entry point
@@ -264,6 +298,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     };
 
+    let config_src = load_confgit_source(&config)?;
+
     let mut http_version: Option<String> = None;
     if let Some(version) = config.http_version {
         http_version = Some(version.to_string());
@@ -288,6 +324,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             workerlib::redact::redact(&field_str)
         )
     });
+
     tracing_subscriber::fmt()
         .compact()
         .with_line_number(true)
@@ -326,8 +363,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let settings = web::ControllerSettings {
         downstream: downstream::Downstream::GitLab(downstream),
         configuration_directory: config.configuration_directory,
-        confgit_url: config.confgit_url,
-        confgit_branch: config.confgit_branch,
         hostname: resolved_hostname,
         current_pid: std::process::id(),
         namespace_depth: config.namespace_depth,
@@ -355,12 +390,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         && (args.process_jobs.is_none() || args.process_jobs.is_some_and(|process| !process))
     {
         tracing::info!("Running standalone config poller");
-        init_config(&db, &settings).await?;
+        init_config(&config_src, &db).await?;
         let db = db.clone();
-        let settings = settings.clone();
         tokio::task::spawn(async move {
             let reader = scheduler::IntervalConfigReader {
-                config_reader: scheduler::component(DBConfigReader(db, settings)),
+                config_reader: scheduler::component(DBConfigReader {
+                    db,
+                    config: config_src.clone(),
+                }),
                 interval: config.confgit_update_period.into(),
             };
             reader.read().await.expect("Error refreshing configuration");
@@ -369,8 +406,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let mut config_reader: Option<DBConfigReader> = None;
         if args.poll_config.is_some_and(|poll| poll) {
             tracing::info!("Launching config poller with multi-threaded worker");
-            init_config(&db, &settings).await?;
-            config_reader = Some(DBConfigReader(db.clone(), settings.clone()));
+            init_config(&config_src, &db).await?;
+            config_reader = Some(DBConfigReader {
+                db: db.clone(),
+                config: config_src.clone(),
+            });
         } else {
             tracing::info!("Launching standalone multi-threaded worker");
         };

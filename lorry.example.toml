@@ -27,7 +27,8 @@ maximum-redirects = 1
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
 configuration-directory = "./example"
-
+# Interval at which the remote confgit source will be updated
+# confgit-update-period = "PT2M"
 # Logging level 
 log-level = "INFO"
 

@@ -234,7 +234,7 @@ mod tests {
             )
             .unwrap();
         let workspace = Workspace::new(test_dir.path(), "mirrors/fuu/bar");
-        assert!(workspace.init_if_missing(true).unwrap());
+        assert!(workspace.init_if_missing(true, true).unwrap());
         let helper = Helper(workspace.clone());
         helper
             .initial_commit_if_missing(git_config.0.as_path())

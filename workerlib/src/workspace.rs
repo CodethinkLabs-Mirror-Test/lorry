@@ -75,20 +75,23 @@ impl Workspace {
 
     /// Determine if the workspace appears to have a configured git repository
     /// already setup within.
-    fn git_directory_is_initialized(&self) -> bool {
-        [
-            self.0.join("git-repository/HEAD"),
-            self.0.join("git-repository/config"),
-            self.0.join("git-repository/objects"),
-        ]
-        .iter()
-        .fold(true, |is_git_repo, pb| {
-            if is_git_repo {
-                std::fs::metadata(pb.as_path()).is_ok()
-            } else {
-                false
-            }
-        })
+    fn git_directory_is_initialized(&self, bare: bool) -> bool {
+        let test_paths = if bare {
+            [
+                self.0.join("git-repository/HEAD"),
+                self.0.join("git-repository/config"),
+                self.0.join("git-repository/objects"),
+            ]
+        } else {
+            [
+                self.0.join("git-repository/.git/HEAD"),
+                self.0.join("git-repository/.git/config"),
+                self.0.join("git-repository/.git/objects"),
+            ]
+        };
+        test_paths
+            .iter()
+            .all(|file_path| std::fs::metadata(file_path.as_path()).is_ok())
     }
 
     /// Return the HEAD of the repository within the workspace, NOTE: If the
@@ -106,8 +109,10 @@ impl Workspace {
     /// Initialize the internal directories of the workspace if they are
     /// missing otherwise this operation is NOOP. Returns true if the
     /// repository was not already initialized and false if it was setup
-    /// already.
-    pub fn init_if_missing(&self, enable_lfs: bool) -> Result<bool, Error> {
+    /// already. If bare is specified the repository will be managed as "bare"
+    /// otherwise it will checkout repository contents of the main branch in
+    /// the repo path.
+    pub fn init_if_missing(&self, enable_lfs: bool, bare: bool) -> Result<bool, Error> {
         [
             self.0.clone(),
             self.0.join("git-repository"),
@@ -119,13 +124,13 @@ impl Workspace {
             std::fs::create_dir_all(pb.as_path())
         })?;
         let mut initialized = false;
-        if !self.git_directory_is_initialized() {
+        if !self.git_directory_is_initialized(bare) {
             let repository_path = self.0.join("git-repository");
             tracing::info!("Initializing new repository at {:?}", repository_path);
             let repository = Repository::init_opts(
                 repository_path,
                 RepositoryInitOptions::new()
-                    .bare(true)
+                    .bare(bare)
                     .initial_head(crate::git_config::DEFAULT_GIT_BRANCH),
             )?;
             // Update local config to indicate this repo is managed by Lorry
@@ -151,17 +156,17 @@ mod tests {
     pub fn test_workspace_init() {
         let workdir = tempdir().unwrap();
         let workspace = Workspace(workdir.into_path());
-        assert!(workspace.init_if_missing(false).unwrap());
+        assert!(workspace.init_if_missing(false, true).unwrap());
         // workspace is already setup so this returns false
-        assert!(!workspace.init_if_missing(false).unwrap());
+        assert!(!workspace.init_if_missing(false, true).unwrap());
     }
 
     #[test]
     pub fn test_workspace_init_lfs() {
         let workdir = tempdir().unwrap();
         let workspace = Workspace(workdir.into_path());
-        assert!(workspace.init_if_missing(true).unwrap());
+        assert!(workspace.init_if_missing(true, true).unwrap());
         // workspace is already setup so this returns false
-        assert!(!workspace.init_if_missing(true).unwrap());
+        assert!(!workspace.init_if_missing(true, true).unwrap());
     }
 }
