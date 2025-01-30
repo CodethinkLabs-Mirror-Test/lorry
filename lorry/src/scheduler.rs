@@ -491,7 +491,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::comms::{Interval, JobExitStatus, JobId, LorryPath, TimeStamp};
+    use crate::comms::{JobExitStatus, JobId, LorryPath, TimeStamp};
     use crate::executor::{Executor, Params};
     use async_trait::async_trait;
     use tokio::sync::mpsc::{channel, Sender};
@@ -539,9 +539,8 @@ mod tests {
                 running_job: None,
                 last_run: TimeStamp(0),
                 last_attempted: TimeStamp(0),
-                interval: Interval(0),
-                // 1s timeout for lorry jobs
-                lorry_timeout: Interval(1),
+                interval: Duration::from_secs(0),
+                lorry_timeout: Duration::from_secs(1),
                 last_run_results: JobExitStatus::Running,
                 last_run_error: None,
                 purge_from_before: TimeStamp(0),

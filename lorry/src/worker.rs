@@ -88,7 +88,7 @@ where
                 // underlying job.
                 //
                 // TODO: individual mirrors should be able to specify this too.
-                let timeout = Duration::from_secs(message.0.lorry_timeout.0 as u64);
+                let timeout = message.0.lorry_timeout;
                 let now = Instant::now();
                 let (tx, mut rx) = channel::<Job>(1);
                 message
@@ -208,7 +208,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::comms::{Interval, JobExitStatus, LorryPath, TimeStamp};
+    use crate::comms::{JobExitStatus, LorryPath, TimeStamp};
     use async_trait::async_trait;
     use tokio::sync::mpsc::channel;
     use url::Url;
@@ -256,8 +256,8 @@ mod tests {
                 running_job: None,
                 last_run: TimeStamp(0),
                 last_attempted: TimeStamp(0),
-                interval: Interval(0),
-                lorry_timeout: Interval(10), // 10s timeout
+                interval: Duration::from_secs(0),
+                lorry_timeout: Duration::from_secs(10),
                 last_run_results: JobExitStatus::FinishedExitCode(-1),
                 last_run_error: None,
                 purge_from_before: TimeStamp(0),
