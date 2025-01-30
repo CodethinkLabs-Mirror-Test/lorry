@@ -1,6 +1,9 @@
 //!
 //! // TODO the way this is implemented, it might make more sense to use a Trait Object instead of an enum?
 //!
+//! // NOTE: Downstream is not a trait because dyn compatability with threads
+//! // would fight against you in ControllerSettings on calling
+//! // prepare repo.
 
 pub mod git_lab;
 pub mod local;
@@ -66,37 +69,6 @@ impl Downstream {
             Downstream::Local(_) => None,
         }
     }
-}
-
-/// Configuration for the connection to the downstream host. Can be converted to a `Downstream` to create the connection.
-#[derive(Debug)]
-#[allow(dead_code)]
-pub enum DownstreamSetup {
-    /// Use the local filesystem to host mirror repositories.
-    // TODO: Re-implement support for this.
-    Local {
-        /// The directory to the folder containing mirrors
-        base_dir: std::path::PathBuf,
-    },
-
-    /// Use a downstream git server running GitLab
-    Gitlab {
-        /// The base host name of the server.
-        /// Please do not include a scheme identifier.
-        hostname: Url,
-
-        /// Visibility setting for the created repositories
-        downstream_visibility: Visibility,
-
-        /// Private access token to use for access to the GitLab API. Make sure that this has full access to the server you are mirroring to!
-        private_token: Option<String>,
-
-        // A path to a file that contains a token for the Gitlab API.
-        token_file: Option<std::path::PathBuf>,
-
-        /// Permit insecure access to gitlab
-        insecure: bool,
-    },
 }
 
 /// Visibility setting to use when creating a repo. While this is host-dependent,
