@@ -17,11 +17,11 @@ maximum-redirects = 1
 # Optional URL from with a Lorry configuration can be cloned from and will be
 # updated periodically.
 # confgit-url = "https://my-git-repository.example.org/lorry-config"
-confgit-url = "http://127.0.0.1:9999/root/config.git"
+# confgit-url = "http://127.0.0.1:9999/root/config.git"
 # an optional branch to use as part of the remote git configuration
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
-configuration-directory = "./example-test"
+configuration-directory = "./example"
 # Logging level 
 log-level = "INFO"
 # The port that Lorry should listen to for incoming network connections on.
