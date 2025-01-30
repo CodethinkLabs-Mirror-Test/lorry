@@ -195,6 +195,15 @@ pub mod models {
         pub status: JobStatus,
         pub warnings: i64,
     }
+
+    #[derive(Debug)]
+    pub struct Notification {
+        pub id: i64,
+        pub job_id: i64,
+        pub path: String,
+        pub output: Option<String>,
+        pub status: JobStatus,
+    }
 }
 
 /// Initialize the database and run migrations
@@ -969,6 +978,39 @@ INSERT INTO warnings (
             }
         }
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// List all pending notifications
+    pub(crate) async fn read_notifications(
+        &self,
+    ) -> Result<Vec<models::Notification>, sqlx::Error> {
+        let notifications = sqlx::query_as!(
+            models::Notification,
+            r#"SELECT 
+                notifications.id, 
+                jobs.id AS job_id,
+                jobs.path AS "path!: String",
+                jobs.output,
+                jobs.status AS "status!: String"
+            FROM notifications 
+            LEFT JOIN jobs on notifications.last_job = jobs.id
+            WHERE notifications.sent = 0
+            "#,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(notifications)
+    }
+
+    /// Mark a notification as having been sent
+    pub(crate) async fn mark_sent(&self, notification_id: i64) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE notifications SET sent = 1 WHERE id = ?",
+            notification_id
+        )
+        .execute(&self.0)
+        .await?;
         Ok(())
     }
 
