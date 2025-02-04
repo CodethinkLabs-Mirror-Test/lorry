@@ -16,6 +16,7 @@ pub mod workspace;
 
 use crate::execute::{execute, Error as ExecutionError};
 pub use arguments::Arguments;
+use fetch::RemoteRefs;
 use git2::{Error as Libgit2Error, Repository};
 use glob::Pattern;
 pub use lorry_specs::extract_lorry_specs;
@@ -156,6 +157,10 @@ pub enum Error {
     /// Indicates the ignore pattern was not a valid regular expression
     #[error("Invalid ignore pattern: {0}")]
     InvalidIgnorePattern(String),
+
+    /// Indicates that listing refs on the remote upstream failed
+    #[error("Failed to list remote refs: {0}")]
+    RemoteLsFailed(String),
 }
 
 impl Error {
@@ -440,15 +445,39 @@ pub async fn try_mirror(
                 target_url: downstream_url,
                 use_git_binary: arguments.use_git_binary,
                 git_config_path: arguments.git_config_path.as_path(),
+                ref_names: None, // always fetch all downstream refs
             }
             .fetch()
             .await?;
             tracing::info!("Fetching upstream repository into local mirror");
+
+            let remote = RemoteRefs(single_lorry.url.as_str());
+            let remote_ref_names = remote
+                .list()
+                .await
+                .map_err(|e| Error::RemoteLsFailed(e.to_string()))?;
+
+            let (desired_remote_refs, _) = parse_refs(
+                remote_ref_names.as_slice(),
+                single_lorry.ref_patterns.as_deref(),
+                single_lorry.ignore_patterns.as_deref(),
+            )?;
+
+            tracing::info!(
+                "Fetching {} of {} remote refs",
+                desired_remote_refs.len(),
+                remote_ref_names.len()
+            );
+
+            // TODO: What if there are no remote refs i.e. the repository is
+            // empty. Probably short circut.
+
             crate::fetch::Fetch {
                 git_repo: workspace,
                 target_url: &url::Url::parse(single_lorry.url.as_str()).unwrap(), // FIXME
                 use_git_binary: arguments.use_git_binary,
                 git_config_path: arguments.git_config_path.as_path(),
+                ref_names: Some(desired_remote_refs.as_slice()),
             }
             .fetch()
             .await?;
