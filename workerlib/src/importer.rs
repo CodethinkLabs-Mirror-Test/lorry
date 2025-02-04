@@ -72,7 +72,7 @@ impl TryFrom<&Path> for Hash {
 }
 
 /// Either a remote URL or a local file
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum FileEntry {
     Metadata((std::fs::Metadata, Hash)),
     Remote((url::Url, Option<Hash>)),
@@ -218,7 +218,9 @@ impl FileTree {
                 |name| Ok(name.to_string_lossy()),
             )?;
             let mut target_path = raw_file_mapping.destination.clone();
-            target_path.push(file_name.to_string());
+            if !target_path.to_string().ends_with(&file_name.to_string()) {
+                target_path.push(file_name.to_string());
+            }
             tree.insert(
                 target_path.normalize(),
                 FileEntry::Remote((
@@ -241,11 +243,10 @@ impl Importer {
     /// described in the configuration are removed. New files which are present
     /// in the configuration but not on the file system are downloaded. Files
     /// which are present in both the configuration and file system are assumed
-    /// to be up to date.
+    /// to be up to date. If the file system was modified the function returns
+    /// true otherwise it returns false.
     ///
     /// FIXME: See the last sentence above.
-    ///
-    /// FIXME: No file verification via hashing is currently performed.
     ///
     /// FIXME: This operation is single threaded and one slow host will cause
     /// the entire operation to hang.
@@ -672,6 +673,87 @@ mod tests {
             )
             .await
             .unwrap());
+    }
+
+    /// Changing paths from "explicit" to "implied" and the reverse should
+    /// not cause any file system changes.
+    #[tokio::test]
+    pub async fn test_importer_explicit_to_implied() {
+        let mut server = Server::new_async().await;
+        let content_url_1 = server
+            .mock("GET", "/content-1.txt")
+            .with_body("content-1")
+            .with_status(200)
+            .create_async()
+            .await;
+
+        let importer = Importer(MultipleRawFiles {
+            urls: vec![RawFileURLMapping {
+                destination: RelativePathBuf::from_path(Path::new("a/b/content-1.txt")).unwrap(),
+                url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
+                sha256sum: None,
+            }],
+            ..Default::default()
+        });
+
+        let work_dir = tempdir().unwrap();
+
+        let importer_args = &Arguments {
+            working_area: work_dir.path().to_path_buf(),
+            check_ssl_certificates: false,
+            ..Default::default()
+        };
+
+        // file system was modified
+        assert!(importer
+            .ensure(work_dir.path(), importer_args,)
+            .await
+            .unwrap());
+
+        assert!(work_dir.path().join("a/b/content-1.txt").exists());
+
+        // remote was contacted
+        content_url_1.assert_async().await;
+
+        // path is changed to be "implied"
+
+        let importer = Importer(MultipleRawFiles {
+            urls: vec![RawFileURLMapping {
+                destination: RelativePathBuf::from_path(Path::new("a/b")).unwrap(),
+                url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
+                sha256sum: None,
+            }],
+            ..Default::default()
+        });
+
+        // file system should not be modified
+        assert!(!importer
+            .ensure(work_dir.path(), importer_args,)
+            .await
+            .unwrap());
+
+        // Path continues to exist
+        assert!(work_dir.path().join("a/b/content-1.txt").exists());
+
+        // change back to explicit
+
+        let importer = Importer(MultipleRawFiles {
+            urls: vec![RawFileURLMapping {
+                destination: RelativePathBuf::from_path(Path::new("a/b/content-1.txt")).unwrap(),
+                url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
+                sha256sum: None,
+            }],
+            ..Default::default()
+        });
+
+        // file system should not be modified
+        assert!(!importer
+            .ensure(work_dir.path(), importer_args,)
+            .await
+            .unwrap());
+
+        // Path continues to exist
+        assert!(work_dir.path().join("a/b/content-1.txt").exists());
     }
 
     /// Test to ensure key names are normalized
