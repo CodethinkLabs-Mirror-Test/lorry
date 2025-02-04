@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\nSELECT \n    jobs.id, \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE path = ?\nGROUP BY jobs.id\nORDER BY jobs.id \nDESC LIMIT 500\n",
+  "query": "\nSELECT \n    jobs.id, \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE path = ?\nGROUP BY jobs.id\nORDER BY jobs.id \nDESC LIMIT ?\nOFFSET ?\n",
   "describe": {
     "columns": [
       {
@@ -40,7 +40,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 3
     },
     "nullable": [
       false,
@@ -52,5 +52,5 @@
       false
     ]
   },
-  "hash": "7fb75c716a4cbc205cbc957038003c6fd90e905f458de6deb8f787e357ef6cfd"
+  "hash": "0b27c6c44935859e4046f723de5c736d9a07fb2100d194b27dcad1678cff1f27"
 }

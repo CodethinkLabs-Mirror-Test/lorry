@@ -34,4 +34,20 @@
 </tr>
 {% endfor %}
 </table>
+
+<table>
+  <th><h6><a href="{{this_url}}?page=0&count={{pagination.items_per_page}}">&laquo;</a></h6></th>
+  {% if pagination.page != 0 %}
+  <th><h6><a href="{{this_url}}?page={{pagination.page-1}}&count={{pagination.items_per_page}}"><</a></h6></th>
+  {% endif %}
+  <th><h6>{{pagination.page}}</h6></th>
+  {% for i in 0..pagination.future_page_count %}
+  <th><h6><a href="{{this_url}}?page={{pagination.page+i+1}}&count={{pagination.items_per_page}}">{{pagination.page+i+1}}</a></h6></th>
+  {% endfor %}
+
+  {% if pagination.future_page_count >= 1 %}
+  <th><h6><a href="{{this_url}}?page={{pagination.page+1}}&count={{pagination.items_per_page}}">></a></h6></th>
+  {% endif %}
+</table>
+
 {% endblock %}
