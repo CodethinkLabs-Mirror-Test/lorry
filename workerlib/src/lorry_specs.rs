@@ -93,7 +93,6 @@ impl MultipleRawFiles {
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct RawFileURLMapping {
     /// Destination on disk to store raw-file to
-    #[serde(default = "empty_relative_path")]
     pub destination: RelativePathBuf,
     /// Target url
     pub url: url::Url,
@@ -103,10 +102,6 @@ pub struct RawFileURLMapping {
 
 fn trivially_true() -> bool {
     true
-}
-
-fn empty_relative_path() -> RelativePathBuf {
-    RelativePathBuf::new()
 }
 
 /// Attempts to convert a string-like, presumably the contents of a `.lorry` file, into the internal representation of a lorry spec.
