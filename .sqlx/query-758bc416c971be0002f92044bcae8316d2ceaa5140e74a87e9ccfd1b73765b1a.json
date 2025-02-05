@@ -1,12 +1,12 @@
 {
-    "db_name": "SQLite",
-    "query": "UPDATE jobs SET cancelled = 1 WHERE jobs.id = ?",
-    "describe": {
-      "columns": [],
-      "parameters": {
-        "Right": 1
-      },
-      "nullable": []
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET cancelled = 1 WHERE jobs.id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
     },
-    "hash": "758bc416c971be0002f92044bcae8316d2ceaa5140e74a87e9ccfd1b73765b1a"
-  }
+    "nullable": []
+  },
+  "hash": "758bc416c971be0002f92044bcae8316d2ceaa5140e74a87e9ccfd1b73765b1a"
+}

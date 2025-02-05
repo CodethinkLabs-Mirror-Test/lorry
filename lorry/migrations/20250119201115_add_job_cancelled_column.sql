@@ -1,0 +1,2 @@
+ALTER TABLE jobs
+ADD cancelled BOOLEAN CHECK (cancelled IN (0, 1)) NOT NULL DEFAULT 0;

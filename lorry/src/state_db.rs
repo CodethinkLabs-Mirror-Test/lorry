@@ -11,8 +11,6 @@ use std::ops::Deref;
 use std::str::FromStr;
 use workerlib::{PushRefs, Warning}; // FIXME: these abstractions leak
 
-mod count;
-
 #[derive(Debug, Clone)]
 pub struct StateDatabase(SqlitePool);
 
@@ -371,6 +369,7 @@ SELECT
     jobs.ended, 
     jobs.exit, 
     jobs.status,
+    jobs.cancelled,
     COUNT(warnings.id) as warnings
 FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
 WHERE path = ?
@@ -391,6 +390,7 @@ OFFSET ?
             exit_code: r.exit,
             output: None,
             status: r.status.into(),
+            cancelled: r.cancelled,
             warnings: r.warnings,
         })
         .fetch_all(&mut *tx)
@@ -883,7 +883,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     comms::JobExitStatus::FinishedExitCode(c)
                 }),
                 host: r.host,
-                cancelled: false,
             })
             .fetch_all(&self.0)
             .await
