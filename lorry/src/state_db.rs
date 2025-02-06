@@ -11,8 +11,6 @@ use std::ops::Deref;
 use std::str::FromStr;
 use workerlib::{PushRefs, Warning}; // FIXME: these abstractions leak
 
-mod count;
-
 #[derive(Debug, Clone)]
 pub struct StateDatabase(SqlitePool);
 
