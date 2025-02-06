@@ -54,3 +54,21 @@ To change the version of Rust bump the version number defined in
 `scripts/setup_build_containers.sh` and then run the script to mirror the new
 version. Additionally set the version defined in `.gitlab-ci.yml` to match the
 container / tag you mirrored in the previous step.
+
+## Releasing a New Version of Lorry
+
+Lorry releases follow [SemVer](https://semver.org/).
+
+First identify the previous version of Lorry by running `git tag`.
+
+```sh
+scripts/release.sh v2.1.0
+# Edit the annotation with any relevant information
+# Inspect the new tag
+git tag
+# Push the new tag
+git push --tags
+```
+
+CI will automatically pickup the tag and a new version of the Lorry contrainer
+should be available in several minutes in the container registry.
