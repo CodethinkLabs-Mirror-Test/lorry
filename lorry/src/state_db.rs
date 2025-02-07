@@ -267,8 +267,10 @@ pub struct Pagination {
 }
 
 // LOWER LIMIT IS 5
+// TODO: Add a filter/find feature to lorries so that pagination can be used
+// more effectively. Keep this simple to avoid bloating API.
 fn items_per_page_default() -> u32 {
-    50
+    5000
 }
 
 impl Pagination {
