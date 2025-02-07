@@ -37,7 +37,7 @@ impl axum::response::IntoResponse for PurgeError {
     }
 }
 
-/// Handle a GET request to [PATH]
+/// Handle a GET request to [`PATH`]
 ///
 /// In some scenarios, it is possible for the internal repositories kept by
 /// minions to be damaged in some way.  This will result in errors when

@@ -15,6 +15,7 @@ const WEEK: i64 = DAY * 7;
 const MONTH: i64 = DAY * 30;
 const YEAR: i64 = DAY * 365;
 
+/// Make an integer plural
 fn pluralize(value: i64) -> String {
     match value {
         1 => String::new(),

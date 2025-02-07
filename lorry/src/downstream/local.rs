@@ -1,4 +1,5 @@
-//! TODO
+//!
+//! Manage local downstreams
 //!
 
 use crate::command_wrapper;
@@ -18,6 +19,7 @@ pub(crate) enum PrepareLocalRepoError {
     CommandExecution(#[from] command_wrapper::CommandExecutionError),
 }
 
+/// Information about the local downstream used for testing
 #[derive(Clone, Debug)]
 pub struct LocalDownstream {
     pub base_dir: PathBuf,

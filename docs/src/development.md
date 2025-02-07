@@ -1,10 +1,14 @@
 # Development
 
+## Rust Docs
+
+Rust docs can be built for Lorry and served locally with `cargo doc`.  Running `cargo doc --open` from `/lorry` opens up the Rust docs for Lorry, while running it from `/workerlib` opens them up for WorkerLib.  Adding the `--document-private-items` option means Rust docs will be included for non-public functions/methods/etc.
+
 ## Developing Lorry
 
 The Lorry repository contains everything you need to start hacking on the
 codebase right away. First ensure that you've followed the instructions for
-[installing Lorry locally](/installation.html#from-source).
+[installing Lorry locally](./installation.html#from-source).
 
 Although not strictly required installing [cargo-watch](https://watchexec.github.io/#cargo-watch) is suggested since it makes the development workflow easier. Install
 it either by your package manager or via `cargo install watch`. Additionally
@@ -28,6 +32,8 @@ source scripts/request_gitlab_token.sh
 scripts/watch.sh
 ```
 
+Once GitLab is running it will be available at  [http://localhost:9999](http://localhost:9999).  The username is `root` and the password `insecure1111` (this can be changed by editing `/scripts/run_gitlab.sh`)
+
 ## Writing Documentation
 
 Documentation is managaed with [mdbook](https://rust-lang.github.io/mdBook/).
@@ -37,6 +43,7 @@ server. Documentation content is located under `docs/content/`.
 
 ## API Documentation
 
+<!-- TODO: Link broken -->
 Lorry is not yet available on crates.io however its bleeding edge API 
 documentation can be found [here](/api/workerlib/index.html).
 

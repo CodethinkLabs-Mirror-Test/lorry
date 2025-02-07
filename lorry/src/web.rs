@@ -1,5 +1,5 @@
 //!
-//! The Lorry web UI
+//! Sets up and runs the Lorry web UI
 //!
 
 use axum::{
@@ -55,9 +55,8 @@ pub struct ControllerSettings {
     ///
     /// This is responsible for creating the downstream git mirrors for worker
     /// instances to mirror to.
-    ///
-    // TODO as it stands, we open a session (say, of a gitlab connection) and
-    // hold it while the program runs, rather than only opening and closing
+    // TODO as it stands, we open a session (say, of a gitlab connection)
+    // and hold it while the program runs, rather than only opening and closing
     // when needed. Is this the best practice to follow?
     pub downstream: Downstream,
 
@@ -87,7 +86,7 @@ pub struct ControllerSettings {
 /// Pull together everything that's needed to run the Lorry web UI
 ///
 /// * Setup metrics registries
-/// * Initialise the state ([ControllerState])
+/// * Initialise the state ([`ControllerState`])
 /// * Setup the router (paths and their handlers)
 pub async fn app(
     pool: Arc<StateDatabase>,
@@ -161,7 +160,7 @@ pub async fn app(
         total_lorries_degraded_namespaced,
     };
 
-    // TODO: Consider making get function names more explicit
+    // Load the handlers from routes/
     let router = Router::new()
         .route("/", get(routes::index::handle_get_home))
         .route("/config", get(routes::read_config::handle_get_config))

@@ -1,8 +1,8 @@
 //!
 //! Test that the subcomponents of the controller are working properly.
 //!
-//! Currently this just means checking the DB connection is alive, but should be expanded if
-//! more subsystems are added at a later date.
+//! Currently this just means checking the DB connection is alive, but should be
+//! expanded if more subsystems are added at a later date.
 //!
 
 use crate::web::ControllerState;
@@ -11,7 +11,7 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse};
 /// Path to the health check endpoint
 pub const PATH: &str = "/1.0/health-check";
 
-/// Handle a GET request to [PATH]
+/// Handle a GET request to [`PATH`]
 ///
 /// Check that all the components of the controller are working properly
 #[tracing::instrument(skip_all)]

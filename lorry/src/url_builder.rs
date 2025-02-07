@@ -1,3 +1,7 @@
+//!
+//! Build URLs of targets
+//!
+
 use url::Url;
 
 #[derive(Debug, Clone)]
@@ -26,6 +30,7 @@ impl UrlBuilder {
         }
     }
 
+    /// Build a URL struct
     pub fn build(&self, base_url: &Url, insecure: Option<bool>) -> Url {
         let token = if self.private_token.is_some() {
             self.private_token.clone()

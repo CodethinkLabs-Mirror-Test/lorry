@@ -51,15 +51,16 @@ either by your system's package manager or by running `cargo install sqlx-cli`.
 ```sh
 git clone https://gitlab.com/CodethinkLabs/lorry/lorry2.git
 cd lorry2
+
 # Initialize Lorry's database in the repository
 scripts/init_db_if_missing.sh
+
 # Compile the Lorry binary
 cargo build --release
+
 # Test the compiled binary 
 target/release/lorry --help
 ```
 
 From this point you can modify the lorry.example.toml file to your liking
 pointing it at your gitlab instance.
-
-

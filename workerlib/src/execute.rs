@@ -1,4 +1,5 @@
-//! Execute internal commands
+//!
+//! Execute internal commands ([tokio::process::Command]) (e.g. `git reset --hard`)
 //!
 
 use std::path::Path;

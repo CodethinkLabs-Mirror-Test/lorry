@@ -1,19 +1,24 @@
 # Path to a SQLite database that is used to schedule mirroring operations and
 # store historical information.
 statedb = "./db/lorries.sqlite"
+
 # An optional username that is used as part of basic authentication on the
 # downstream Git mirror.
 username = "oauth2"
+
 # Hostname of the downstream mirror and and optional port number. NOTE that
 # scheme e.g. https:// should not be included here.
 hostname = "127.0.0.1:9999"
+
 # Path to where Git repositories and raw-file assets will be stored on disk.
 # NOTE that this directory is safe to delete however doing so will require that
 # the mirrors be re-created causing extra CPU and network utilization.
 working-area = "./workd"
+
 # The maximum number of redirections Lorry should follow when resolving 
 # raw-file mirrors.
 maximum-redirects = 1
+
 # Optional URL from with a Lorry configuration can be cloned from and will be
 # updated periodically.
 # confgit-url = "https://my-git-repository.example.org/lorry-config"
@@ -22,13 +27,17 @@ maximum-redirects = 1
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
 configuration-directory = "./example"
+
 # Logging level 
 log-level = "INFO"
+
 # The port that Lorry should listen to for incoming network connections on.
 port = 3000
+
 # If calls to the Gitlab API can be done over insecure HTTP. Not recommended
 # for production settings.
 gitlab-insecure-http = true
+
 # An optional path to a program which will return authentication credentials
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
@@ -70,11 +79,13 @@ namespace_depth = 4
 
 # Git clone related configuration
 [clone]
+
 # The engine to use for cloning (and fetching) operations. This setting can
 # either be GitBinary or Libgit2. NOTE that using the Git Binary for cloning
 # large repositories has considerably better performance than using the 
 # libgit2 bindings.
 engine = "GitBinary"
+
 # The number of threads to use for cloning remote repositories. NOTE that this
 # settings only effects cloning when the GitBinary is in use. Libgit2 does not
 # support multi-threaded operations. Due to Lorry being multi-threaded "1" is

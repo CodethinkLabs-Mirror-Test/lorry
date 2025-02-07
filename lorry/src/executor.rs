@@ -1,8 +1,12 @@
+//!
+//! Executor trait implemented by workers so that they can run jobs.
+//!
+
 use crate::comms::Job;
 use async_trait::async_trait;
 use std::path::Path;
 use url::Url;
-use workerlib::{try_mirror, Error, MirrorStatus};
+use workerlib::MirrorStatus;
 
 /// Params passed into the runner
 pub struct Params<'a> {
@@ -18,7 +22,7 @@ pub struct Params<'a> {
 pub trait Executor {
     /// Run the Lorry job returning any failure that happened during the
     /// mirroring operation.
-    async fn run(&self, params: &Params) -> Result<MirrorStatus, Error>;
+    async fn run(&self, params: &Params) -> Result<MirrorStatus, workerlib::Error>;
 }
 
 /// Default mirror executor used for normal operation
@@ -27,10 +31,14 @@ pub struct DefaultExecutor;
 
 #[async_trait]
 impl Executor for DefaultExecutor {
-    async fn run(&self, params: &Params) -> Result<MirrorStatus, Error> {
-        // working area needs to always be an absolute path
+    /// Used by [`DefaultWorker`](crate::worker::DefaultWorker)
+    /// to actaully run a [`comms::Job`](crate::comms::Job)
+    async fn run(&self, params: &Params) -> Result<MirrorStatus, workerlib::Error> {
+        // Working area needs to always be an absolute path
         std::fs::create_dir_all(params.working_area).unwrap();
         let absolute_working_area = params.working_area.canonicalize().unwrap();
+
+        // Use the workerlib to setup a workspace
         let workspace =
             workerlib::workspace::Workspace::new(&absolute_working_area, &params.job.lorry_name);
         workspace.init_if_missing(matches!(
@@ -43,7 +51,9 @@ impl Executor for DefaultExecutor {
             .target_url
             .join(&format!("{lorry_name}.git"))
             .unwrap();
-        try_mirror(
+
+        // Use worker lib to do the mirroring
+        workerlib::try_mirror(
             &params.job.lorry_spec,
             lorry_name,
             &downstream_url,

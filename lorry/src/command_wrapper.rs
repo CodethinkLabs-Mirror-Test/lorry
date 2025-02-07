@@ -1,4 +1,5 @@
-//! Command builder that supplies deaults to reduce verbosity of git calls
+//!
+//! Command builder that supplies defaults to reduce verbosity of git calls
 //!
 
 use std::{ffi::OsStr, path::Path};

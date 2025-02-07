@@ -1,3 +1,4 @@
+//!
 //! Wrapper for running low level git commands and initializing the underlying
 //! mirror cache directory on a per-mirror basis
 //!

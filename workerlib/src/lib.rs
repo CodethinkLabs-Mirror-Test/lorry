@@ -1,32 +1,35 @@
+//!
 //! This is the workerlib crate
 //!
 
 mod arguments;
 mod download;
-pub mod execute;
 mod fetch;
-pub mod git_config;
 mod importer;
-pub mod lorry_specs;
 mod push;
 pub mod redact;
 
 mod raw_files;
+
+#[cfg(test)]
+mod test_server;
+
+pub mod execute;
+pub mod git_config;
+pub mod lorry_specs;
 pub mod workspace;
 
 use crate::execute::{execute, Error as ExecutionError};
-pub use arguments::Arguments;
 use git2::{Error as Libgit2Error, Repository};
 use glob::Pattern;
-pub use lorry_specs::extract_lorry_specs;
-pub use lorry_specs::LorrySpec;
 use lorry_specs::SingleLorry;
 use std::collections::BTreeMap;
 use thiserror::Error;
 use url::Url;
 
-#[cfg(test)]
-mod test_server;
+pub use arguments::Arguments;
+pub use lorry_specs::extract_lorry_specs;
+pub use lorry_specs::LorrySpec;
 
 /// Extra header exposed on Git fetch uperations to upstream servers and
 /// push operations on downstream.

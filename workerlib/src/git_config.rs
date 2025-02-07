@@ -1,3 +1,4 @@
+//!
 //! Configure the global settings of all git-binary based operations.
 //!
 

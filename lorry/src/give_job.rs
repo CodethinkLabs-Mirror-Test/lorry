@@ -1,3 +1,8 @@
+//!
+//! Works on behalf of the scheduler to poll jobs, and issue them if they're
+//! ready. It interacts with the database.
+//!
+
 use crate::comms;
 use crate::comms::Job;
 use crate::downstream;
@@ -27,6 +32,7 @@ pub struct DBRecorder(pub StateDatabase);
 
 #[async_trait]
 impl Recorder for DBRecorder {
+    /// Record the exit status (the [`JobResult`]) of a [`comms::Job`](crate::comms::Job).
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
         let mut exit_code: i32 = 0;
         let mut output: Option<String> = None;
@@ -77,12 +83,23 @@ impl Recorder for DBRecorder {
     }
 }
 
-/// Adapter to request jobs from the lorry state database
+/// Adapter that uses the `state_db` module to check for any lorries due to be run,
+/// and creates/issues the corresponding [`comms::Job`]s for workers to run.
 pub struct DBJobAllocator(pub StateDatabase, pub ControllerSettings);
 
 #[async_trait]
 impl JobAllocator for DBJobAllocator {
+    /// If there's a Lorry that's ready to be run, prepare the downstream store
+    /// and return the Lorry.
+    ///
+    /// *This is not an `impl Iterator`.*
+    ///
+    /// From the DB fetch the next lorry (a [`LorryEntry`]) that should be run
+    /// (if there is one).  This is done using [`StateDatabase::next()`].  For
+    /// the lorry that's returned, prepare the downstream repo with
+    /// [downstream::Downstream::prepare_repo].
     async fn next(&self) -> Result<Option<LorryEntry>, Box<dyn StdError>> {
+        // `self.0` is a StateDatabase
         if let Some(lorry) = self.0.next().await? {
             let lorry_path = lorry.path.clone();
 
@@ -132,6 +149,11 @@ impl JobAllocator for DBJobAllocator {
         Ok(None)
     }
 
+    /// Issue/create/schedule a new job for the Lorry
+    ///
+    /// Use [`StateDatabase::issue()`] to add a new job for the Lorry and get
+    /// back the new job ID.  Create a new [`comms::Job`] with the new job ID and
+    /// return it.
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>> {
         let new_job_id = self
             .0
@@ -153,6 +175,8 @@ impl JobAllocator for DBJobAllocator {
         })
     }
 
+    /// Use [`StateDatabase::reset()`] to mark any running jobs as failed/not
+    /// running
     async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>> {
         self.0.reset().await?;
         Ok(())

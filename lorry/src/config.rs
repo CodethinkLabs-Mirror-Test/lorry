@@ -1,3 +1,7 @@
+//!
+//! Config for the overall Lorry programme (not individual Lorries)
+//!
+
 use crate::downstream::Visibility;
 use iso8601::{duration, Duration};
 use lettre::transport::smtp::client::{Tls, TlsParameters};
@@ -112,9 +116,10 @@ pub struct AlertGroup {
 #[serde(rename_all = "kebab-case")]
 #[serde(default)]
 pub struct Configuration {
-    /// Local directory populated with configuration files. This will be populated when the /read_config
-    /// endpoint is called. Initially, this is not read, and the endpoint must be called for controller
-    /// to read in the configuration. This includes information about what we want to mirror.
+    /// Local directory populated with configuration files. This will be
+    /// populated when the `/read_config` endpoint is called. Initially, this
+    /// is not read, and the endpoint must be called for controller to read in
+    /// the configuration. This includes information about what we want to mirror.
     pub configuration_directory: PathBuf,
 
     /// A URL representing a remote Lorry configuration in a Git repository.
@@ -133,7 +138,8 @@ pub struct Configuration {
     /// value set here.
     pub confgit_update_period: Duration,
 
-    /// Path to the state database. If there is no database at this path, one will be created.
+    /// Path to the state database. If there is no database at this path, one
+    /// will be created.
     #[serde(rename = "statedb")]
     pub state_db: String,
 
@@ -146,6 +152,9 @@ pub struct Configuration {
     // "gitlab downstream" hacks
     // all there is support for is gitlab
     // TODO: Support more targets
+    //
+    // The hostname (and optional port number) of the downstream mirror
+    // e.g. `127.0.0.1:9999`
     pub hostname: String,
 
     pub visibility: Visibility,
@@ -253,7 +262,9 @@ impl Default for Configuration {
     }
 }
 
-pub fn load_str(config: &str) -> Result<Configuration, Error> {
+/// Load up the TOML config
+fn load_str(config: &str) -> Result<Configuration, Error> {
+    // Load the config from the TOML file
     let mut cfg: Configuration = toml::from_str(config)?;
 
     // Prefer the environment variable over the configuration value
@@ -325,6 +336,7 @@ pub fn load_str(config: &str) -> Result<Configuration, Error> {
     Ok(cfg)
 }
 
+/// Load the Lorry TOML config at the specified path
 pub fn load(path: &Path) -> Result<Configuration, Error> {
     let cfg_str = read_to_string(path)?;
     let cfg = load_str(&cfg_str)?;

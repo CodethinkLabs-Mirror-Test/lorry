@@ -1,3 +1,4 @@
+//!
 //! Helper utility that can redact sensitive strings common in Lorry
 //!
 

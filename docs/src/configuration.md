@@ -38,33 +38,43 @@ An annotated file is provided below.
 # Path to a SQLite database that is used to schedule mirroring operations and
 # store historical information.
 statedb = "./db/lorries.sqlite"
+
 # An optional username that is used as part of basic authentication on the
 # downstream Git mirror.
 username = "oauth2"
+
 # Hostname of the downstream mirror and optional port number. NOTE that
 # scheme e.g. https:// should not be included here.
 hostname = "127.0.0.1:9999"
+
 # Path to where Git repositories and raw-file assets will be stored on disk.
 # NOTE that this directory is safe to delete however doing so will require that
 # the mirrors be re-created causing extra CPU and network utilization.
 working-area = "./workd"
+
 # The maximum number of redirections Lorry should follow when resolving 
 # raw-file mirrors.
 maximum-redirects = 1
-# Optional URL from with a Lorry configuration can be cloned from and will be
+
+# Optional URL from which a Lorry configuration can be cloned from and will be
 # updated periodically.
 # confgit-url = "https://my-git-repository.example.org/lorry-config"
+
 # an optional branch to use as part of the remote git configuration
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
 configuration-directory = "./examples/controller"
+
 # Logging level 
 log-level = "INFO"
+
 # The port that Lorry should listen to for incoming network connections on.
 port = 3000
+
 # If calls to the Gitlab API can be done over insecure HTTP. Not recommended
 # for production settings.
 gitlab-insecure-http = true
+
 # An optional path to a program which will return authentication credentials
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
@@ -78,10 +88,12 @@ username = "lorry@example.org"
 
 # An optional path to the gitconfig configuration file to use during commands
 # where Lorry shells out to the git binary such as fetch operations when 
-# engine = GitBinary. Lorry will dynamically modify this file changing settings
+# `engine = GitBinary`. Lorry will dynamically modify this file changing settings
 # that are required for its normal operation but will not clobber it.
 # git-config-path = "/etc/lorry/.gitconfig"
 
+# This is not a duplicate of `n-threads` below
+#
 # The number of threads that Lorry will spawn to mirror individual 
 # repositories. It will default to the number of cores available on the 
 # currnetly running system.
@@ -89,15 +101,19 @@ username = "lorry@example.org"
 
 # git clone related configuration
 [clone]
-# the engine to use for cloning (and fetching) operations. this setting can
+
+# The engine to use for cloning (and fetching) operations. this setting can
 # either be gitbinary or libgit2. note that using the git binary for cloning
 # large repositories has considerably better performance than using the 
 # libgit2 bindings.
 engine = gitbinary
-# the number of threads to use for cloning remote repositories. note that this
-# settings only effects cloning when the gitbinary is in use. libgit2 does not
-# support multi-threaded operations. due to lorry being multi-threaded "1" is
-# typically a good setting here because several concurrent clone operations
+
+# This is not a duplicate of `n-threads` above
+#
+# The number of threads to use for cloning remote repositories. Note that this
+# setting only effects cloning when `engine = gitbinary` is in use. `libgit2`
+# does not support multi-threaded operations. Due to Lorry being multi-threaded
+# "1" is typically a good setting here because several concurrent clone operations
 # can degrade performance considerably.
 n-threads = 1
 ```
