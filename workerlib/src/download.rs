@@ -2,13 +2,12 @@
 //! working directory.
 //!
 
-use crate::Arguments;
-use std::{
-    fs::File,
-    io::Write,
-    path::{Path, PathBuf},
-};
+use crate::{Arguments, LORRY_VERSION_HEADER};
+use futures_util::StreamExt;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
+use tokio::fs::File;
+use tokio::io::AsyncWriteExt;
 
 #[derive(Error, Debug)]
 pub enum FileDownloadError {
@@ -18,127 +17,115 @@ pub enum FileDownloadError {
         target: PathBuf,
     },
 
-    #[error("Error occurred while setting up CURL")]
-    CouldNotSetUpDownload { source: curl::Error, url: String },
+    #[error("Error occurred while setting up REQWEST")]
+    CouldNotSetUpDownload { source: reqwest::Error },
 
     #[error("There was an error during the download itself")]
-    DownloadFailed { source: curl::Error, url: String },
+    DownloadFailed { source: reqwest::Error },
 
-    #[error("An unexpected status code was returned from the server")]
-    InvalidStatusCode { source: curl::Error, url: String },
+    #[error("Could not convert to synchronous file")]
+    CouldNotConvertFile { target: PathBuf },
+
+    #[error("Could not write to file")]
+    CouldNotWriteToFile { source: std::io::Error },
+
+    #[error("An unexpected status code was returned from the server: status code {0}")]
+    InvalidStatusCode(u16),
 }
 
-/// Download the file from `url` to `file_destination`.
-/// FIXME: SHA verification is urgently needed here
+/// Download the file from `url` to `file_destination`
 pub(crate) async fn download_file(
     file_destination: &Path,
     url: &url::Url,
     check_certs: bool,
     arguments: &Arguments,
 ) -> Result<(), FileDownloadError> {
-    let mut file_to_write_to =
-        File::create(file_destination).map_err(|e| FileDownloadError::CouldNotOpenForWriting {
+    let mut file_to_write_to = File::create(file_destination).await.map_err(|e| {
+        FileDownloadError::CouldNotOpenForWriting {
             source: e,
             target: file_destination.to_path_buf(),
-        })?;
-
-    let mut handle = curl::easy::Easy::new();
-    let mut send_headers = curl::easy::List::new();
-    let mut last_modified_recv_header = None;
-    handle
-        .url(url.as_str())
-        .and_then(|_| {
-            send_headers.append("User-Agent: Lorry <TODO PUT VERSION AND REPO INFO HERE>")
-            // FIXME
-        })
-        .and_then(|_| handle.http_headers(send_headers))
-        .and_then(|_| handle.fail_on_error(true))
-        .and_then(|_| handle.max_redirections(arguments.maximum_redirects))
-        .and_then(|_| handle.follow_location(arguments.maximum_redirects > 0))
-        .and_then(|_| handle.ssl_verify_peer(arguments.check_ssl_certificates && check_certs))
-        .and_then(|_| handle.ssl_verify_host(arguments.check_ssl_certificates && check_certs))
-        .and_then(|_| {
-            handle.write_function(
-                // This causes the function to signal an error becuase 0 bytes have been written.
-                move |data| file_to_write_to.write(data).or(Ok(0)),
-            )
-        })
-        .map_err(|e| FileDownloadError::CouldNotSetUpDownload {
-            source: e,
-            url: url.to_string(),
-        })?;
-
-    {
-        let mut transfer = handle.transfer();
-
-        transfer
-            .header_function(|header| {
-                let header_line = match std::str::from_utf8(header) {
-                    Ok(s) => s,
-                    Err(_) => return false,
-                };
-                if let Some(s) = header_line.to_lowercase().strip_prefix("last-modified: ") {
-                    last_modified_recv_header = Some(s.to_owned());
-                }
-                true
-            })
-            .map_err(|e| FileDownloadError::CouldNotSetUpDownload {
-                source: e,
-                url: url.to_string(),
-            })?;
-
-        transfer
-            .perform()
-            .map_err(|e| FileDownloadError::DownloadFailed {
-                source: e,
-                url: url.to_string(),
-            })?;
-    }
-
-    if let Ok(code) = handle.response_code() {
-        // Any non-200 status code results in the whole operation failing
-        // BUG: because of the way this library is designed we use curl to move
-        // local files around and thus it is valid to encounter a zero status
-        // code. Without accepting zero here we will fail several tests.
-        if code != 200 && code != 0 {
-            return Err(FileDownloadError::InvalidStatusCode {
-                source: curl::Error::new(code),
-                url: url.to_string(),
-            });
         }
+    })?;
+    // Build the client
+    let client = reqwest::Client::builder()
+        .user_agent(LORRY_VERSION_HEADER)
+        .redirect(reqwest::redirect::Policy::limited(
+            (arguments.maximum_redirects + 1) as usize,
+        ))
+        .danger_accept_invalid_certs(arguments.check_ssl_certificates && check_certs)
+        .build()
+        .map_err(|e| FileDownloadError::CouldNotSetUpDownload { source: e })?;
+    // Use client for GET request
+    let res = client
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|e| FileDownloadError::DownloadFailed { source: e })?;
+
+    // TODO: In the previous implementation of download_file using curl
+    // it was valid to encounter a zero status because of how we "move
+    // local files around" Determine whether this is still an issue.
+    if res.status() != 200 && res.status() != 0 {
+        return Err(FileDownloadError::InvalidStatusCode(res.status().into()));
     }
 
     let file_destination_as_string = file_destination.to_string_lossy();
-
-    // Get the last modified time as UTC
-    let url_date = match last_modified_recv_header {
-        Some(s) => match chrono::DateTime::parse_from_rfc2822(s.trim()) {
-            Ok(dt) => Some(dt),
-            Err(e) => {
-                tracing::debug!("Was unable to parse the Last-Modified header from {url} into a timestamp. This is not a critical error but will result in incorrect access time metadata for {file_destination_as_string}. Error: {e}
-                    the header was : {s}");
-                    None
-            },
-        },
+    let headers = res.headers();
+    // Grab headers and get the last modified time as UTC
+    let url_date = match headers.get("Last-Modified") {
+        // Attempt to extract header line without last-modified prefix
+        Some(header) => {
+            // get time as UTC
+            let header_as_str = header.to_str().unwrap_or("").trim();
+            match chrono::DateTime::parse_from_rfc2822(header_as_str) {
+                Ok(dt) => Some(dt),
+                Err(e) => {
+                    tracing::debug!("Was unable to parse the Last-Modified header from {url} into a timestamp. This is not a critical error but will result in incorrect access time metadata for {file_destination_as_string}. Error: {e}
+                        the header was : {header_as_str}");
+                        None
+                },
+            }
+        }
         None => None,
     }.map(chrono::DateTime::<chrono::Utc>::from);
+
+    let mut stream = res.bytes_stream();
+    // Read chunks from stream and write to file asynchronously
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(s) => {
+                file_to_write_to
+                    .write_all(&s)
+                    .await
+                    .map_err(|e| FileDownloadError::CouldNotWriteToFile { source: e })?;
+            }
+            Err(e) => return Err(FileDownloadError::CouldNotSetUpDownload { source: e }),
+        }
+    }
+    // Flush the output stream to ensure all contents are written to disk
+    // Do we need sync_all here?
+    file_to_write_to
+        .flush()
+        .await
+        .map_err(|e| FileDownloadError::CouldNotWriteToFile { source: e })?;
+    let file =
+        file_to_write_to
+            .try_into_std()
+            .map_err(|_| FileDownloadError::CouldNotConvertFile {
+                target: file_destination.to_path_buf(),
+            })?;
 
     // If we could extract the remote file's last modified date, apply it to the local file
     match url_date {
         None => Ok(()),
         Some(dt) => {
-            async {
-                let t =
-                    filetime::FileTime::from_unix_time(dt.timestamp(), dt.timestamp_subsec_nanos());
-                match filetime::set_file_times(file_destination, t, t) {
-                    Err(e) => {
-                        tracing::debug!("Was unable to set the last modified time from {url} to to file at {file_destination_as_string}. This is not a critical error but will result in incorrect access time metadata. Error: {e}");
-                        Ok(())
-                    } // Discard an error here; it doesn't matter.
-
-                    Ok(()) => Ok(()),
-                }
-            }.await
+            match file.set_modified(dt.into()) {
+                Err(e) => {
+                    tracing::debug!("Was unable to set the last modified time from {url} to to file at {file_destination_as_string}. This is not a critical error but will result in incorrect access time metadata. Error: {e}");
+                    Ok(())
+                } // Discard an error here; it doesn't matter.
+                Ok(()) => Ok(()),
+            }
         }
     }
 }
@@ -183,7 +170,7 @@ mod test {
         assert!(ret.is_err());
         let err = ret.err().unwrap();
         println!("ERROR: {:?}", err);
-        assert!(matches!(err, FileDownloadError::InvalidStatusCode { .. }));
+        assert!(matches!(err, FileDownloadError::DownloadFailed { .. }));
         let args = setup(tmp.path(), 1);
         let ret = download_file(&tmp.path().join("test-file"), &target, false, &args).await;
         // the server follows the redirect and works as expected
