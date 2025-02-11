@@ -189,9 +189,7 @@ where
                 let job = rx.recv().await.unwrap();
                 let thread_id = self.thread_id;
                 let working_area = self.mirror_settings.working_area.clone();
-                let target_url = self
-                    .url_builder
-                    .build(&job.mirror_server_base_url, job.insecure);
+                let target_url = self.url_builder.build(&job.path.to_string())?;
 
                 // `clone()` so they can be `move`d into the closure below
                 let mirror_settings = self.mirror_settings.clone();
@@ -317,7 +315,6 @@ mod tests {
     use crate::comms::{JobExitStatus, LorryPath, TimeStamp};
     use async_trait::async_trait;
     use tokio::sync::mpsc::channel;
-    use url::Url;
     use work_queue::Queue;
     use workerlib::{lorry_specs::SingleLorry, LorrySpec};
 
@@ -382,8 +379,6 @@ mod tests {
                 id: JobId(0),
                 path: LorryPath::new(String::new()),
                 purge_cutoff: TimeStamp(0),
-                insecure: None,
-                mirror_server_base_url: Url::parse("http://localhost:8080").unwrap(),
             })
             .await
             .unwrap();

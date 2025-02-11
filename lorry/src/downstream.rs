@@ -12,7 +12,6 @@ pub mod local;
 use crate::comms;
 use git_lab::PrepareRepoError;
 use local::PrepareLocalRepoError;
-use url::Url;
 
 /// Metadata about the mirrored repo. Should be reasonably lowest common denominator
 #[derive(Debug)]
@@ -53,22 +52,6 @@ impl Downstream {
             Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await?,
         }
         Ok(())
-    }
-
-    pub(crate) fn mirror_base_url(&self) -> Url {
-        match self {
-            Downstream::GitLab(g) => g.git_url.clone(),
-            // Don't care out the panic here - `Local` is only used for testing purposes!
-            Downstream::Local(l) => Url::from_directory_path(&l.base_dir)
-                .expect("Lorry needs an absolute file path for local downstreams"),
-        }
-    }
-
-    pub(crate) fn insecure(&self) -> Option<bool> {
-        match self {
-            Downstream::GitLab(g) => Some(g.insecure),
-            Downstream::Local(_) => None,
-        }
     }
 }
 

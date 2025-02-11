@@ -333,13 +333,13 @@ pub struct SchedulerBuilder {
 impl SchedulerBuilder {
     /// Username of the downstream git forge
     pub fn username(mut self, username: &str) -> Self {
-        self.url_builder.username = username.to_string();
+        self.url_builder.username = Some(username.to_string());
         self
     }
 
     /// Hostname of the downstream git forge
     pub fn hostname(mut self, hostname: &str) -> Self {
-        self.url_builder.hostname = Some(hostname.to_string());
+        self.url_builder.hostname = hostname.to_string();
         self
     }
 
@@ -352,6 +352,12 @@ impl SchedulerBuilder {
     /// A path to a file that contains a token for downstream git forge
     pub fn token_file(mut self, file: Option<std::path::PathBuf>) -> Self {
         self.url_builder.token_file = file;
+        self
+    }
+
+    /// If insecure operations are permitted against the downstream server
+    pub fn insecure(mut self, insecure: bool) -> Self {
+        self.url_builder.insecure = Some(insecure);
         self
     }
 
@@ -609,7 +615,6 @@ mod tests {
     use async_trait::async_trait;
     use tokio::sync::mpsc::{channel, Sender};
     use tokio::time::sleep;
-    use url::Url;
     use workerlib::{lorry_specs::SingleLorry, LorrySpec};
     use workerlib::{Error, MirrorStatus, PushRefs};
 
@@ -668,8 +673,6 @@ mod tests {
                 id: JobId(0),
                 path: LorryPath::new(String::new()),
                 purge_cutoff: TimeStamp(0),
-                insecure: None,
-                mirror_server_base_url: Url::parse("http://localhost").unwrap(),
             })
         }
 

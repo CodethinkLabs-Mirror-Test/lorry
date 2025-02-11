@@ -374,6 +374,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let scheduler = scheduler::SchedulerBuilder::default()
             .username(&config.username.unwrap())
             .hostname(&config.hostname)
+            .insecure(config.insecure)
             .private_token(config.gitlab_private_token)
             .token_file(config.gitlab_private_token_file)
             .threads(config.n_threads)

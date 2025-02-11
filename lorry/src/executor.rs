@@ -47,16 +47,11 @@ impl Executor for DefaultExecutor {
         ))?;
         tracing::info!("workspace initialized: {:?}", workspace);
         let lorry_name = &params.job.lorry_name;
-        let downstream_url = params
-            .target_url
-            .join(&format!("{lorry_name}.git"))
-            .unwrap();
-
-        // Use worker lib to do the mirroring
+        // Use workerlib to do the mirroring
         workerlib::try_mirror(
             &params.job.lorry_spec,
             lorry_name,
-            &downstream_url,
+            params.target_url,
             &workspace,
             params.mirror_settings,
         )
