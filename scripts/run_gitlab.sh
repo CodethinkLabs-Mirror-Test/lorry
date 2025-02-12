@@ -21,7 +21,7 @@ make_config() {
 }
 
 if [ -n "$CI" ]; then
-  PODMAN_ARGS="-d"
+  PODMAN_ARGS="-d --privileged"
 else
   PODMAN_ARGS="--rm -ti"
 fi
