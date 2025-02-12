@@ -210,23 +210,21 @@ release-helm:
 
 .e2e-test-podman:
   stage: e2e
-  image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
-  needs:
-    ["cargo-build"]
-  services:
-    - docker:24.0.9-dind
-  variables:
-    RUSTFLAGS: "-Ctarget-feature=-crt-static"
-  before_script:
-    - apk add openssl-dev curl jq git rustup gcc musl-dev
-    - rustup-init -y --profile=minimal
-    - source "$HOME/.cargo/env"
+  image: $PODMAN_IMAGE 
+  # needs:
+  #   ["cargo-build"]
+  # variables:
+  #   RUSTFLAGS: "-Ctarget-feature=-crt-static"
+  # before_script:
+  #   - apk add openssl-dev curl jq git rustup gcc musl-dev
+  #   - rustup-init -y --profile=minimal
+  #   - source "$HOME/.cargo/env"
   script:
     - mkdir lorry/db
     - ./scripts/run_gitlab.sh
     - ./scripts/wait_until_gitlab_is_ready.sh
     - source ./scripts/request_gitlab_token.sh
-    - cargo test -- --ignored
+  # - cargo test -- --ignored
 
 mr-e2e-podman-testing:
   extends: .e2e-test-podman

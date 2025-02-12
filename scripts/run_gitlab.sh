@@ -21,14 +21,12 @@ make_config() {
 }
 
 if [ -n "$CI" ]; then
-  DOCKER="docker"
-  DOCKER_ARGS="-d"
+  PODMAN_ARGS="-d"
 else
-  DOCKER="podman"
-  DOCKER_ARGS="--rm -ti"
+  PODMAN_ARGS="--rm -ti"
 fi
 
-$DOCKER run $DOCKER_ARGS \
+podman run $PODMAN_ARGS \
   --hostname gitlab.example.com \
   --env GITLAB_ROOT_PASSWORD=$GITLAB_INSECURE_PASSWORD \
   --env GITLAB_OMNIBUS_CONFIG="$(make_config)" \

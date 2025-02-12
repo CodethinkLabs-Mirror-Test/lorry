@@ -1,15 +1,14 @@
-if [ -n "$CI" ]; then
-  DOCKER="docker"
-else
-  DOCKER="podman"
-fi
+#!/bin/bash
 
 printf 'Waiting for GitLab container to become healthy\n'
 
-until test -n "$($DOCKER ps --quiet --filter name=lorry-gitlab-integration-test --filter health=healthy)"; do
-  printf "%s\n" "$($DOCKER ps --format="{{.Status}}")"
+while true ; do
+  if [ $(curl http://127.0.0.1:9999/users/sign_in -o /dev/null --silent -w "%{http_code}") -eq 200 ] ; then
+    break
+  fi
+  echo "Gitlab is not yet healthy..."
   sleep 5
 done
 
 echo
-echo "GitLab is healthy"
+echo "GitLab is healthy...!"
