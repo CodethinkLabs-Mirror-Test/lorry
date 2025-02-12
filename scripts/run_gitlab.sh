@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Simple script to launch a local instance of Gitlab via podman
-set -e
+set -ex
 
 GITLAB_VERSION="17.8.0-ce.0"
 GITLAB_HTTP_PORT=9999
@@ -21,7 +21,7 @@ make_config() {
 }
 
 if [ -n "$CI" ]; then
-  PODMAN_ARGS="-d --privileged"
+  PODMAN_ARGS="-d"
 else
   PODMAN_ARGS="--rm -ti"
 fi
