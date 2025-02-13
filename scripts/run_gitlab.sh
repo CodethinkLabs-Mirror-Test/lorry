@@ -27,7 +27,6 @@ else
 fi
 
 podman run $PODMAN_ARGS \
-  --hostname gitlab.example.com \
   --env GITLAB_ROOT_PASSWORD=$GITLAB_INSECURE_PASSWORD \
   --env GITLAB_OMNIBUS_CONFIG="$(make_config)" \
   --publish $GITLAB_HTTP_PORT:$GITLAB_HTTP_PORT \
@@ -35,5 +34,6 @@ podman run $PODMAN_ARGS \
   --volume "$GITLAB_HOME/config:/etc/gitlab:Z" \
   --volume "$GITLAB_HOME/logs:/var/log/gitlab:Z" \
   --volume "$GITLAB_HOME/data:/var/opt/gitlab:Z" \
+  --ipc=private \
   --shm-size 256m \
   $IMAGE_NAME
