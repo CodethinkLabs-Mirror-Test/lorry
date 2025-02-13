@@ -134,7 +134,7 @@ pub(crate) async fn download_file(
 mod test {
     use super::*;
     use mockito::Server;
-    use std::path::Path;
+    use std::{path::Path, time::UNIX_EPOCH};
     use tempfile::TempDir;
     use url::Url;
 
@@ -177,5 +177,44 @@ mod test {
         assert!(ret.is_ok());
         let content = std::fs::read_to_string(tmp.path().join("test-file")).unwrap();
         assert!(content == "abcd")
+    }
+
+    #[tokio::test]
+    async fn test_header() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/")
+            .with_status(200)
+            .with_header("Last-Modified", "Wed, 21 Oct 2015 07:28:00 GMT")
+            .with_body("xyz")
+            .create_async()
+            .await;
+
+        let mut server2 = Server::new_async().await;
+        server2
+            .mock("GET", "/")
+            .with_status(200)
+            .with_body("xyz")
+            .create_async()
+            .await;
+        let mut target_url = server.url();
+        let mut target = Url::parse(&target_url).unwrap();
+        let tmp = TempDir::new().unwrap();
+        let args = setup(tmp.path(), 10);
+        let ret = download_file(&tmp.path().join("test-file"), &target, false, &args).await;
+        assert!(ret.is_ok());
+        let data = std::fs::metadata(tmp.path().join("test-file")).unwrap();
+        assert_eq!(
+            1445412480,
+            data.modified()
+                .unwrap()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        );
+        target_url = server2.url();
+        target = Url::parse(&target_url).unwrap();
+        let ret = download_file(&tmp.path().join("test-file"), &target, false, &args).await;
+        assert!(ret.is_ok());
     }
 }
