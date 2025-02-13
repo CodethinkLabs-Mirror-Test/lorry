@@ -131,7 +131,14 @@ mod test {
         let git_config_path = test_dir.path().join("gitconfig");
         let git_config = Config(git_config_path.to_path_buf());
         git_config
-            .setup("hello@example.org", 1, false, Path::new("/dev/null"), None)
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/1.1"),
+                Path::new("/dev/null"),
+                None,
+            )
             .unwrap();
         let repos_dir = test_dir.path().join("repos");
         let test_workspace =
@@ -156,7 +163,14 @@ mod test {
         let git_config_path = test_dir.path().join("gitconfig");
         let git_config = Config(git_config_path.to_path_buf());
         git_config
-            .setup("hello@example.org", 1, false, Path::new("/dev/null"), None)
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/2"),
+                Path::new("/dev/null"),
+                None,
+            )
             .unwrap();
         let repos_dir = test_dir.path().join("repos");
         let test_workspace =

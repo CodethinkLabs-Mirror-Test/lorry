@@ -224,7 +224,14 @@ mod tests {
         let git_config_path = test_dir.path().join("gitconfig");
         let git_config = GitConfig(git_config_path);
         git_config
-            .setup("hello@example.org", 1, false, Path::new("/dev/null"), None)
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/1.1"),
+                Path::new("/dev/null"),
+                None,
+            )
             .unwrap();
         let workspace = Workspace::new(test_dir.path(), "mirrors/fuu/bar");
         assert!(workspace.init_if_missing(true).unwrap());

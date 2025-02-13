@@ -58,6 +58,12 @@ sha256sums-required = true
 # mirrors. This name will show up in the Git log.
 # username = "lorry@example.org"
 
+# The version of HTTP Lorry uses when cloning with Git binary. Note that
+# git only accepts HTTP/1.1 and HTTP/2. If unspecified, the default http
+# version configuration depends on libcurl. Libgit2 does not support
+# HTTP version configuration.
+http-version = "HTTP/2"
+
 # An optional path to the gitconfig configuration file to use during commands
 # where Lorry shells out to the git binary such as fetch operations when 
 # engine = GitBinary. Lorry will dynamically modify this file changing settings

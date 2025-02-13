@@ -46,6 +46,7 @@ impl Config {
         admin_email: &str,
         n_threads: i64,
         no_ssl_verify: bool,
+        http_version: Option<&str>,
         ask_pass_program: &Path,
         git_credentials_file: Option<&Path>,
     ) -> Result<(), Error> {
@@ -64,6 +65,11 @@ impl Config {
 
         // If ssl cerficates from http sources should be verified
         cfg.set_bool("http.sslVerify", !no_ssl_verify)?;
+
+        // Specify the HTTP version
+        if let Some(version) = http_version {
+            cfg.set_str("http.version", version)?;
+        }
 
         // Extra header exposed by Lorry
         cfg.set_str("http.extraHeader", crate::LORRY_VERSION_HEADER)?;
@@ -101,7 +107,14 @@ mod tests {
         let git_config_path = test_dir.path().join("gitconfig");
         let git_config = GitConfig(git_config_path);
         git_config
-            .setup("hello@example.org", 1, false, Path::new("/dev/null"), None)
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/1.1"),
+                Path::new("/dev/null"),
+                None,
+            )
             .unwrap();
     }
 }

@@ -8,6 +8,7 @@ use lettre::transport::smtp::client::{Tls, TlsParameters};
 use serde::Deserialize;
 use serde_with::{serde_as, DisplayFromStr};
 use std::env::var;
+use std::fmt;
 use std::fs::read_to_string;
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
@@ -38,6 +39,22 @@ pub enum CloneEngine {
     Libgit2,
 }
 
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub enum HttpVersion {
+    #[serde(rename = "HTTP/1.1")]
+    V1,
+    #[serde(other)]
+    V2,
+}
+
+impl fmt::Display for HttpVersion {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match *self {
+            HttpVersion::V1 => write!(f, "HTTP/1.1"),
+            HttpVersion::V2 => write!(f, "HTTP/2"),
+        }
+    }
+}
 /// Clone options
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -226,6 +243,8 @@ pub struct Configuration {
 
     pub smtp: Option<Smtp>,
     pub alert_groups: Option<Vec<AlertGroup>>,
+
+    pub http_version: Option<HttpVersion>,
 }
 
 // Default configuration values
@@ -258,6 +277,7 @@ impl Default for Configuration {
             namespace_depth: 4,
             smtp: None,
             alert_groups: None,
+            http_version: None,
         }
     }
 }
@@ -297,6 +317,10 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
         cfg.askpass_program = program
     } else {
         cfg.askpass_program = std::path::absolute(cfg.askpass_program.as_path())?;
+    }
+
+    if let Some(version) = cfg.http_version {
+        cfg.http_version = Some(version);
     }
 
     // Set the absolute path to the credentials file
@@ -378,6 +402,7 @@ mod tests {
             log-level = "debug"
             gitlab-private-token = "super-secret-token"
             username = "oauth2"
+            http-version = "HTTP/1.1"
         "#;
 
         let config = load_str(config).unwrap();
@@ -395,6 +420,7 @@ mod tests {
         assert_eq!(config.confgit_branch, "hi/im/a/branch".to_string());
         assert_eq!(config.port, 20);
         assert_eq!(config.log_level, Level::DEBUG);
+        assert_eq!(config.http_version, Some(HttpVersion::V1));
     }
 
     #[test]

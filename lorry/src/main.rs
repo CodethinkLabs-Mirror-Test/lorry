@@ -264,11 +264,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     };
 
+    let mut http_version: Option<String> = None;
+    if let Some(version) = config.http_version {
+        http_version = Some(version.to_string());
+    }
     // Initialize the global git config
     workerlib::git_config::Config(config.git_config_path.clone()).setup(
         &config.email,
         config.n_threads as i64,
         config.insecure,
+        http_version.as_deref(),
         &config.askpass_program,
         config.git_credentials_file.as_deref(),
     )?;
