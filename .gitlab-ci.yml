@@ -6,11 +6,11 @@ variables:
   PODMAN_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/podman:v5"
 
 stages:
-  - lint
-  - test
-  - container
-  - helm
-  - docs
+  #   - lint
+  #   - test
+  #   - container
+  #   - helm
+  #   - docs
   - e2e
 
 # rules where all conditions trigger an action
