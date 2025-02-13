@@ -5,7 +5,6 @@
 //!
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use url::Url;
 
 /// The status of a given job; either it is running (or has never been
 /// completed before), or it is completed, with some exit status.
@@ -30,20 +29,11 @@ impl From<Option<i64>> for JobExitStatus {
 pub struct Job {
     // The text of the job, this would be the contents of the .lorry file
     pub lorry_name: String,
-
     pub lorry_spec: workerlib::LorrySpec,
     pub id: JobId,
     pub path: LorryPath,
-
     // If the working copies were mirrored before this date, delete them
     pub purge_cutoff: TimeStamp,
-
-    // It may even make sense to pre-calculate the location of the downstream
-    // git repo, rather than just pass along the base URL. We have all the
-    // information to do so server-side, and would simplify the client.
-    pub insecure: Option<bool>,
-
-    pub mirror_server_base_url: Url,
 }
 
 // Represents the partial file path that identifies a lorry spec; i.e by the

@@ -170,8 +170,6 @@ impl JobAllocator for DBJobAllocator {
             id: comms::JobId(new_job_id),
             path: entry.path.clone(),
             purge_cutoff: entry.purge_from_before,
-            insecure: self.1.downstream.insecure(),
-            mirror_server_base_url: self.1.downstream.mirror_base_url(),
         })
     }
 

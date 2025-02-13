@@ -1,88 +1,94 @@
 //!
 //! Build URLs of targets
 //!
-
 use url::Url;
+use workerlib::redact;
 
-#[derive(Debug, Clone)]
+#[derive(thiserror::Error, Debug)]
+pub enum Error {
+    #[error("Could not read token file: {0}")]
+    CannotReadToken(#[from] std::io::Error),
+    #[error("Url cannot be constructed for some reason: {0}")]
+    CannotConstructUrl(String),
+}
+
+/// URLBuilder constructs downstream URLs with authentication data
+#[derive(Clone, Debug)]
 pub struct UrlBuilder {
-    pub username: String,
+    pub hostname: String,
+    pub username: Option<String>,
     pub private_token: Option<String>,
     pub token_file: Option<std::path::PathBuf>,
-    pub hostname: Option<String>,
     pub port: Option<u16>,
+    pub insecure: Option<bool>,
 }
 
 impl Default for UrlBuilder {
     fn default() -> Self {
-        Self::new("oauth2")
+        UrlBuilder {
+            hostname: String::from("localhost"),
+            username: None,
+            private_token: None,
+            token_file: None,
+            port: None,
+            insecure: None,
+        }
     }
 }
 
 impl UrlBuilder {
-    pub fn new(username: &str) -> Self {
-        UrlBuilder {
-            username: username.to_string(),
-            private_token: None,
-            token_file: None,
-            hostname: None,
-            port: None,
-        }
-    }
-
-    /// Build a URL struct
-    pub fn build(&self, base_url: &Url, insecure: Option<bool>) -> Url {
-        let token = if self.private_token.is_some() {
-            self.private_token.clone()
+    /// Build a downstream URL with needed authentication
+    pub fn build(&self, repository: &str) -> Result<Url, Error> {
+        let token = if let Some(private_token) = &self.private_token {
+            Some(private_token.clone())
+        } else if let Some(private_token_path) = &self.token_file {
+            let contents = std::fs::read_to_string(private_token_path)?;
+            Some(contents.trim().to_string())
         } else {
-            self.token_file.as_ref().map(|path| {
-                std::fs::read_to_string(path)
-                    .unwrap_or_else(|_| panic!("Could not read the token file: {}", path.display()))
-                    .trim()
-                    .to_string()
-            })
+            None
         };
 
-        let mut mirror_server_base_url = if let Some(ref token) = token {
-            let mut url = base_url.clone();
-            if insecure.expect("Internal error: It looks like you want to use a remote downstream but `insecure` hasn't been specified") {
-            tracing::info!("Using http to push to mirror");
-            url.set_scheme("http").unwrap_or_else(|_| panic!("Internal error: Failed to set scheme for {url}"));
-        } else {
-            tracing::info!("Using https to push to mirror");
-        };
-            url.set_username(&self.username)
-                .expect("Internal error: Lorry failed to apply credentials for downstream server");
-            url.set_password(Some(token))
-                .expect("Internal error: Lorry failed to apply credentials for downstream server");
-            url
-        } else if base_url.scheme() == "file" {
-            base_url.clone()
-        } else {
-            tracing::info!("Using ssh to push to mirror");
-            Url::parse(&format!(
-                "ssh://git@{}",
-                base_url.host_str().unwrap_or_else(|| panic!(
-                    "Internal error: Lorry passed empty hostname to minion: {}",
-                    base_url
-                ))
+        // having a token specified implies HTTP/HTTPS authentication
+        let url = if let Some(ref token) = token {
+            tracing::debug!("Downstream using HTTP");
+            let mut url = Url::parse(&format!(
+                "{}://{}",
+                if self.insecure.is_some_and(|enabled| enabled) {
+                    "http"
+                } else {
+                    "https"
+                },
+                self.hostname
             ))
-            .expect("Internal error: Failed to build ssh URL")
+            .map_err(|e| Error::CannotConstructUrl(redact::redact(&e.to_string())))?;
+            let username = self.username.clone().unwrap_or(String::from("oauth2"));
+            url.set_username(&username)
+                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            url.set_password(Some(token))
+                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            if let Some(port) = self.port {
+                url.set_port(Some(port))
+                    .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            };
+            url
+        } else {
+            tracing::debug!("Downstream using SSH");
+            let mut url = Url::parse(&format!("ssh://git@{}", self.hostname))
+                .map_err(|e| Error::CannotConstructUrl(redact::redact(&e)))?;
+            if let Some(ref username) = self.username {
+                url.set_username(username)
+                    .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            }
+            if let Some(port) = self.port {
+                url.set_port(Some(port))
+                    .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            };
+            url
         };
-
-        if let Some(host_name) = &self.hostname {
-            mirror_server_base_url
-                .set_host(Some(host_name))
-                .expect("Logic error: Failed to set host name specified in worker conf");
-        }
-
-        if let Some(port) = self.port {
-            mirror_server_base_url
-                .set_port(Some(port))
-                .expect("Logic error: Failed to set port number specified in worker conf");
-        }
-
-        mirror_server_base_url
+        let url = url
+            .join(&format!("{}.git", repository))
+            .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+        Ok(url)
     }
 }
 
@@ -94,21 +100,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_url_builder_token() {
-        let base_url = Url::parse("https://github.com/rsc/hello").unwrap();
-        let builder = UrlBuilder {
-            username: String::from("oauth2"),
+    fn url_builder_token() {
+        let mut builder = UrlBuilder {
+            hostname: String::from("localhost"),
             private_token: Some(String::from("super-secret-token")),
-            token_file: None,
-            hostname: Some(String::from("localhost")),
             port: Some(8080),
+            ..Default::default()
         };
-        let target = builder.build(&base_url, Some(true));
-        assert!(target.to_string() == "http://oauth2:super-secret-token@localhost:8080/rsc/hello");
+        let target = builder.build("rsc/hello").unwrap();
+        assert!(
+            target.to_string() == "https://oauth2:super-secret-token@localhost:8080/rsc/hello.git"
+        );
+        // disable https
+        builder.insecure = Some(true);
+        let target = builder.build("rsc/hello").unwrap();
+        assert!(
+            target.to_string() == "http://oauth2:super-secret-token@localhost:8080/rsc/hello.git"
+        );
     }
 
     #[test]
-    fn test_url_builder_token_file() {
+    fn url_builder_ssh() {
+        let builder = UrlBuilder {
+            hostname: String::from("localhost"),
+            port: Some(2222),
+            ..Default::default()
+        };
+        let target = builder.build("rsc/hello").unwrap();
+        assert!(target.to_string() == "ssh://git@localhost:2222/rsc/hello.git");
+    }
+
+    #[test]
+    fn url_builder_token_file() {
         let tempdir = tempdir().expect("Could not get temporary directory");
         let tempfile_path = tempdir.path().join(".token");
         fs::OpenOptions::new()
@@ -121,18 +144,17 @@ mod tests {
         let mut tempfile_writer =
             fs::File::create(tempfile_path.clone()).expect("Could not create file");
         tempfile_writer
-            .write(b"token")
+            .write_all(b"token")
             .expect("Could not write to tempfile");
 
-        let base_url = Url::parse("https://github.com/rsc/hello").unwrap();
         let builder = UrlBuilder {
-            username: String::from("oauth2"),
-            private_token: None,
+            hostname: String::from("localhost"),
+            insecure: Some(true),
             token_file: Some(tempfile_path),
-            hostname: Some(String::from("localhost")),
             port: Some(8080),
+            ..Default::default()
         };
-        let target = builder.build(&base_url, Some(true));
-        assert!(target.to_string() == "http://oauth2:token@localhost:8080/rsc/hello");
+        let target = builder.build("rsc/hello").unwrap();
+        assert!(target.to_string() == "http://oauth2:token@localhost:8080/rsc/hello.git");
     }
 }
