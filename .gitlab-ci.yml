@@ -208,7 +208,7 @@ stages:
 #     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
 #   needs: ["release-container"]
 
-.e2e-test:
+e2e-test:
   stage: e2e
   image: $PODMAN_IMAGE 
   # needs:
