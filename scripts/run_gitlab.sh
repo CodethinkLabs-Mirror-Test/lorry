@@ -34,6 +34,7 @@ podman run $PODMAN_ARGS \
   --volume "$GITLAB_HOME/config:/etc/gitlab:Z" \
   --volume "$GITLAB_HOME/logs:/var/log/gitlab:Z" \
   --volume "$GITLAB_HOME/data:/var/opt/gitlab:Z" \
+  --uts=private \
   --ipc=private \
   --shm-size 256m \
   $IMAGE_NAME
