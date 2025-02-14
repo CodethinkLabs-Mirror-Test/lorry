@@ -14,7 +14,7 @@ use git_lab::PrepareRepoError;
 use local::PrepareLocalRepoError;
 
 /// Metadata about the mirrored repo. Should be reasonably lowest common denominator
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RepoMetadata {
     /// The branch to use as the default branch of the repo
     pub head: Option<String>,
