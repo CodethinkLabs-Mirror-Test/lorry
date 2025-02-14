@@ -1,69 +1,47 @@
-use std::env;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-use tokio::process::Command;
-use tokio::sync::Mutex;
+use serial_test::serial;
 
-const BINARY_PATH: &str = env!("CARGO_BIN_EXE_lorry");
+mod testutil;
 
 #[tokio::test]
 #[ignore = "This is an e2e test, run with --ignored to run it"]
-async fn test_repository_creation_workflow() {
+#[serial]
+async fn test_git_mirror() {
     let gitlab_url = "http://localhost:9999/api/v4";
-    let config_file = "./tests/e2e-configs/basic_test.toml";
+    let config_file = "./tests/e2e-configs/git_mirror.toml";
 
     let project_name = "lorry";
-    let token =
-        std::env::var("LORRY_GITLAB_PRIVATE_TOKEN").expect("LORRY_GITLAB_PRIVATE_TOKEN not set");
-
-    // Cleanup before test
-    delete_project_if_exists(&gitlab_url, &project_name, &token).await;
-
-    // Start binary as background process
-    let child = Arc::new(Mutex::new(
-        Command::new(BINARY_PATH)
-            .args(&["--config", config_file])
-            .spawn()
-            .expect("Failed to start binary"),
-    ));
-
-    // Verify creation with timeout
-    let start = Instant::now();
-    let timeout = Duration::from_secs(30);
-    let mut created = false;
-
-    while Instant::now().duration_since(start) < timeout {
-        if project_exists(&gitlab_url, &project_name, &token).await {
-            created = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(2)).await;
-    }
-
-    let _ = delete_project_if_exists(&gitlab_url, &project_name, &token).await;
-    let mut child_guard = child.lock().await;
-    child_guard.kill().await.expect("Failed to kill process");
-
-    assert!(created, "Project was not created within timeout");
+    testutil::check_repository_mirroring(
+        gitlab_url,
+        config_file,
+        project_name,
+        |token| async move {
+            testutil::commit_exists(
+                &gitlab_url,
+                &project_name,
+                &token,
+                "19685b1fe3b6cc8f40e479067be56609b13156c0",
+            )
+            .await
+        },
+    )
+    .await;
 }
 
-async fn project_exists(gitlab_url: &str, name: &str, token: &str) -> bool {
-    let client = reqwest::Client::new();
-    let response = client
-        .get(&format!("{}/projects/{}%2F{}", gitlab_url, "lorry", name))
-        .header("PRIVATE-TOKEN", token)
-        .send()
-        .await
-        .unwrap();
+#[tokio::test]
+#[ignore = "This is an e2e test, run with --ignored to run it"]
+#[serial]
+async fn test_raw_file_mirror() {
+    let gitlab_url = "http://localhost:9999/api/v4";
+    let config_file = "./tests/e2e-configs/raw_file_mirror.toml";
 
-    response.status().is_success()
-}
-
-async fn delete_project_if_exists(gitlab_url: &str, name: &str, token: &str) {
-    let client = reqwest::Client::new();
-    let _ = client
-        .delete(&format!("{}/projects/{}%2F{}", gitlab_url, "lorry", name))
-        .header("PRIVATE-TOKEN", token)
-        .send()
-        .await;
+    let project_name = "lorry-assets";
+    testutil::check_repository_mirroring(
+        gitlab_url,
+        config_file,
+        project_name,
+        |token| async move {
+            testutil::file_exists(&gitlab_url, &project_name, &token, "lorry-tiny.png").await
+        },
+    )
+    .await;
 }
