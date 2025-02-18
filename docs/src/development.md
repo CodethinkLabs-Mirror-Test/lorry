@@ -79,3 +79,17 @@ git push --tags
 
 CI will automatically pickup the tag and a new version of the Lorry contrainer
 should be available in several minutes in the container registry.
+
+## Running e2e tests
+
+The lorry repository contains e2e tests. They run on ever merge request, commit to default branch and release in CI.
+
+To run the locally ensure that your repository is clean, there are no residual `.gitlab-container`, `lorry/db` or `lorry/workd` directories and no container named `lorry-gitlab-integration-test` is running in podman.
+
+To run e2e tests, simply run
+
+```sh
+./scripts/run_e2e.sh
+```
+
+This will deploy gitlab using podman, run request a token from gitlab, run the tests and remove the gitlab container.

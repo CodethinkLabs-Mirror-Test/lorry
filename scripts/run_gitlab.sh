@@ -2,13 +2,13 @@
 # Simple script to launch a local instance of Gitlab via podman
 set -e
 
+DOCKER="podman"
 GITLAB_VERSION="17.8.0-ce.0"
 GITLAB_HTTP_PORT=9999
 # GITLAB_SSH_PORT=2022
 GITLAB_INSECURE_PASSWORD=insecure1111
 
-DOCKER="podman"
-IMAGE_NAME="docker.io/gitlab/gitlab-ce:$GITLAB_VERSION"
+IMAGE_NAME="registry.gitlab.com/codethinklabs/lorry/lorry2/gitlab-ce:$GITLAB_VERSION"
 GITLAB_HOME="$PWD/.gitlab-container"
 
 mkdir -p "$GITLAB_HOME/config"
@@ -21,8 +21,13 @@ make_config() {
   printf "nginx[\"listen_port\"] = %s" "$GITLAB_HTTP_PORT"
 }
 
-$DOCKER run --rm -ti \
-  --hostname gitlab.example.com \
+if [ "$1" = "-ci" ]; then
+  DOCKER_ARGS="-d"
+else
+  DOCKER_ARGS="--rm -ti"
+fi
+
+$DOCKER run $DOCKER_ARGS \
   --env GITLAB_ROOT_PASSWORD=$GITLAB_INSECURE_PASSWORD \
   --env GITLAB_OMNIBUS_CONFIG="$(make_config)" \
   --publish $GITLAB_HTTP_PORT:$GITLAB_HTTP_PORT \
@@ -31,4 +36,5 @@ $DOCKER run --rm -ti \
   --volume "$GITLAB_HOME/logs:/var/log/gitlab:Z" \
   --volume "$GITLAB_HOME/data:/var/opt/gitlab:Z" \
   --shm-size 256m \
+  --ipc private \
   $IMAGE_NAME

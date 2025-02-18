@@ -6,4 +6,9 @@ ARG BASE_BUILD_IMAGE
 
 FROM $BASE_BUILD_IMAGE
 
-RUN apt install -y pkg-config libssl-dev
+ARG RUST_TOOLCHAIN_VERSION
+
+RUN yum install -y rustup openssl-devel jq gcc git; \
+    rustup-init -y --default-toolchain=$RUST_TOOLCHAIN_VERSION;
+
+ENV PATH=/root/.cargo/bin:$PATH

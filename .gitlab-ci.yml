@@ -1,14 +1,11 @@
 variables:
   SQLX_OFFLINE: "true"
-  RUST_BUILD_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.84-bookworm"
-  ALPINE_BASE_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/alpine:3"
-  PODMAN_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/podman:v5"
+  CI_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/ci:v5-1.84.1"
 
 stages:
   - lint
   - test
   - container
-  - helm
   - docs
   - e2e
 
@@ -19,32 +16,16 @@ stages:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
-helm-lint:
-  stage: lint
-  image:
-    name: $ALPINE_BASE_IMAGE 
-    entrypoint:
-      - /usr/bin/env
-  before_script:
-    - apk update && apk add helm
-  script:
-    - helm lint ./helm/lorry2
-  <<: *rules-all
-
 cargo-lint:
   stage: lint
-  image: $RUST_BUILD_IMAGE 
-  before_script:
-    - rustup component add rustfmt
+  image: $CI_IMAGE
   script:
     - cargo fmt --check
   <<: *rules-all
 
 cargo-clippy:
   stage: test
-  image: $RUST_BUILD_IMAGE
-  before_script:
-    - rustup component add clippy
+  image: $CI_IMAGE
   script:
     - cargo clippy -- -Dwarnings
   needs: ["cargo-lint"]
@@ -52,7 +33,7 @@ cargo-clippy:
 
 cargo-test:
   stage: test
-  image: $RUST_BUILD_IMAGE
+  image: $CI_IMAGE
   script:
     - cargo test
   needs: ["cargo-lint"]
@@ -60,7 +41,7 @@ cargo-test:
 
 cargo-build:
   stage: test
-  image: $RUST_BUILD_IMAGE
+  image: $CI_IMAGE
   script:
     - cargo build --release
   needs: ["cargo-test"]
@@ -68,7 +49,7 @@ cargo-build:
 
 docs-test:
   stage: test
-  image: $RUST_BUILD_IMAGE
+  image: $CI_IMAGE
   before_script:
     - cargo install mdbook
   script:
@@ -78,7 +59,7 @@ docs-test:
 
 pages:
   stage: docs
-  image: $RUST_BUILD_IMAGE
+  image: $CI_IMAGE
   before_script:
     - cargo install mdbook
   script:
@@ -89,9 +70,10 @@ pages:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
+# TODO: since our e2e tests no longer need container images every MR, maybe this can be removed
 mr-container:
   stage: container
-  image: $PODMAN_IMAGE
+  image: $CI_IMAGE
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
@@ -104,7 +86,7 @@ mr-container:
 # Build a tagged container on a new version
 release-container:
   stage: container
-  image: $PODMAN_IMAGE
+  image: $CI_IMAGE
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
@@ -119,7 +101,7 @@ release-container:
 # Build a "mainline" container on each commit to main
 main-container:
   stage: container
-  image: $PODMAN_IMAGE
+  image: $CI_IMAGE
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
@@ -137,117 +119,16 @@ main-container:
     ["cargo-build"]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
- 
-.package-helm:
-  stage: helm
-  image:
-    name: $ALPINE_BASE_IMAGE
-    entrypoint:
-      - /usr/bin/env
-  before_script:
-    - apk update && apk add curl helm git
-  script:
-    - echo $APP_VERSION
-    - echo $CHART_VERSION
-    - echo "APP_VERSION=$APP_VERSION" >> package.env
-    - echo "CHART_VERSION=$CHART_VERSION" >> package.env
-    - cd ./helm
-    - helm package --version $CHART_VERSION
-      --app-version $APP_VERSION
-      ./lorry2/
-    # helm chart publishing is done through the api request as described in the docs
-    # https://docs.gitlab.com/ee/user/packages/helm_repository/
-    - curl --fail
-      --silent
-      --request POST
-      --user gitlab-ci-token:$CI_JOB_TOKEN
-      --form "chart=@lorry2-$CHART_VERSION.tgz"
-      "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/helm/api/stable/charts"
-  artifacts:
-    reports:
-      dotenv: package.env
 
-mr-helm:
-  extends: .package-helm
-  variables:
-    APP_VERSION: "dev-$CI_COMMIT_SHORT_SHA"
-  script:
-    # Generate chart version from latest git release tag. Note, the globbing
-    # here isn't *perfect* - a tag of the form `v1a.2b.3c` will count as match.
-    # This is just a limit of glob.
-    - CHART_VERSION="$({ git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" || echo v0.0.0; } | cut -c2-)-$APP_VERSION"
-    - !reference [.package-helm, script]
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-  needs: ["mr-container"]
-
-
-main-helm:
-  extends: .package-helm
-  script:
-    - APP_VERSION="main-$(git show -s --format=%cs HEAD)-$CI_COMMIT_SHORT_SHA"
-    # Generate chart version from latest git release tag. Note, the globbing
-    # here isn't *perfect* - a tag of the form `v1a.2b.3c` will count as match.
-    # This is just a limit of glob.
-    - CHART_VERSION="$({ git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" || echo v0.0.0; } | cut -c2-)-$APP_VERSION"
-    - !reference [.package-helm, script]
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  needs: ["main-container"]
-
-release-helm:
-  extends: .package-helm
-  script:
-    # Strip 1 character to remove `v` prefix: v0.1.0 -> 0.1.0
-    - APP_VERSION=${CI_COMMIT_TAG:1}
-    - CHART_VERSION=$APP_VERSION
-    - !reference [.package-helm, script]
-  rules:
-    # The regex here matches any tag that starts with e.g. "v1.45.789"
-    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
-  needs: ["release-container"]
-
-# TODO: Replace with a podman based test
-.e2e-testing:
+e2e-test-podman:
   stage: e2e
-  image: registry.gitlab.com/codethinklabs/lorry/lorry2/docker:24.0.9
-  services:
-    - docker:24.0.9-dind
-  before_script:
-    - docker build -t lorry-e2e:latest e2e-tests
-    - apk add git
+  image: $CI_IMAGE
+  needs:
+    ["cargo-build"]
   script:
-    - echo $APP_VERSION
-    - echo $CHART_VERSION
-    - >-
-      docker run
-      --env DOCKER_HOST=tcp://localhost:2376
-      --env DOCKER_DRIVER=overlay2
-      --env DOCKER_TLS_VERIFY=1
-      --env DOCKER_CERT_PATH=/certs/client
-      --env CHART_VERSION=$CHART_VERSION
-      --volume /certs:/certs
-      --network host
-      lorry-e2e:latest
-
-mr-e2e-testing:
-  extends: .e2e-testing
-  needs: ["mr-helm"]
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-
-
-main-e2e-testing:
-  extends: .e2e-testing
-  needs:
-    - main-helm
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-release-e2e-testing:
-  extends: .e2e-testing
-  needs:
-    - release-helm
-  rules:
-    # The regex here matches any tag that starts with e.g. "v1.45.789"
-    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
+    - mkdir lorry/db
+    - ./scripts/run_gitlab.sh -ci
+    - ./scripts/wait_until_gitlab_is_ready.sh
+    - source ./scripts/request_gitlab_token.sh
+    - cargo test -- --ignored
+  <<: *rules-all

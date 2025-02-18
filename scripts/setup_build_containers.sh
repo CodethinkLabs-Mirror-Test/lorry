@@ -8,7 +8,7 @@
 set -ex
 
 # Change this value to update the version of Rust used in builds.
-RUST_IMAGE="rust:1.84-bookworm"
+RUST_TOOLCHAIN_VERSION="1.84.1"
 
 REGISTRY="registry.gitlab.com"
 NAMESPACE="codethinklabs/lorry/lorry2"
@@ -17,10 +17,11 @@ MIRRORS=(
   "docker://docker.io/library/alpine:3 docker://$REGISTRY/$NAMESPACE/alpine:3"
   "docker://docker.io/library/debian:bookworm docker://$REGISTRY/$NAMESPACE/debian:bookworm"
   "docker://quay.io/podman/stable:v5 docker://$REGISTRY/$NAMESPACE/podman:v5"
+  "docker://docker.io/gitlab/gitlab-ce:17.8.0-ce.0 docker://$REGISTRY/$NAMESPACE/gitlab-ce:17.8.0-ce.0"
 )
 
-BASE_BUILD_IMAGE="docker.io/library/$RUST_IMAGE"
-TARGET_BUILD_IMAGE="$REGISTRY/$NAMESPACE/$RUST_IMAGE"
+BASE_BUILD_IMAGE="quay.io/podman/stable:v5"
+TARGET_BUILD_IMAGE="$REGISTRY/$NAMESPACE/ci:v5-$RUST_TOOLCHAIN_VERSION"
 
 podman login "$REGISTRY"
 
@@ -28,6 +29,7 @@ echo "Setting up build image"
 
 podman build \
   --build-arg BASE_BUILD_IMAGE="$BASE_BUILD_IMAGE" \
+  --build-arg RUST_TOOLCHAIN_VERSION="$RUST_TOOLCHAIN_VERSION" \
   -t $TARGET_BUILD_IMAGE \
   -f Containerfile.build
 podman push "$TARGET_BUILD_IMAGE"

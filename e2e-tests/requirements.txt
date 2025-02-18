@@ -1,4 +1,0 @@
-robotframework==7.2
-robotframework-templateddata==1.4.0
-robotframework-requests==0.9.7
-robotframework-kubelibrary==0.8.8
