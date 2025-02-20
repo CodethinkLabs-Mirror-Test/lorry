@@ -20,15 +20,13 @@ use gitlab::GitlabError;
 use gitlab::RestError;
 use std::path::PathBuf;
 use tokio::fs;
+use types::Group;
 use url::Url;
 
 /// Implements minimal structs needed to construct projects and group
 /// namespaces in downstream gitlab.
 mod types {
     use serde::Deserialize;
-
-    pub struct GroupId(pub u64);
-
     #[derive(Deserialize)]
     pub struct Group {
         pub id: u64,
@@ -264,9 +262,13 @@ impl GitLabDownstream {
         repo_path: &comms::LorryPath,
         metadata: downstream::RepoMetadata,
         gitlab_instance: &AsyncGitlab,
-        namespace_id: types::GroupId,
         path_components: Vec<&str>,
     ) -> Result<types::Project, PrepareRepoError> {
+        // create the group tree and return the id of the parent group for this project.
+        let namespace_id = self
+            .build_group_tree(&path_components, gitlab_instance)
+            .await?;
+
         let created_project: types::Project = {
             let existing_project: Result<types::Project, _> =
                 gitlab::api::projects::Project::builder()
@@ -282,12 +284,10 @@ impl GitLabDownstream {
                     let mut b = gitlab::api::projects::CreateProject::builder();
                     b.name(*(path_components.last().unwrap()))
                         .visibility(self.downstream_visibility)
-                        .namespace_id(namespace_id.0);
+                        .namespace_id(namespace_id);
                     b.path(*(path_components.last().unwrap()));
 
                     // TODO perhaps supply worker::DEFAULT_BRANCH_NAME if metadata.head is None? But that would not line up with the upstream...
-                    // TODO we need to create a branch befor we set it as default!
-
                     if let Some(head) = metadata.head {
                         // Create the branch before we set it as default, or we'll get an error
                         self.create_branch(repo_path, &head, gitlab_instance)
@@ -400,17 +400,11 @@ impl GitLabDownstream {
                     return Err(PrepareRepoError::ProjectPathTooShort);
                 }
 
-                let namespace_id = self.create_parent_groups(&path_components).await?;
                 let created_project = self
-                    .create_project(
-                        repo_path,
-                        metadata,
-                        &gitlab_instance,
-                        namespace_id,
-                        path_components,
-                    )
+                    .create_project(repo_path, metadata, &gitlab_instance, path_components)
                     .await?;
                 tracing::info!("Created {} project in local Gitlab.", repo_path);
+
                 self.set_access_levels(created_project, repo_path, &gitlab_instance)
                     .await?;
                 tracing::info!("Set up fully {} project in local Gitlab.", repo_path);
@@ -419,101 +413,109 @@ impl GitLabDownstream {
         }
     }
 
-    /// Go through the path components. For each path component, make sure that
-    /// the respective group exists, to create the full group tree, in
-    /// preperation for creating a project at the most deeply nested group
     #[tracing::instrument(skip_all)]
-    async fn create_parent_groups(
+    async fn create_group_if_missing(
+        &self,
+        group_path: &str,
+        group_name: &str,
+        parent_group: Group,
+        gitlab_instance: &AsyncGitlab,
+    ) -> Result<Group, PrepareRepoError> {
+        match gitlab::api::groups::Group::builder()
+            .group(group_path)
+            .build()
+            .report(format!("building group get for {group_path}"))?
+            .query_async(gitlab_instance)
+            .await
+            .report(format!("running group get for {group_path}"))
+        {
+            Ok::<Group, _>(g) => {
+                tracing::debug!("Group {} was found!", &g.full_path);
+                Ok(g)
+            }
+            // Used to check for ApiError::GitlabService, but that was failing in testing.
+            // TODO: "group not found" error exists for multiple enum variants, so we
+            // are behaving as if all gitlab::api::ApiError::Gitlab mean the group was not found.
+            Err(e) => match e {
+                // If group does not exist create new group
+                gitlab::api::ApiError::Gitlab { msg: _ } => {
+                    tracing::debug!("trying to create group {group_path}...");
+                    let new_group: Group = {
+                        let mut b = gitlab::api::groups::CreateGroup::builder();
+                        b.name(group_name);
+                        b.path(group_name);
+                        if !parent_group.full_path.is_empty() {
+                            // a parent group for this path exists so create a subgroup
+                            b.parent_id(parent_group.id);
+                        }
+                        b.visibility(self.downstream_visibility);
+
+                        b.build()
+                            .report(format!("Building creategroup for {group_name}"))?
+                            .query_async(gitlab_instance)
+                            .await
+                            .report(format!("Running creategroup for {group_name}"))
+                    }?;
+                    Ok(Group {
+                        full_path: new_group.full_path,
+                        id: new_group.id,
+                    })
+                }
+                e => {
+                    tracing::debug!("Got some other critical error:{:?}", e);
+                    Err(e)?
+                }
+            },
+        }
+    }
+
+    /// Creates the full group tree specified in `path_components` and returns
+    /// the group id (u64) of the most nested group which the project belongs
+    /// to.    
+    #[tracing::instrument(skip_all)]
+    async fn build_group_tree(
         &self,
         path_components: &[&str],
-    ) -> Result<types::GroupId, PrepareRepoError> {
-        struct InnerGroup {
-            full_path: String,
-            id: types::GroupId,
-        }
+        gitlab_instance: &AsyncGitlab,
+    ) -> Result<u64, PrepareRepoError> {
+        // Convert path components into a stream and exclude final path
+        // component as it will be used to construct the project
+        let group_names = futures::stream::iter(&path_components[0..(path_components.len() - 1)])
+            .map(Ok::<_, PrepareRepoError>);
 
-        let r = futures::stream::iter(path_components[0..(path_components.len() - 1)].iter())
-            .map(Ok::<_, PrepareRepoError>)
+        // For each path component check if an associated group exists. If not,
+        // create a new group. The parent of the current group is stored in the
+        // accumulator so that the full path can be constructed for the project.
+        let id = group_names
             .try_fold(
-                InnerGroup {
+                Group {
                     full_path: "".to_string(),
-                    id: types::GroupId(0),
-                }, // These are dummy placeholder values that will be replaced in the first iteration of the fold.
-                // TODO THIS IS STILL A GUARD VALUE THOUGH FIX IT UP TO BE CLEARER
-                |parent_group: InnerGroup, &group_name| async move {
-                    // FIXME This is very not ideal, as this rereads the token and recreates the api object for every path component
-                    let gitlab_instance = self.get_current_client().await?;
-
+                    id: 0,
+                },
+                |parent_group: Group, &group_name| async move {
                     let group_path = if parent_group.full_path.is_empty() {
                         group_name.to_string()
                     } else {
-                        format!("{}/{group_name}", parent_group.full_path)
+                        // construct path from parent path stored in accumulator and current path component
+                        format!("{}/{}", parent_group.full_path, group_name)
                     };
-
-                    tracing::debug!("Creating group {group_path} if necessary");
-
-                    let group: InnerGroup = match gitlab::api::groups::Group::builder()
-                        .group(group_path.as_str())
-                        .build()
-                        .report(format!("building group get for {group_path}"))?
-                        .query_async(&gitlab_instance)
-                        .await
-                        .report(format!("running group get for {group_path}"))
-                    {
-                        Ok::<types::Group, _>(g) => {
-                            tracing::debug!("Group {} was found!", &g.full_path);
-                            Ok(InnerGroup {
-                                full_path: g.full_path,
-                                id: types::GroupId(g.id),
-                            })
-                        }
-
-                        Err(e) => match e {
-                            // TODO I am really unsure about this. I used to check for ApiError::GitlabService, but that was failing in testing
-                            // Looking at the docs, it seems we can get the "group not found" message in several different enum variants
-                            // i.e GitLabService allowed me to specify an error code!
-                            // so in conclusion TODO Make sure that we cover all the possible ways Gitlab can tell us we need to create this group
-                            gitlab::api::ApiError::Gitlab { msg: _ } => {
-                                tracing::debug!("trying to create group {group_path}...");
-                                let r: types::Group = {
-                                    let mut b = gitlab::api::groups::CreateGroup::builder();
-                                    b.name(group_name);
-                                    b.path(group_name);
-                                    if !parent_group.full_path.is_empty() {
-                                        b.parent_id(parent_group.id.0); //There is a real parent group so make the new group a subgroup of it
-                                    }
-                                    b.visibility(self.downstream_visibility);
-
-                                    b.build()
-                                        .report(format!("Building creategroup for {group_name}"))?
-                                        .query_async(&gitlab_instance)
-                                        .await
-                                        .report(format!("Running creategroup for {group_name}"))
-                                }?;
-
-                                Ok(InnerGroup {
-                                    full_path: r.full_path,
-                                    id: types::GroupId(r.id),
-                                })
-                            }
-
-                            e => {
-                                tracing::debug!(
-                                    "Got some other critical error:{e}. Debug form: {:?}",
-                                    e
-                                );
-                                Err(e)
-                            }
-                        },
-                    }?;
-
+                    tracing::debug!("Querying {group_path} to check if path already exists");
+                    let group = self
+                        .create_group_if_missing(
+                            &group_path,
+                            group_name,
+                            parent_group,
+                            gitlab_instance,
+                        )
+                        .await?;
+                    // Save parent group into accumulator for next iteration
                     Ok(group)
                 },
+                // Return the id of the most nested group.
             )
             .await?
             .id;
-
-        Ok(r)
+        Ok(id)
     }
 }
 
@@ -561,5 +563,176 @@ mod tests {
         login.assert();
 
         project.assert()
+    }
+
+    #[tokio::test]
+    pub async fn prepare_repo_missing() {
+        let mut server = Server::new_async().await;
+
+        let login = server
+            .mock("GET", "/api/v4/user?")
+            .with_status(200)
+            .create_async()
+            .await;
+
+        let project = server
+            .mock("GET", "/api/v4/projects/fuu%2Fbar?")
+            .with_status(404)
+            .expect(2)
+            .with_body(r#"{"message": "404 Project Not Found"}"#)
+            .create_async()
+            .await;
+
+        let group_get = server
+            .mock("GET", "/api/v4/groups/fuu?")
+            .with_status(404)
+            .with_body(r#"{"message": "404 Group Not Found"}"#)
+            .create_async()
+            .await;
+
+        let group_create = server
+            .mock("POST", "/api/v4/groups?")
+            .with_status(200)
+            .with_body(r#"{"id": 123, "full_path": "fuu"}"#)
+            .create_async()
+            .await;
+
+        let branch_create_main = server
+            .mock("POST", "/api/v4/projects/fuu%2Fbar/repository/branches?")
+            .with_status(200)
+            .with_body(r#"{"branch": "main"}"#)
+            .create_async()
+            .await;
+
+        let project_create = server
+            .mock("POST", "/api/v4/projects?")
+            .with_status(200)
+            .with_body(r#"{"full_path": "fuu/bar", "id": 123}"#)
+            .create_async()
+            .await;
+
+        let project_edit = server
+            .mock("PUT", "/api/v4/projects/123?")
+            .with_status(200)
+            .with_body(r#"{"id": 123}"#)
+            .create_async()
+            .await;
+
+        let downstream = GitLabDownstream {
+            downstream_visibility: gitlab::api::common::VisibilityLevel::Public,
+            token_source: TokenSource::Token("gplat-FAKE".to_string()),
+            git_url: Url::parse(&server.url()).unwrap(),
+            insecure: true,
+        };
+
+        downstream
+            .prepare_repo(
+                &comms::LorryPath::new(String::from("fuu/bar")),
+                downstream::RepoMetadata {
+                    head: Some(String::from("main")),
+                    description: Some(String::from("some really great repo")),
+                },
+            )
+            .await
+            .unwrap();
+
+        login.assert();
+        project.assert();
+        group_get.assert();
+        group_create.assert();
+        branch_create_main.assert();
+        project_create.assert();
+        project_edit.assert();
+    }
+
+    #[tokio::test]
+    pub async fn prepare_repo_2_groups_with_1_missing() {
+        let mut server = Server::new_async().await;
+
+        let login = server
+            .mock("GET", "/api/v4/user?")
+            .with_status(200)
+            .create_async()
+            .await;
+
+        let project = server
+            .mock("GET", "/api/v4/projects/alice%2Fbob%2Ffuu?")
+            .with_status(404)
+            .expect(2)
+            .with_body(r#"{"message": "404 Project Not Found"}"#)
+            .create_async()
+            .await;
+
+        let group_get_alice = server
+            .mock("GET", "/api/v4/groups/alice?")
+            .with_status(200)
+            .with_body(r#"{"id": 1, "full_path": "alice"}"#)
+            .create_async()
+            .await;
+
+        let group_get_alice_bob = server
+            .mock("GET", "/api/v4/groups/alice%2Fbob?")
+            .with_status(404)
+            .with_body(r#"{"message": "404 Group Not Found"}"#)
+            .create_async()
+            .await;
+
+        let group_create = server
+            .mock("POST", "/api/v4/groups?")
+            .with_status(200)
+            .with_body(r#"{"full_path": "alice/bob", "id": 2}"#)
+            .create_async()
+            .await;
+
+        let branch_create_main = server
+            .mock(
+                "POST",
+                "/api/v4/projects/alice%2Fbob%2Ffuu/repository/branches?",
+            )
+            .with_status(200)
+            .with_body(r#"{"branch": "main"}"#)
+            .create_async()
+            .await;
+
+        let project_create = server
+            .mock("POST", "/api/v4/projects?")
+            .with_status(200)
+            .with_body(r#"{"full_path": "alice/bob/fuu", "id": 3}"#)
+            .create_async()
+            .await;
+
+        let project_edit = server
+            .mock("PUT", "/api/v4/projects/3?")
+            .with_status(200)
+            .with_body(r#"{"id": 3}"#)
+            .create_async()
+            .await;
+
+        let downstream = GitLabDownstream {
+            downstream_visibility: gitlab::api::common::VisibilityLevel::Public,
+            token_source: TokenSource::Token("gplat-FAKE".to_string()),
+            git_url: Url::parse(&server.url()).unwrap(),
+            insecure: true,
+        };
+
+        downstream
+            .prepare_repo(
+                &comms::LorryPath::new(String::from("alice/bob/fuu")),
+                downstream::RepoMetadata {
+                    head: Some(String::from("main")),
+                    description: Some(String::from("some really great repo")),
+                },
+            )
+            .await
+            .unwrap();
+
+        login.assert();
+        project.assert();
+        group_get_alice.assert();
+        group_get_alice_bob.assert();
+        group_create.assert();
+        branch_create_main.assert();
+        project_create.assert();
+        project_edit.assert();
     }
 }
