@@ -564,4 +564,175 @@ mod tests {
 
         project.assert()
     }
+
+    #[tokio::test]
+    pub async fn prepare_repo_missing() {
+        let mut server = Server::new_async().await;
+
+        let login = server
+            .mock("GET", "/api/v4/user?")
+            .with_status(200)
+            .create_async()
+            .await;
+
+        let project = server
+            .mock("GET", "/api/v4/projects/fuu%2Fbar?")
+            .with_status(404)
+            .expect(2)
+            .with_body(r#"{"message": "404 Project Not Found"}"#)
+            .create_async()
+            .await;
+
+        let group_get = server
+            .mock("GET", "/api/v4/groups/fuu?")
+            .with_status(404)
+            .with_body(r#"{"message": "404 Group Not Found"}"#)
+            .create_async()
+            .await;
+
+        let group_create = server
+            .mock("POST", "/api/v4/groups?")
+            .with_status(200)
+            .with_body(r#"{"id": 123, "full_path": "fuu"}"#)
+            .create_async()
+            .await;
+
+        let branch_create_main = server
+            .mock("POST", "/api/v4/projects/fuu%2Fbar/repository/branches?")
+            .with_status(200)
+            .with_body(r#"{"branch": "main"}"#)
+            .create_async()
+            .await;
+
+        let project_create = server
+            .mock("POST", "/api/v4/projects?")
+            .with_status(200)
+            .with_body(r#"{"full_path": "fuu/bar", "id": 123}"#)
+            .create_async()
+            .await;
+
+        let project_edit = server
+            .mock("PUT", "/api/v4/projects/123?")
+            .with_status(200)
+            .with_body(r#"{"id": 123}"#)
+            .create_async()
+            .await;
+
+        let downstream = GitLabDownstream {
+            downstream_visibility: gitlab::api::common::VisibilityLevel::Public,
+            token_source: TokenSource::Token("gplat-FAKE".to_string()),
+            git_url: Url::parse(&server.url()).unwrap(),
+            insecure: true,
+        };
+
+        downstream
+            .prepare_repo(
+                &comms::LorryPath::new(String::from("fuu/bar")),
+                downstream::RepoMetadata {
+                    head: Some(String::from("main")),
+                    description: Some(String::from("some really great repo")),
+                },
+            )
+            .await
+            .unwrap();
+
+        login.assert();
+        project.assert();
+        group_get.assert();
+        group_create.assert();
+        branch_create_main.assert();
+        project_create.assert();
+        project_edit.assert();
+    }
+
+    #[tokio::test]
+    pub async fn prepare_repo_2_groups_with_1_missing() {
+        let mut server = Server::new_async().await;
+
+        let login = server
+            .mock("GET", "/api/v4/user?")
+            .with_status(200)
+            .create_async()
+            .await;
+
+        let project = server
+            .mock("GET", "/api/v4/projects/alice%2Fbob%2Ffuu?")
+            .with_status(404)
+            .expect(2)
+            .with_body(r#"{"message": "404 Project Not Found"}"#)
+            .create_async()
+            .await;
+
+        let group_get_alice = server
+            .mock("GET", "/api/v4/groups/alice?")
+            .with_status(200)
+            .with_body(r#"{"id": 1, "full_path": "alice"}"#)
+            .create_async()
+            .await;
+
+        let group_get_alice_bob = server
+            .mock("GET", "/api/v4/groups/alice%2Fbob?")
+            .with_status(404)
+            .with_body(r#"{"message": "404 Group Not Found"}"#)
+            .create_async()
+            .await;
+
+        let group_create = server
+            .mock("POST", "/api/v4/groups?")
+            .with_status(200)
+            .with_body(r#"{"full_path": "alice/bob", "id": 2}"#)
+            .create_async()
+            .await;
+
+        let branch_create_main = server
+            .mock(
+                "POST",
+                "/api/v4/projects/alice%2Fbob%2Ffuu/repository/branches?",
+            )
+            .with_status(200)
+            .with_body(r#"{"branch": "main"}"#)
+            .create_async()
+            .await;
+
+        let project_create = server
+            .mock("POST", "/api/v4/projects?")
+            .with_status(200)
+            .with_body(r#"{"full_path": "alice/bob/fuu", "id": 3}"#)
+            .create_async()
+            .await;
+
+        let project_edit = server
+            .mock("PUT", "/api/v4/projects/3?")
+            .with_status(200)
+            .with_body(r#"{"id": 3}"#)
+            .create_async()
+            .await;
+
+        let downstream = GitLabDownstream {
+            downstream_visibility: gitlab::api::common::VisibilityLevel::Public,
+            token_source: TokenSource::Token("gplat-FAKE".to_string()),
+            git_url: Url::parse(&server.url()).unwrap(),
+            insecure: true,
+        };
+
+        downstream
+            .prepare_repo(
+                &comms::LorryPath::new(String::from("alice/bob/fuu")),
+                downstream::RepoMetadata {
+                    head: Some(String::from("main")),
+                    description: Some(String::from("some really great repo")),
+                },
+            )
+            .await
+            .unwrap();
+
+        login.assert();
+        project.assert();
+        group_get_alice.assert();
+        group_get_alice_bob.assert();
+        group_create.assert();
+        branch_create_main.assert();
+        project_create.assert();
+        project_edit.assert();
+    }
 }
