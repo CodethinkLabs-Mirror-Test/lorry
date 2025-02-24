@@ -81,7 +81,8 @@ mr-container:
     - podman push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
   needs: ["cargo-build"]
   when: manual
-  <<: *rules-all
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 # Build a tagged container on a new version
 release-container:
