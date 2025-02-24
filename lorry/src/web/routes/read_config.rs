@@ -25,6 +25,8 @@ pub struct Spec<'a> {
 pub(crate) async fn handle_get_config(
     State(state): State<ControllerState>,
 ) -> Result<Spec<'static>, WebError> {
+    // BUG: The database should be queried instead since that's the active
+    // configuration that is being used.
     let configs = resolve(&state.app_settings.configuration_directory)
         .map_err(|e| WebError::Message(e.to_string()))?;
     let resolved = to_string(&configs).unwrap();

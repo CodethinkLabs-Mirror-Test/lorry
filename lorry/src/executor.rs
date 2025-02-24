@@ -41,10 +41,10 @@ impl Executor for DefaultExecutor {
         // Use the workerlib to setup a workspace
         let workspace =
             workerlib::workspace::Workspace::new(&absolute_working_area, &params.job.lorry_name);
-        workspace.init_if_missing(matches!(
-            params.job.lorry_spec,
-            workerlib::LorrySpec::RawFiles(_)
-        ))?;
+        workspace.init_if_missing(
+            matches!(params.job.lorry_spec, workerlib::LorrySpec::RawFiles(_)),
+            true,
+        )?;
         tracing::info!("workspace initialized: {:?}", workspace);
         let lorry_name = &params.job.lorry_name;
         // Use workerlib to do the mirroring

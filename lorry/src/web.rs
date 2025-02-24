@@ -47,6 +47,8 @@ pub struct ControllerComponents {
 ///
 /// Note this is not a configuration of the mirrors; rather, it is the data
 /// necessary to fetch the mirroring configuration later.
+/// TODO: This should be moved into the top-level crate since it doesn't only
+/// configure the web interface.
 #[derive(Clone, Debug)]
 pub struct ControllerSettings {
     /// Representation of some connection to the host of the downstream git
@@ -60,18 +62,9 @@ pub struct ControllerSettings {
     // when needed. Is this the best practice to follow?
     pub downstream: Downstream,
 
-    /// When the server updates its configuration, it does so by mirroring the
-    /// config repository into this folder.
+    /// Path to where configuration files are stored, either a cloned
+    /// repository or a path on the file system.
     pub configuration_directory: PathBuf,
-
-    /// If provided the configuration will be cloned from the URL into the
-    /// configuration_directory otherwise lorry configuration will be read
-    /// directly from the configuration_directory.
-    pub confgit_url: Option<String>,
-
-    /// Inspect the branch with this name when pulling in `confgit_url` for
-    /// configuration files.
-    pub confgit_branch: String,
 
     /// Hostname of this system as resolved at startup
     pub hostname: String,

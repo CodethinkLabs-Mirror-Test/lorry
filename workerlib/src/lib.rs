@@ -4,7 +4,7 @@
 
 mod arguments;
 mod download;
-mod fetch;
+pub mod fetch;
 mod importer;
 mod push;
 pub mod redact;
@@ -639,7 +639,7 @@ mod test {
         let repos_downstream_dir = test_dir.path().join("repos_downstream");
         let test_workspace =
             Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
-        test_workspace.init_if_missing(false).unwrap();
+        test_workspace.init_if_missing(false, true).unwrap();
         // Upstream server
         let upstream_address =
             spawn_test_server(repos_upstream_dir.as_path(), &[upstream_repo.clone()])
@@ -652,7 +652,7 @@ mod test {
                 .unwrap();
 
         let workspace = Workspace::new(mirror_workspace_dir.as_path(), "test-repo");
-        workspace.init_if_missing(false).unwrap();
+        workspace.init_if_missing(false, true).unwrap();
 
         try_mirror(
             &LorrySpec::Git(SingleLorry {
