@@ -70,7 +70,7 @@ pages:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-# TODO: since our e2e tests no longer need container images every MR, maybe this can be removed
+# If desired toggle that a container be built as part of an MR for manual testing
 mr-container:
   stage: container
   image: $CI_IMAGE
@@ -80,8 +80,8 @@ mr-container:
     - podman build --pull -t "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" .
     - podman push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
   needs: ["cargo-build"]
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  when: manual
+  <<: *rules-all
 
 # Build a tagged container on a new version
 release-container:
