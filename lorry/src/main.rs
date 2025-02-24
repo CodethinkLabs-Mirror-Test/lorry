@@ -451,6 +451,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         if let Some(username) = smtp_config.username {
             notifier = notifier.credentials(&username, &smtp_config.password.unwrap());
         }
+        if let Some(threshold) = config.alert_threshold {
+            notifier = notifier.alert_threshold(threshold);
+        }
         let notifier = notifier.build()?;
         let notifier = DbNotifier(db.clone(), notifier);
         // FIXME: Wire in shutdown
