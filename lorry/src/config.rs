@@ -39,11 +39,12 @@ pub enum CloneEngine {
     Libgit2,
 }
 
-#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[derive(Default, Deserialize, Debug, Clone, PartialEq)]
 pub enum HttpVersion {
+    #[default]
     #[serde(rename = "HTTP/1.1")]
     V1,
-    #[serde(other)]
+    #[serde(rename = "HTTP/2")]
     V2,
 }
 
@@ -243,8 +244,7 @@ pub struct Configuration {
 
     pub smtp: Option<Smtp>,
     pub alert_groups: Option<Vec<AlertGroup>>,
-
-    pub http_version: Option<HttpVersion>,
+    pub http_version: HttpVersion,
 }
 
 // Default configuration values
@@ -277,7 +277,7 @@ impl Default for Configuration {
             namespace_depth: 4,
             smtp: None,
             alert_groups: None,
-            http_version: None,
+            http_version: HttpVersion::V1,
         }
     }
 }
@@ -317,10 +317,6 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
         cfg.askpass_program = program
     } else {
         cfg.askpass_program = std::path::absolute(cfg.askpass_program.as_path())?;
-    }
-
-    if let Some(version) = cfg.http_version {
-        cfg.http_version = Some(version);
     }
 
     // Set the absolute path to the credentials file
@@ -402,7 +398,6 @@ mod tests {
             log-level = "debug"
             gitlab-private-token = "super-secret-token"
             username = "oauth2"
-            http-version = "HTTP/1.1"
         "#;
 
         let config = load_str(config).unwrap();
@@ -420,7 +415,7 @@ mod tests {
         assert_eq!(config.confgit_branch, "hi/im/a/branch".to_string());
         assert_eq!(config.port, 20);
         assert_eq!(config.log_level, Level::DEBUG);
-        assert_eq!(config.http_version, Some(HttpVersion::V1));
+        assert_eq!(config.http_version, HttpVersion::V1);
     }
 
     #[test]

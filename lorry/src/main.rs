@@ -299,17 +299,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let config_src = load_confgit_source(&config)?;
-
-    let mut http_version: Option<String> = None;
-    if let Some(version) = config.http_version {
-        http_version = Some(version.to_string());
-    }
     // Initialize the global git config
     workerlib::git_config::Config(config.git_config_path.clone()).setup(
         &config.email,
         config.n_threads as i64,
         config.insecure,
-        http_version.as_deref(),
+        Some(&config.http_version.to_string()),
         &config.askpass_program,
         config.git_credentials_file.as_deref(),
     )?;
