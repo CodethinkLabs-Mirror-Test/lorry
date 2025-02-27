@@ -1120,6 +1120,7 @@ INSERT INTO warnings (
     /// List all pending notifications
     pub(crate) async fn read_notifications(
         &self,
+        threshold: u32,
     ) -> Result<Vec<models::Notification>, sqlx::Error> {
         let notifications = sqlx::query_as!(
             models::Notification,
@@ -1131,8 +1132,9 @@ INSERT INTO warnings (
                 jobs.status AS "status!: String"
             FROM notifications 
             LEFT JOIN jobs on notifications.last_job = jobs.id
-            WHERE notifications.sent = 0
+            WHERE notifications.sent = 0 AND (notifications.attempt = 0 OR notifications.attempt >= ?)
             "#,
+            threshold
         )
         .fetch_all(&self.0)
         .await?;

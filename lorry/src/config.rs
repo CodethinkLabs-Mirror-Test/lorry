@@ -244,6 +244,8 @@ pub struct Configuration {
 
     pub smtp: Option<Smtp>,
     pub alert_groups: Option<Vec<AlertGroup>>,
+    pub alert_threshold: Option<u32>,
+
     pub http_version: HttpVersion,
 }
 
@@ -277,6 +279,7 @@ impl Default for Configuration {
             namespace_depth: 4,
             smtp: None,
             alert_groups: None,
+            alert_threshold: None,
             http_version: HttpVersion::V1,
         }
     }
