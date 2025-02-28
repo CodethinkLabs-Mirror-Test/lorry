@@ -1,5 +1,5 @@
 statedb = "./db/lorries_local.sqlite"
-working-area = "./workd_git"
+working-area = "./workd_local_git"
 namespace_depth = 4
 log-level = "INFO"
 port = 3000
