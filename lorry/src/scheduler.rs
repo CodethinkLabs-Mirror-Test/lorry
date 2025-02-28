@@ -613,6 +613,7 @@ mod tests {
     use super::*;
     use crate::comms::{JobExitStatus, JobId, LorryPath, TimeStamp};
     use crate::executor::{Executor, Params};
+    use crate::state_db::models::JobKind;
     use async_trait::async_trait;
     use tokio::sync::mpsc::{channel, Sender};
     use tokio::time::sleep;
@@ -674,6 +675,7 @@ mod tests {
                 id: JobId(0),
                 path: LorryPath::new(String::new()),
                 purge_cutoff: TimeStamp(0),
+                job_kind: JobKind::Mirror,
             })
         }
 

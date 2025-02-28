@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::state_db::models::JobKind;
+
 /// The status of a given job; either it is running (or has never been
 /// completed before), or it is completed, with some exit status.
 #[derive(Serialize, Deserialize, PartialEq, Copy, Clone, Debug)]
@@ -34,6 +36,7 @@ pub struct Job {
     pub path: LorryPath,
     // If the working copies were mirrored before this date, delete them
     pub purge_cutoff: TimeStamp,
+    pub job_kind: JobKind,
 }
 
 // Represents the partial file path that identifies a lorry spec; i.e by the

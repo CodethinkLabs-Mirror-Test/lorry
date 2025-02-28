@@ -42,6 +42,7 @@ pub struct Job {
     refs: Vec<(String, bool, String)>,
     n_warnings: usize,
     warnings: Vec<(i64, String, String)>,
+    kind: String,
 }
 
 /// Handle a GET request to `/job/{job-id}`.
@@ -92,5 +93,6 @@ pub(crate) async fn handle_get_job_by_id(
             .iter()
             .map(|r| (r.id, r.warning.name(), r.warning.message()))
             .collect(),
+        kind: job.kind.to_string(),
     })
 }

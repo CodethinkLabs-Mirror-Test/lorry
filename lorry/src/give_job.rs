@@ -34,6 +34,7 @@ pub struct DBRecorder(pub StateDatabase);
 impl Recorder for DBRecorder {
     /// Record the exit status (the [`JobResult`]) of a [`comms::Job`](crate::comms::Job).
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
+        let job_kind = &result.1.job_kind;
         let mut exit_code: i32 = 0;
         let mut output: Option<String> = None;
         let (status, pushrefs, warnings) = match &result.2 {
@@ -75,6 +76,7 @@ impl Recorder for DBRecorder {
                 &result.1.path.to_string(),
                 &output.unwrap_or_default(),
                 &status,
+                job_kind,
                 pushrefs.as_ref(),
                 warnings,
             )
@@ -155,12 +157,14 @@ impl JobAllocator for DBJobAllocator {
     /// back the new job ID.  Create a new [`comms::Job`] with the new job ID and
     /// return it.
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>> {
-        let new_job_id = self
+        let maintenance_window_secs = self.1.maintenance_interval_secs;
+        let (new_job_id, job_kind) = self
             .0
             .issue(
                 &entry.path.to_string(),
                 &self.1.hostname,
                 self.1.current_pid,
+                maintenance_window_secs,
             )
             .await
             .map_err(|e| JobGivingError::DBOperationErrorDuringIssue(e, entry.path.clone()))?;
@@ -170,6 +174,7 @@ impl JobAllocator for DBJobAllocator {
             id: comms::JobId(new_job_id),
             path: entry.path.clone(),
             purge_cutoff: entry.purge_from_before,
+            job_kind,
         })
     }
 

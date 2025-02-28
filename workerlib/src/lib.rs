@@ -16,6 +16,8 @@ mod test_server;
 
 pub mod execute;
 pub mod git_config;
+pub mod git_fsck;
+pub mod git_gc;
 pub mod lorry_specs;
 pub mod workspace;
 

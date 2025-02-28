@@ -372,6 +372,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         hostname: resolved_hostname,
         current_pid: std::process::id(),
         namespace_depth: config.namespace_depth,
+        maintenance_interval_secs: config.maintenance_interval_secs,
     };
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
 

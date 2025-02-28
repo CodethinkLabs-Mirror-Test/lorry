@@ -251,8 +251,9 @@ pub struct Configuration {
     pub smtp: Option<Smtp>,
     pub alert_groups: Option<Vec<AlertGroup>>,
     pub alert_threshold: Option<u32>,
-
     pub http_version: HttpVersion,
+    /// Interval at which to run Git maintenance jobs (gc and fsck)
+    pub maintenance_interval_secs: u32,
 }
 
 // Default configuration values
@@ -289,6 +290,8 @@ impl Default for Configuration {
             alert_groups: None,
             alert_threshold: None,
             http_version: HttpVersion::V1,
+            // 24 hrs
+            maintenance_interval_secs: 86400,
         }
     }
 }

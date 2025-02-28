@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\nSELECT \n    jobs.id, \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    jobs.output,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE jobs.id = ?\nGROUP BY jobs.id\n",
+  "query": "\nSELECT \n    jobs.id, \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    jobs.output,\n    jobs.kind,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE jobs.id = ?\nGROUP BY jobs.id\n",
   "describe": {
     "columns": [
       {
@@ -39,8 +39,13 @@
         "type_info": "Text"
       },
       {
-        "name": "warnings",
+        "name": "kind",
         "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "warnings",
+        "ordinal": 8,
         "type_info": "Int64"
       }
     ],
@@ -55,8 +60,9 @@
       true,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "f588f24d22bdd4e5a72f607566d9b28809df353199022c205bed32cfda3d4e97"
+  "hash": "4d9a9990ab1c53d5be0af8ce99a3aae0fb6dfced35c98b1fdb32d22ac22d5689"
 }

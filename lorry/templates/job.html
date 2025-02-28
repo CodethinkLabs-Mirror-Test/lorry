@@ -14,6 +14,7 @@
     <li>Id:<code>{{job_id}}</code></li>
     <li>Start Time:<code>{{ started|timestamp }}</code></li>
     <li>Path:<code>{{ path }}</code></li>
+    <li>Kind:<code>{{ kind }}</code></li>
 {%- if let Some(code) = exit_code %}
 <li>Exit Code:<code>{{ code }}</code></li>
 {%- else %}
@@ -23,6 +24,7 @@
 {%- if let Some(output) = output %}
 <code>{{output}}</code>
 {%- endif -%}
+{% if kind == "Mirror" %}
 <h4>Warnings ({{n_warnings}})</h4>
 <table>
     <tr>
@@ -55,4 +57,5 @@
     </tr>
     {% endfor %}
 </table>
+{% endif %}
 {% endblock %}
