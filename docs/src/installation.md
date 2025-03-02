@@ -17,10 +17,6 @@ components are embedded in Lorry's crate dependencies.
 | [libgit2](https://libgit2.org/)    | Used for various repository management  |
 | [sqlite3](https://www.sqlite.org/) | Stateful repository metadata            |
 
-## From Helm
-
-A Helm chart for running Lorry on Kubernetes is available [here](https://gitlab.com/CodethinkLabs/lorry/lorry2/-/tree/main/helm/lorry2)
-
 ## From your Package Manager
 
 ### Arch Linux

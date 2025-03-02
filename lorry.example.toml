@@ -6,7 +6,7 @@ statedb = "./db/lorries.sqlite"
 # downstream Git mirror.
 username = "oauth2"
 
-# Hostname of the downstream mirror and and optional port number. NOTE that
+# Hostname of the downstream mirror and optional port number. NOTE that
 # scheme e.g. https:// should not be included here.
 hostname = "127.0.0.1:9999"
 
@@ -19,7 +19,7 @@ working-area = "./workd"
 # raw-file mirrors.
 maximum-redirects = 1
 
-# Optional URL from with a Lorry configuration can be cloned from and will be
+# Optional URL from which a Lorry configuration can be cloned from and will be
 # updated periodically.
 # confgit-url = "https://my-git-repository.example.org/lorry-config"
 # confgit-url = "http://127.0.0.1:9999/root/config.git"
@@ -81,7 +81,7 @@ sha256sums-required = true
 
 # The number of threads that Lorry will spawn to mirror individual 
 # repositories. It will default to the number of cores available on the 
-# currnetly running system.
+# currently running system.
 # n-threads = 8
 
 # Depth of lorry namespaces to expose via Prometheus metrics
