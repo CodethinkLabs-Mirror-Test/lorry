@@ -2,13 +2,16 @@ use std::path::Path;
 
 use crate::execute::{Command, CommandBuilder};
 
-const DEFAULT_GC_EXPIRY: &str = "5d";
+const DEFAULT_GC_EXPIRY: &str = "1d";
 
 /// Git Garbage Collection
 pub struct Gc<'a> {
     pub config_path: &'a Path,
     /// Earliest date to prune temporary objects from
     pub prune_expiry_date: Option<&'a str>,
+    /// If the --auto flag should be enabled, typically should be false since
+    /// if it is enabled prune is unlikely to be ran frequently.
+    pub auto: bool,
 }
 
 impl CommandBuilder for Gc<'_> {
@@ -20,11 +23,12 @@ impl CommandBuilder for Gc<'_> {
             self.config_path.to_string_lossy().as_ref(),
         )]);
         let expiry = self.prune_expiry_date.unwrap_or(DEFAULT_GC_EXPIRY);
-        cmd.args([
-            "gc",
-            "--quiet",
-            &format!("--prune={}", expiry),
-        ]);
+        let prune_arg = format!("--prune={}", expiry);
+        let mut args = vec!["gc", "--quiet", &prune_arg];
+        if self.auto {
+            args.push("--auto")
+        }
+        cmd.args(args);
         cmd
     }
 }
@@ -44,6 +48,7 @@ mod tests {
         let gc = Gc {
             config_path: Path::new("/dev/null"),
             prune_expiry_date: None,
+            auto: false,
         };
         gc.build(workspace.repository_path().as_path())
             .output()

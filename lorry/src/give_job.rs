@@ -157,7 +157,7 @@ impl JobAllocator for DBJobAllocator {
     /// back the new job ID.  Create a new [`comms::Job`] with the new job ID and
     /// return it.
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>> {
-        let maintenance_window_secs = self.1.maintenance_interval_secs;
+        let maintenance_window_secs = entry.maintenance.as_secs() as u32;
         let (new_job_id, job_kind) = self
             .0
             .issue(

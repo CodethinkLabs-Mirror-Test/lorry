@@ -283,6 +283,7 @@ pub(crate) struct LorryEntry {
     pub last_attempted: comms::TimeStamp,
 
     pub interval: std::time::Duration,
+    pub maintenance: std::time::Duration,
     pub lorry_timeout: std::time::Duration,
     pub last_run_results: comms::JobExitStatus,
     pub last_run_error: Option<String>,
@@ -529,6 +530,7 @@ impl StateDatabase {
                     last_run: comms::TimeStamp(l.last_run),
                     last_attempted: comms::TimeStamp(l.last_attempted),
                     interval: std::time::Duration::from_secs(l.interval as u64),
+                    maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
                     lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
                     last_run_results: l.last_run_exit.into(),
                     last_run_error: l.last_run_error,
@@ -750,6 +752,7 @@ LIMIT 1
                 last_attempted: comms::TimeStamp(l.last_attempted),
                 interval: std::time::Duration::from_secs(l.interval as u64),
                 lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
+                maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
                 last_run_results: l.last_run_exit.into(),
                 last_run_error: l.last_run_error,
                 purge_from_before: comms::TimeStamp(l.purge_from_before),
@@ -811,6 +814,7 @@ WHERE running_job IS NOT NULL;
             last_run: comms::TimeStamp(l.last_run),
             last_attempted: comms::TimeStamp(l.last_attempted),
             interval: std::time::Duration::from_secs(l.interval as u64),
+            maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
             lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
             last_run_results: l.last_run_exit.into(),
             last_run_error: l.last_run_error,
@@ -830,12 +834,15 @@ WHERE running_job IS NOT NULL;
         path: &comms::LorryPath,
         text: &std::collections::BTreeMap<&comms::LorryPath, workerlib::LorrySpec>,
         interval: std::time::Duration,
+        maintenance: std::time::Duration,
         timeout: std::time::Duration,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         let text = serde_yaml::to_string(text).unwrap(); // TODO pass up an error instead
         let now = comms::TimeStamp(chrono::Utc::now().timestamp());
         let interval_secs = interval.as_secs() as i32;
         let timeout_secs = timeout.as_secs() as i32;
+        let maintenance_secs = maintenance.as_secs() as i32;
+        // TODO reduce into one query
         match self.get_lorry_info(path).await {
             Err(_) => sqlx::query!(
                 r#"
@@ -848,9 +855,10 @@ INSERT INTO lorries
     interval,
     lorry_timeout,
     running_job,
-    purge_from_before
+    purge_from_before,
+    maintenance_interval
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 "#,
                 path,
                 text,
@@ -859,13 +867,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 interval_secs,
                 timeout_secs,
                 Option::<i64>::None,
-                now
+                now,
+                maintenance_secs
             ),
             Ok(_) => sqlx::query!(
-                "UPDATE lorries SET text=?, interval=?, lorry_timeout=? WHERE path IS ?",
+                "UPDATE lorries SET text=?, interval=?, lorry_timeout=?, maintenance_interval=? WHERE path IS ?",
                 text,
                 interval_secs,
                 timeout_secs,
+                maintenance_secs,
                 path
             ),
         }
@@ -1028,11 +1038,11 @@ SELECT
 		-- Gc has not been run in the time period
 		WHEN 
 			(SELECT COUNT(*) FROM jobs, window WHERE jobs.path = ? 
-			AND jobs.kind = 'Gc' AND jobs.started > window.seconds) = 0 THEN 'Gc'
+			AND jobs.kind = 'Gc' AND jobs.started >= window.seconds) = 0 THEN 'Gc'
 		-- Fsck has not been run in the time period
 		WHEN 
 			(SELECT COUNT(*) FROM jobs, window WHERE jobs.path = ? 
-			AND jobs.kind = 'Fsck' AND jobs.started > window.seconds) = 0 THEN 'Fsck'
+			AND jobs.kind = 'Fsck' AND jobs.started >= window.seconds) = 0 THEN 'Fsck'
 		-- Both Fsck and Gc have been run, do a regular mirror operation
 		ELSE 'Mirror'
 	END AS kind

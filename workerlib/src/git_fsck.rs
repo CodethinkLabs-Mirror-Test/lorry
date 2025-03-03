@@ -5,6 +5,10 @@ use crate::execute::{Command, CommandBuilder};
 /// Git Fsck Validity Checking
 pub struct Fsck<'a> {
     pub config_path: &'a Path,
+    // Enable the --connectivity-only flag for git-fsck
+    pub connectivity_only: bool,
+    // Enable the --no-danglging flag for git-fsck
+    pub no_dangling: bool,
 }
 
 impl CommandBuilder for Fsck<'_> {
@@ -15,7 +19,14 @@ impl CommandBuilder for Fsck<'_> {
             crate::git_config::GIT_CONFIG_GLOBAL,
             self.config_path.to_string_lossy().as_ref(),
         )]);
-        cmd.args(["fsck", "--no-progress"]);
+        let mut args = vec!["fsck", "--no-progress"];
+        if self.connectivity_only {
+            args.push("--connectivity-only");
+        }
+        if self.no_dangling {
+            args.push("--no-dangling");
+        }
+        cmd.args(args);
         cmd
     }
 }
@@ -34,6 +45,8 @@ mod tests {
         assert!(workspace.init_if_missing(false, true).unwrap());
         let fsck = Fsck {
             config_path: Path::new("/dev/null"),
+            connectivity_only: false,
+            no_dangling: false,
         };
         fsck.build(workspace.repository_path().as_path())
             .output()

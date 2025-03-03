@@ -65,6 +65,7 @@ impl Executor for DefaultExecutor {
                 let cmd = workerlib::git_gc::Gc {
                     config_path,
                     prune_expiry_date: None,
+                    auto: false,
                 };
                 workerlib::execute::execute(&cmd, workspace.repository_path().as_path()).await?;
                 Ok(MirrorStatus::default())
@@ -72,7 +73,11 @@ impl Executor for DefaultExecutor {
             crate::state_db::models::JobKind::Fsck => {
                 tracing::info!("Running git-fsck maintenance task");
                 let config_path = params.mirror_settings.git_config_path.as_path();
-                let cmd = workerlib::git_fsck::Fsck { config_path };
+                let cmd = workerlib::git_fsck::Fsck {
+                    config_path,
+                    connectivity_only: true,
+                    no_dangling: true,
+                };
                 workerlib::execute::execute(&cmd, workspace.repository_path().as_path()).await?;
                 Ok(MirrorStatus::default())
             }

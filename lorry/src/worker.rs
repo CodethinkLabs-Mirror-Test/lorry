@@ -363,6 +363,7 @@ mod tests {
                 last_run: TimeStamp(0),
                 last_attempted: TimeStamp(0),
                 interval: Duration::from_secs(0),
+                maintenance: Duration::from_secs(0),
                 lorry_timeout: Duration::from_secs(10),
                 last_run_results: JobExitStatus::FinishedExitCode(-1),
                 last_run_error: None,

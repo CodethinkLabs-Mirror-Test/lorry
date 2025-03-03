@@ -74,9 +74,6 @@ pub struct ControllerSettings {
 
     /// Depth at which to expose namespaced metrics
     pub namespace_depth: usize,
-
-    /// Maintenance Interval in seconds
-    pub maintenance_interval_secs: u32,
 }
 
 /// Pull together everything that's needed to run the Lorry web UI
