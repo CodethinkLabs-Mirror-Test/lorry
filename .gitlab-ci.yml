@@ -23,6 +23,15 @@ cargo-lint:
     - cargo fmt --check
   <<: *rules-all
 
+docs-config:
+  stage: lint
+  image: $CI_IMAGE
+  script:
+    - PATH="$HOME/ .cargo/bin:$PATH" scripts/sync_config_example.sh
+  allow_failure: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
 cargo-clippy:
   stage: test
   image: $CI_IMAGE

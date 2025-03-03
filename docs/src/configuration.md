@@ -16,7 +16,7 @@ take preference.
 The token used to authenticate for Gitlab's "confgit" source can be specified
 separately if desired. 
 
-```toml
+```toml - Confgit 
 gitlab-private-token = "GPLAT...A"
 gitlab-private-confgit-token = "GPLAT...B"
 ```
@@ -44,7 +44,7 @@ n-threads = 1
 
 An annotated file is provided below.
 
-```toml
+```toml - Annotated Example
 # Path to a SQLite database that is used to schedule mirroring operations and
 # store historical information.
 statedb = "./db/lorries.sqlite"
@@ -96,8 +96,16 @@ sha256sums-required = true
 # Gitlab private token string
 # gitlab-private-token = "GPLAT..."
 
+# Gitlab private token for confgit, will fall back to gitlab-private-token
+# if it is not specified.
+# gitlab-private-confgit-token = "GPLAT..."
+
 # Optional path to a gitlab GPLAT token file
 # gitlab-private-token-file = ".token"
+
+# Optional path to a gitlab GPLAT token file, will fall back to
+# gitlab-private-token-file if not specified
+# gitlab-private-confgit-token-file = ".token"
 
 # If neither gitlab-private-token or gitlab-private-token-file are specified
 # Lorry will attempt to read LORRY_GITLAB_PRIVATE_TOKEN from your environment.
