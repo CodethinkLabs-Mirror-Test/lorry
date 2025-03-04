@@ -71,7 +71,7 @@ sha256sums-required = true
 # git only accepts HTTP/1.1 and HTTP/2. If unspecified, the default http
 # version configuration depends on libcurl. Libgit2 does not support
 # HTTP version configuration.
-# http-version = "HTTP/2"
+http-version = "HTTP/2"
 
 # An optional path to the gitconfig configuration file to use during commands
 # where Lorry shells out to the git binary such as fetch operations when 
