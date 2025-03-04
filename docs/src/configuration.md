@@ -11,6 +11,16 @@ environment variable by setting `LORRY_GITLAB_PRIVATE_TOKEN=gplat-ABC`. If both
 the configuration file and environment are set the environment variable will
 take preference.
 
+### Confgit
+
+The token used to authenticate for Gitlab's "confgit" source can be specified
+separately if desired. 
+
+```toml
+gitlab-private-token = "GPLAT...A"
+gitlab-private-confgit-token = "GPLAT...B"
+```
+
 ## Notes on Threading 
 
 Lorry is a multi-threaded server process that will map blocking git clone

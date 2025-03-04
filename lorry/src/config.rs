@@ -189,6 +189,12 @@ pub struct Configuration {
     #[serde(rename = "gitlab-private-token-file")]
     pub gitlab_private_token_file: Option<PathBuf>,
 
+    #[serde(rename = "gitlab-private-confgit-token")]
+    pub gitlab_private_confgit_token: Option<String>,
+
+    #[serde(rename = "gitlab-private-confgit-token-file")]
+    pub gitlab_private_confgit_token_file: Option<PathBuf>,
+
     /// If enabled non-TLS communication will be prefered (useful for
     /// development or testing purposes only)
     #[serde(rename = "gitlab-insecure-http")]
@@ -264,6 +270,8 @@ impl Default for Configuration {
             visibility: Visibility::default(),
             gitlab_private_token: None,
             gitlab_private_token_file: None,
+            gitlab_private_confgit_token: None,
+            gitlab_private_confgit_token_file: None,
             insecure: bool::default(),
             n_threads: available_parallelism().unwrap().get(),
             username: None,
@@ -298,6 +306,12 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
         cfg.gitlab_private_token = Some(token);
     }
 
+    let gitlab_private_confgit_token = var("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN").ok();
+
+    if let Some(token) = gitlab_private_confgit_token {
+        cfg.gitlab_private_confgit_token = Some(token);
+    }
+
     if cfg.gitlab_private_token.is_none() && cfg.gitlab_private_token_file.is_none() {
         return Err(Error::RequiredValue(
             "gitlab-private-token or gitlab-private-token-file".to_string(),
@@ -310,6 +324,10 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
 
     if let Some(token_file) = cfg.gitlab_private_token_file {
         cfg.gitlab_private_token_file = Some(std::path::absolute(token_file.as_path())?);
+    }
+
+    if let Some(token_file) = cfg.gitlab_private_confgit_token_file {
+        cfg.gitlab_private_confgit_token_file = Some(std::path::absolute(token_file.as_path())?);
     }
 
     // Resolve the absolute path of the global git config file
