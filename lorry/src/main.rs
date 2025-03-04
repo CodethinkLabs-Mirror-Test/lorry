@@ -193,16 +193,27 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
                 Workspace::new(config.working_area.as_path(), read_config::CONFGIT_DIR_NAME);
             workspace.init_if_missing(false, false)?;
             let insecure = if config.insecure { Some(true) } else { None };
+
             Ok(ConfigSource::Remote {
                 repository_path: parsed.path().to_string(),
                 workspace,
                 builder: UrlBuilder {
                     hostname: hostname.to_string(),
                     username: config.username.clone(),
-                    private_token: config.gitlab_private_token.clone(),
-                    token_file: config.gitlab_private_token_file.clone(),
                     port: parsed.port(),
                     insecure,
+                    // Look for confgit specific token then fall back to
+                    // general private token if unspecified.
+                    private_token: config
+                        .gitlab_private_confgit_token
+                        .as_ref()
+                        .or(config.gitlab_private_token.as_ref())
+                        .cloned(),
+                    token_file: config
+                        .gitlab_private_confgit_token_file
+                        .as_ref()
+                        .or(config.gitlab_private_token_file.as_ref())
+                        .cloned(),
                 },
                 global_git_config: config.git_config_path.clone(),
                 branch_name: config.confgit_branch.clone(),
