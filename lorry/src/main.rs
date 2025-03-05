@@ -57,9 +57,12 @@ use read_config::ConfigSource;
 use scheduler::ShutdownHandle;
 use std::error::Error;
 use std::panic::set_hook;
+use std::sync::Arc;
 use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
@@ -167,7 +170,7 @@ async fn init_config(config_src: &ConfigSource, db: &StateDatabase) -> Result<()
 }
 
 /// Gracefully shutdown the axum server when a signal is received
-async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
+async fn graceful_shutdown(trigger: Arc<Notify>) {
     let mut interrupt_future =
         signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
     let mut terminate_future =
@@ -179,7 +182,7 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
     }
 
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");
-    shutdown_func.shutdown().await;
+    trigger.notify_one();
 }
 
 /// Load Lorry's configuration either from a remote or local source
@@ -228,6 +231,10 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
 async fn main() -> Result<(), Box<dyn Error>> {
     // Get command line args
     let args = ControllerCommandLineArguments::parse();
+
+    // Shutdown notifier for functions
+    let notify = Arc::new(Notify::new());
+    let trigger = notify.clone();
 
     // Set a panic hook/handler
     std::panic::set_hook(Box::new(|info| {
@@ -444,6 +451,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         tracker = Some(_tracker);
     };
 
+    tokio::task::spawn(async move {
+        notify.notified().await;
+        shutdown.unwrap().shutdown().await;
+    });
+
     if let Some(smtp_config) = config.smtp {
         let mut notifier = Notifier::builder()
             .endpoint(&smtp_config.endpoint)
@@ -487,7 +499,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let listener = TcpListener::bind(addr).await?;
 
         serve(listener, app.router)
-            .with_graceful_shutdown(graceful_shutdown(shutdown.unwrap()))
+            .with_graceful_shutdown(graceful_shutdown(trigger))
             .await
             .expect("Failed to run server..");
 
