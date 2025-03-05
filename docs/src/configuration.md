@@ -16,7 +16,7 @@ take preference.
 The token used to authenticate for Gitlab's "confgit" source can be specified
 separately if desired. 
 
-```toml
+```toml - Confgit 
 gitlab-private-token = "GPLAT...A"
 gitlab-private-confgit-token = "GPLAT...B"
 ```
@@ -44,7 +44,7 @@ n-threads = 1
 
 An annotated file is provided below.
 
-```toml
+```toml - Annotated Example
 # Path to a SQLite database that is used to schedule mirroring operations and
 # store historical information.
 statedb = "./db/lorries.sqlite"
@@ -69,12 +69,13 @@ maximum-redirects = 1
 # Optional URL from which a Lorry configuration can be cloned from and will be
 # updated periodically.
 # confgit-url = "https://my-git-repository.example.org/lorry-config"
-
+# confgit-url = "http://127.0.0.1:9999/root/config.git"
 # an optional branch to use as part of the remote git configuration
 # If specified Lorry will read its configuration from this directory and 
 # reload it periodically.
-configuration-directory = "./examples/controller"
-
+configuration-directory = "./example"
+# Interval at which the remote confgit source will be updated
+# confgit-update-period = "PT2M"
 # Logging level 
 log-level = "INFO"
 
@@ -90,42 +91,106 @@ gitlab-insecure-http = true
 askpass-program = "./contrib/lorry-askpass"
 
 # If sha256sums are required for all raw file mirrors.
-sha256sums_required = true
+sha256sums-required = true
+
+# Gitlab private token string
+# gitlab-private-token = "GPLAT..."
+
+# Gitlab private token for confgit, will fall back to gitlab-private-token
+# if it is not specified.
+# gitlab-private-confgit-token = "GPLAT..."
+
+# Optional path to a gitlab GPLAT token file
+# gitlab-private-token-file = ".token"
+
+# Optional path to a gitlab GPLAT token file, will fall back to
+# gitlab-private-token-file if not specified
+# gitlab-private-confgit-token-file = ".token"
+
+# If neither gitlab-private-token or gitlab-private-token-file are specified
+# Lorry will attempt to read LORRY_GITLAB_PRIVATE_TOKEN from your environment.
 
 # Username which should be configured for automated commits of Lorry raw-file
 # mirrors. This name will show up in the Git log.
-username = "lorry@example.org"
+# username = "lorry@example.org"
+
+# The version of HTTP Lorry uses when cloning with Git binary. Note that
+# git only accepts HTTP/1.1 and HTTP/2. If unspecified, the default http
+# version configuration depends on libcurl. Libgit2 does not support
+# HTTP version configuration.
+# http-version = "HTTP/2"
 
 # An optional path to the gitconfig configuration file to use during commands
 # where Lorry shells out to the git binary such as fetch operations when 
-# `engine = GitBinary`. Lorry will dynamically modify this file changing settings
-# that are required for its normal operation but will not clobber it.
+# engine = GitBinary. Lorry will dynamically modify this file changing settings
+# that are required for it's normal operation but will not clobber it.
 # git-config-path = "/etc/lorry/.gitconfig"
 
-# This is not a duplicate of `n-threads` below
-#
 # The number of threads that Lorry will spawn to mirror individual 
 # repositories. It will default to the number of cores available on the 
-# currnetly running system.
+# currently running system.
 # n-threads = 8
 
-# git clone related configuration
+# Depth of lorry namespaces to expose via Prometheus metrics
+namespace_depth = 4
+
+# A path to the git [credential file](https://git-scm.com/docs/git-credential-store)
+# that stores passwords in plaintext. This defaults to not having a credential
+# helper
+# git-credentials-file = "./.gitcredentials"
+
+# Git clone related configuration
 [clone]
 
-# The engine to use for cloning (and fetching) operations. this setting can
-# either be gitbinary or libgit2. note that using the git binary for cloning
+# The engine to use for cloning (and fetching) operations. This setting can
+# either be GitBinary or Libgit2. NOTE that using the Git Binary for cloning
 # large repositories has considerably better performance than using the 
 # libgit2 bindings.
-engine = gitbinary
+engine = "GitBinary"
 
-# This is not a duplicate of `n-threads` above
-#
-# The number of threads to use for cloning remote repositories. Note that this
-# setting only effects cloning when `engine = gitbinary` is in use. `libgit2`
-# does not support multi-threaded operations. Due to Lorry being multi-threaded
-# "1" is typically a good setting here because several concurrent clone operations
+# The number of threads to use for cloning remote repositories. NOTE that this
+# settings only effects cloning when the GitBinary is in use. Libgit2 does not
+# support multi-threaded operations. Due to Lorry being multi-threaded "1" is
+# typically a good setting here because several concurrent clone operations
 # can degrade performance considerably.
 n-threads = 1
+
+# Optional configuration for sending SMTP notifications on Failures and Ref
+# errors during mirroring operations. If not configured no notifications will
+# be sent.
+# [smtp]
+# # # STARTTLS enabled SMTP endpoint 
+# endpoint = "127.0.0.1"
+# # # Port used to communicate over SMTP with
+# port = 2525
+# # Supports: None | Starttls | Required
+# # Starttls    # Starttls required
+# # Required    # Connection 100% over TLS
+# # None        # Insecure
+# security = "None"
+# # SMTP Username
+# # username = "lorry"
+# # SMTP Password, if not specified LORRY_SMTP_PASSWORD will be loaded from the
+# # environment of the Lorry process.
+# # password = "supersecure11!"
+# # Base URL used to construct links to a Lorry instance which might be runnning
+# # from behind a reverse proxy. E.g.
+# # https://lorry.production.example.com/jobs/<jobid>
+# # If not specified it will be constructed from Lorry's hostname configuration.
+# base-url = "http://127.0.0.1:3000"
+# # MAIL FROM address used when sending SMTP notifications
+# from-address = "lorry@example.org"
+# # Set threshold of failed runs before a notification is set. This is done to
+# # prevent notification spam of larger configs by allowing n reruns of the
+# # mirror to fail before sending notification. (Default is 3)
+# alert_threshold = 1
+# # Alert Groups allow you to specify alert recipients for particular mirrors,
+# # for example you can assign different individuals or mailing lists 
+# # notifications for certain groups of mirrors.
+# [[alert-groups]]
+# # Send notifications for all mirrors to fuu@example.org
+# recipient = "fuu@example.org"
+# pattern = ".*"
 ```
 
 # Mirror Configuration
