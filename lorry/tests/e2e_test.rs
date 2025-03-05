@@ -45,3 +45,23 @@ async fn test_raw_file_mirror() {
     )
     .await;
 }
+
+#[tokio::test]
+#[ignore = "This is an e2e test, run with --ignored to run it"]
+#[should_panic]
+#[serial]
+async fn test_break_on_http2() {
+    let gitlab_url = "http://localhost:9999/api/v4";
+    let config_file = "./tests/e2e-configs/break_on_http2.toml";
+
+    let project_name = "broken-assets";
+    testutil::check_repository_mirroring(
+        gitlab_url,
+        config_file,
+        project_name,
+        |token| async move {
+            testutil::file_exists(&gitlab_url, &project_name, &token, "lorry-tiny.png").await
+        },
+    )
+    .await;
+}

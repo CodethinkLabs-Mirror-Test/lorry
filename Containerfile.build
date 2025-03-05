@@ -8,7 +8,7 @@ FROM $BASE_BUILD_IMAGE
 
 ARG RUST_TOOLCHAIN_VERSION
 
-RUN yum install -y rustup openssl-devel jq gcc git; \
+RUN yum install -y rustup openssl-devel jq gcc git git-lfs; \
     rustup-init -y --default-toolchain=$RUST_TOOLCHAIN_VERSION;
 
 ENV PATH=/root/.cargo/bin:$PATH

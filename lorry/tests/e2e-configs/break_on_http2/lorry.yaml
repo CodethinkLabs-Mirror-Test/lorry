@@ -1,0 +1,6 @@
+lorry-assets-broken:
+  type: raw-file
+  urls:
+  - destination: .
+    url: https://lorry.software/images/lorry-tiny.png
+    sha256sum: 3a1a7d59eb62f8710a46d86faea9ab9600f948660aed33acd4846658def0ef83
