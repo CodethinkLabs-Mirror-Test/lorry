@@ -21,8 +21,14 @@ use workerlib::execute::{execute, CommandBuilder};
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 use workerlib::workspace::Workspace;
 
-/// The name of the Lorry config file, wherever that may be
-const CONFIG_FILENAME: &str = "lorry-controller.conf";
+/// Lorry will attempt to read any of these file names and load the first one
+/// that returns successfully.
+const CONFIG_FILENAMES: [&str; 4] = [
+    "lorry-controller.conf",
+    "lorry-controller.json",
+    "lorry-controller.yaml",
+    "lorry-controller.yml",
+];
 
 // Path within the working directory where the special Lorry configuration
 // will be stored.
@@ -53,6 +59,8 @@ pub enum ReadConfigError {
     Execute(#[from] workerlib::execute::Error),
     #[error("Failed to construct confgit url: {0}")]
     UrlBuilder(#[from] crate::url_builder::Error),
+    #[error("No valid configuration file found in {0}")]
+    ConfigNotFound(PathBuf),
 }
 
 // TODO: A future optimization should replace git commands here with libgit2
@@ -376,22 +384,32 @@ fn get_valid_lorry_specs(
 /// Attempt to read the top level Lorry configuration files (not the
 /// individual configuration files)
 pub fn read_config_file(configuration_directory: &Path) -> Result<Vec<Config>, ReadConfigError> {
-    let filename = configuration_directory.join(CONFIG_FILENAME);
-    tracing::debug!("Reading configuration file {:?}", filename);
-
-    match std::fs::read_to_string(&filename) {
-        Ok(s) => match serde_yaml::from_str::<Vec<Config>>(&s) {
-            Ok(j) => Ok(j),
-            Err(e) => {
-                tracing::error!("Error parsing config: {}", e);
-                Err(ReadConfigError::SpecParse(filename.to_path_buf(), e))
-            }
-        },
-        Err(e) => {
-            tracing::error!(
-                "There was an error accessing the lorry-controller.conf, is your config repo correctly formed?: {}", e);
-            Err(ReadConfigError::IOError(filename.to_path_buf(), e))
+    tracing::info!(
+        "Trying to read configuration from {:?}",
+        configuration_directory
+    );
+    let loaded = CONFIG_FILENAMES.iter().find_map(|name| {
+        let cfg_path = configuration_directory.join(name);
+        tracing::info!("Trying to read {:?}", cfg_path);
+        if let Ok(content) = std::fs::read_to_string(&cfg_path) {
+            Some((cfg_path, content))
+        } else {
+            None
         }
+    });
+    if let Some((cfg_path, content)) = loaded {
+        match serde_yaml::from_str::<Vec<Config>>(&content) {
+            Ok(items) => Ok(items),
+            Err(err) => {
+                tracing::error!("Error parsing configuration: {}", err);
+                Err(ReadConfigError::SpecParse(cfg_path, err))
+            }
+        }
+    } else {
+        tracing::error!("Failed to load Lorry configuration");
+        Err(ReadConfigError::ConfigNotFound(
+            configuration_directory.to_path_buf(),
+        ))
     }
 }
 
