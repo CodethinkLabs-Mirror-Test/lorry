@@ -142,6 +142,7 @@ where
     pub tracker: Tracker,
 
     pub queue: Queue<JobReady>,
+    pub db_lock: Arc<Mutex<()>>,
 }
 
 /// Implement trait [`JobAllocator`]
@@ -182,10 +183,12 @@ where
                 let result = rx.recv().await.unwrap();
 
                 // Use the DB to issue/create a new job for the Lorry
+                let lock = self.db_lock.lock().await;
                 let job = poller
                     .issue(&lorry)
                     .await
                     .map_err(|e| SchedulerError::Polling(e.to_string()))?;
+                drop(lock);
                 let job_id = job.id;
 
                 // Send the [`comms::Job`](crate::comms::Job) to the worker that just notified us it's ready
@@ -233,6 +236,7 @@ where
     pub results: Receiver<JobResult>,
     pub recorder: Component<T>,
     pub tracker: Tracker,
+    pub db_lock: Arc<Mutex<()>>,
 }
 
 impl<T> FixedRecorder<T>
@@ -251,10 +255,12 @@ where
         loop {
             if let Some(result) = self.results.recv().await {
                 let thread_id = result.0;
+                let lock = self.db_lock.lock().await;
                 recorder
                     .record(&result)
                     .await
                     .map_err(|e| SchedulerError::Recorder(e.to_string()))?;
+                drop(lock);
                 self.tracker.write().unwrap().insert(thread_id, State::Idle);
             } else {
                 tracing::warn!("Results channel has been shutdown");
@@ -442,6 +448,8 @@ impl SchedulerBuilder {
             })
             .collect();
 
+        let lock = Arc::new(Mutex::new(()));
+
         // Return the newly built Scheduler.
         Scheduler {
             tracker: tracker.clone(),
@@ -451,6 +459,7 @@ impl SchedulerBuilder {
                 interval: self.timing.allocator_interval,
                 tracker: tracker.clone(),
                 queue,
+                db_lock: lock.clone(),
             },
             // `recorder.results` holds the receiving end of the
             // `channel::<JobResult>`.  The transmitting end is used in a
@@ -459,6 +468,7 @@ impl SchedulerBuilder {
                 recorder: Arc::new(Mutex::new(Box::new(recorder))),
                 results: result_rx,
                 tracker: tracker.clone(),
+                db_lock: lock.clone(),
             },
             config_reader: config_reader.map(|config_reader| IntervalConfigReader {
                 config_reader: Arc::new(Mutex::new(Box::new(config_reader))),
