@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE lorries SET text=?, interval=?, lorry_timeout=?, maintenance_interval=? WHERE path IS ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "4336f8c3a6efca675a90acc4188a93b0ffed3361ff9873abdef321119b96fce4"
+}

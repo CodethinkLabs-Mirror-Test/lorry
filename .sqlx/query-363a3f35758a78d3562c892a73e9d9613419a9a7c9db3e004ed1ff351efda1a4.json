@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "\nWITH window AS (\n\tSELECT (strftime('%s', 'now') - ?) AS seconds\n)\nSELECT\n\tCASE \n\t\t-- No job has ever been ran\n\t\tWHEN (SELECT COUNT(*) FROM jobs WHERE path = ?) = 0 THEN 'Mirror'\n\t\t-- Gc has not been run in the time period\n\t\tWHEN \n\t\t\t(SELECT COUNT(*) FROM jobs, window WHERE jobs.path = ? \n\t\t\tAND jobs.kind = 'Gc' AND jobs.started >= window.seconds) = 0 THEN 'Gc'\n\t\t-- Fsck has not been run in the time period\n\t\tWHEN \n\t\t\t(SELECT COUNT(*) FROM jobs, window WHERE jobs.path = ? \n\t\t\tAND jobs.kind = 'Fsck' AND jobs.started >= window.seconds) = 0 THEN 'Fsck'\n\t\t-- Both Fsck and Gc have been run, do a regular mirror operation\n\t\tELSE 'Mirror'\n\tEND AS kind\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "363a3f35758a78d3562c892a73e9d9613419a9a7c9db3e004ed1ff351efda1a4"
+}

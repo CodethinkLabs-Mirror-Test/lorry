@@ -153,6 +153,15 @@ pub struct LorryConfig {
         serialize_with = "comms::serialise_duration"
     )]
     pub interval: Duration,
+    /// Controls the interval at which Maitenance jobs are ran for matching
+    /// Lorries. If the duration is not specified than a multiple of
+    /// 10 * Interval is used to run maintenance.
+    #[serde(
+        default,
+        deserialize_with = "comms::deserialise_duration_option",
+        serialize_with = "comms::serialise_duration_option"
+    )]
+    pub maintenance: Option<Duration>,
 
     // TODO is this value even used anywhere?
     // If not, we should drop it from the DB too
@@ -187,6 +196,7 @@ impl Default for LorryConfig {
         Self {
             interval: std::time::Duration::from_secs(secs_in_day),
             timeout: std::time::Duration::from_secs(secs_in_day),
+            maintenance: None,
             prefix: String::default(),
             globs: Vec::default(),
             lfs: Option::default(),
@@ -235,10 +245,10 @@ pub struct DBConfigReader {
 impl DBConfigReader {
     async fn add_matching_lorries_to_statedb(
         &self,
-        l: LorryConfig,
+        config: LorryConfig,
     ) -> Result<std::collections::HashSet<super::comms::LorryPath>, ReadConfigError> {
         let config_dir = self.config.path();
-        let (filenames, errors): (Vec<_>, Vec<_>) = l
+        let (filenames, errors): (Vec<_>, Vec<_>) = config
             .globs
             .into_iter()
             .map(|i| config_dir.join(i))
@@ -252,16 +262,20 @@ impl DBConfigReader {
         let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
 
         // TODO sort `filenames` rather than just iterating over it. Then again, is that strictly necessary?
-        let mut lorry_specs = read_spec_files(filenames, l.lfs)?;
+        let mut lorry_specs = read_spec_files(filenames, config.lfs)?;
 
         tracing::debug!("read lorry specs: {:?}", lorry_specs);
 
         // TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
         lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
 
-        let interval = l.interval;
-        let timeout = l.timeout;
-        let prefix = &l.prefix;
+        let interval = config.interval;
+        // If the maintenance interval is not specified in the Lorry config
+        // run fsck and gc roughly every 170 mirror opperations which would
+        // be roughly every week on an hourly interval.
+        let maintenance = config.maintenance.unwrap_or(interval * 170);
+        let timeout = config.timeout;
+        let prefix = &config.prefix;
         let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
             let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
 
@@ -269,7 +283,7 @@ impl DBConfigReader {
             b.insert(&path, obj);
             let spec = b;
             self.db
-                .add_to_lorries(&path, &spec, interval, timeout)
+                .add_to_lorries(&path, &spec, interval, maintenance, timeout)
                 .await?;
             Ok::<_, ReadConfigError>(path)
         });

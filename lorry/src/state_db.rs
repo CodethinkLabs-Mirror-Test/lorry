@@ -4,6 +4,7 @@
 
 use crate::comms;
 use crate::web::routes::list_jobs;
+use models::JobKind;
 use serde::Deserialize;
 use sqlx::{
     migrate::MigrateDatabase,
@@ -34,6 +35,7 @@ impl Deref for StateDatabase {
 
 /// Models suitable for serialization in the UI
 pub mod models {
+    use serde::{Deserialize, Serialize};
     use std::fmt::Display;
     use std::time::{SystemTime, UNIX_EPOCH};
     use workerlib::PushRefs;
@@ -136,6 +138,39 @@ pub mod models {
         }
     }
 
+    /// Different operations that are performed against mirrors
+    #[derive(Serialize, Deserialize, Default, Debug, Clone)]
+    pub enum JobKind {
+        /// Mirroring of a an upstream Git repository
+        #[default]
+        Mirror,
+        /// Git garbage collection and pruning
+        Gc,
+        /// Git fsck checking
+        Fsck,
+    }
+
+    impl Display for JobKind {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                JobKind::Mirror => f.write_str("Mirror"),
+                JobKind::Gc => f.write_str("Gc"),
+                JobKind::Fsck => f.write_str("Fsck"),
+            }
+        }
+    }
+
+    impl From<String> for JobKind {
+        fn from(value: String) -> Self {
+            match value.as_str() {
+                "Mirror" => JobKind::Mirror,
+                "Gc" => JobKind::Gc,
+                "Fsck" => JobKind::Fsck,
+                _ => unreachable!(), // DB CHECK prohibits other text values
+            }
+        }
+    }
+
     #[derive(Debug, Clone)]
     #[allow(dead_code)]
     pub struct Ref {
@@ -175,6 +210,7 @@ pub mod models {
         pub output: Option<String>,
         pub status: JobStatus,
         pub warnings: i64,
+        pub kind: JobKind,
     }
 
     #[derive(Debug, Clone)]
@@ -247,6 +283,7 @@ pub(crate) struct LorryEntry {
     pub last_attempted: comms::TimeStamp,
 
     pub interval: std::time::Duration,
+    pub maintenance: std::time::Duration,
     pub lorry_timeout: std::time::Duration,
     pub last_run_results: comms::JobExitStatus,
     pub last_run_error: Option<String>,
@@ -374,6 +411,7 @@ SELECT
     jobs.ended, 
     jobs.exit, 
     jobs.status,
+    jobs.kind,
     COUNT(warnings.id) as warnings
 FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
 WHERE path = ?
@@ -395,6 +433,7 @@ OFFSET ?
             output: None,
             status: r.status.into(),
             warnings: r.warnings,
+            kind: r.kind.into(),
         })
         .fetch_all(&mut *tx)
         .await?;
@@ -491,6 +530,7 @@ impl StateDatabase {
                     last_run: comms::TimeStamp(l.last_run),
                     last_attempted: comms::TimeStamp(l.last_attempted),
                     interval: std::time::Duration::from_secs(l.interval as u64),
+                    maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
                     lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
                     last_run_results: l.last_run_exit.into(),
                     last_run_error: l.last_run_error,
@@ -562,6 +602,7 @@ SELECT
     jobs.exit, 
     jobs.status,
     jobs.output,
+    jobs.kind,
     COUNT(warnings.id) as warnings
 FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
 WHERE path = ? 
@@ -582,6 +623,7 @@ DESC LIMIT 1
             output: r.output.clone(),
             warnings: r.warnings,
             status: models::JobStatus::from(r.status),
+            kind: models::JobKind::from(r.kind),
         })
     }
 
@@ -673,7 +715,12 @@ GROUP BY ordered.path
 SELECT * FROM lorries 
 WHERE 
     (priority = 1 AND running_job IS NULL)
-    OR (strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval AND running_job IS NULL)
+    OR (
+        strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval 
+        AND running_job IS NULL
+    )
+    -- Always allocate another job after a maintenance task has ran
+    OR last_kind != 'Mirror' AND running_job IS NULL
 ORDER BY
     CASE
         -- priority runs happen asap
@@ -705,6 +752,7 @@ LIMIT 1
                 last_attempted: comms::TimeStamp(l.last_attempted),
                 interval: std::time::Duration::from_secs(l.interval as u64),
                 lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
+                maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
                 last_run_results: l.last_run_exit.into(),
                 last_run_error: l.last_run_error,
                 purge_from_before: comms::TimeStamp(l.purge_from_before),
@@ -766,6 +814,7 @@ WHERE running_job IS NOT NULL;
             last_run: comms::TimeStamp(l.last_run),
             last_attempted: comms::TimeStamp(l.last_attempted),
             interval: std::time::Duration::from_secs(l.interval as u64),
+            maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
             lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
             last_run_results: l.last_run_exit.into(),
             last_run_error: l.last_run_error,
@@ -785,12 +834,15 @@ WHERE running_job IS NOT NULL;
         path: &comms::LorryPath,
         text: &std::collections::BTreeMap<&comms::LorryPath, workerlib::LorrySpec>,
         interval: std::time::Duration,
+        maintenance: std::time::Duration,
         timeout: std::time::Duration,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
         let text = serde_yaml::to_string(text).unwrap(); // TODO pass up an error instead
         let now = comms::TimeStamp(chrono::Utc::now().timestamp());
         let interval_secs = interval.as_secs() as i32;
         let timeout_secs = timeout.as_secs() as i32;
+        let maintenance_secs = maintenance.as_secs() as i32;
+        // TODO reduce into one query
         match self.get_lorry_info(path).await {
             Err(_) => sqlx::query!(
                 r#"
@@ -803,9 +855,10 @@ INSERT INTO lorries
     interval,
     lorry_timeout,
     running_job,
-    purge_from_before
+    purge_from_before,
+    maintenance_interval
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 "#,
                 path,
                 text,
@@ -814,13 +867,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 interval_secs,
                 timeout_secs,
                 Option::<i64>::None,
-                now
+                now,
+                maintenance_secs
             ),
             Ok(_) => sqlx::query!(
-                "UPDATE lorries SET text=?, interval=?, lorry_timeout=? WHERE path IS ?",
+                "UPDATE lorries SET text=?, interval=?, lorry_timeout=?, maintenance_interval=? WHERE path IS ?",
                 text,
                 interval_secs,
                 timeout_secs,
+                maintenance_secs,
                 path
             ),
         }
@@ -910,6 +965,7 @@ SELECT
     jobs.exit, 
     jobs.status,
     jobs.output,
+    jobs.kind,
     COUNT(warnings.id) as warnings
 FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
 WHERE jobs.id = ?
@@ -929,6 +985,7 @@ GROUP BY jobs.id
                 output: r.output,
                 warnings: r.warnings,
                 status: r.status.into(),
+                kind: r.kind.into(),
             })
         })
     }
@@ -962,31 +1019,68 @@ GROUP BY jobs.id
         path: &str,
         hostname: &str,
         process_id: u32,
-    ) -> Result<i64, sqlx::Error> {
+        maintenance_interval_secs: u32,
+    ) -> Result<(i64, JobKind), sqlx::Error> {
         let mut tx = self.0.begin().await?;
-        // FIXME: Eliminiate the kill column
+        // determine if maintenance needs to be performed or if we should
+        // do a regular mirror operation. Maintenance jobs do not consider
+        // the schedule interval and so subsequent operations will be ran
+        // mostly sequentially.
+        let rec = sqlx::query!(
+            r#"
+WITH window AS (
+	SELECT (strftime('%s', 'now') - ?) AS seconds
+)
+SELECT
+	CASE 
+		-- No job has ever been ran
+		WHEN (SELECT COUNT(*) FROM jobs WHERE path = ?) = 0 THEN 'Mirror'
+		-- Gc has not been run in the time period
+		WHEN 
+			(SELECT COUNT(*) FROM jobs, window WHERE jobs.path = ? 
+			AND jobs.kind = 'Gc' AND jobs.started >= window.seconds) = 0 THEN 'Gc'
+		-- Fsck has not been run in the time period
+		WHEN 
+			(SELECT COUNT(*) FROM jobs, window WHERE jobs.path = ? 
+			AND jobs.kind = 'Fsck' AND jobs.started >= window.seconds) = 0 THEN 'Fsck'
+		-- Both Fsck and Gc have been run, do a regular mirror operation
+		ELSE 'Mirror'
+	END AS kind
+        "#,
+            maintenance_interval_secs,
+            path,
+            path,
+            path
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let job_kind = rec
+            .kind
+            .map(models::JobKind::from)
+            .expect("invalid database value for job kind");
+        let job_kind_str = job_kind.to_string();
         let result = sqlx::query!(
             r#"
-
     INSERT INTO jobs (
         host,
         pid,
         started,
         updated,
         path,
-        output
+        kind
     ) VALUES (
         ?,
         ?,
         STRFTIME('%s', 'NOW'), 
         STRFTIME('%s', 'NOW'),
         ?,
-        ''
+        ?
     ) RETURNING id;
             "#,
             hostname,
             process_id,
             path,
+            job_kind_str,
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -1003,7 +1097,7 @@ GROUP BY jobs.id
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(result.id)
+        Ok((result.id, job_kind))
     }
 
     /// Record a job's result status within a transaction after issuing a job
@@ -1016,6 +1110,7 @@ GROUP BY jobs.id
         path: &str,
         output: &str,
         status: &models::JobStatus,
+        kind: &models::JobKind,
         push_refs: Option<&PushRefs>,
         warnings: Option<Vec<workerlib::Warning>>,
     ) -> Result<(), sqlx::Error> {
@@ -1026,6 +1121,8 @@ GROUP BY jobs.id
             .as_ref()
             .map(|warnings| warnings.len())
             .unwrap_or_default() as i64;
+
+        let last_kind = kind.to_string();
 
         sqlx::query!(
             r#"
@@ -1050,7 +1147,8 @@ GROUP BY jobs.id
                     ELSE last_successful_run
                 END,
             last_status = ?,
-            last_warnings = ?
+            last_warnings = ?,
+            last_kind = ?
         WHERE
             path = ?;
 "#,
@@ -1062,6 +1160,7 @@ GROUP BY jobs.id
             is_successful,
             status_str,
             last_warnings,
+            last_kind,
             path,
         )
         .execute(&mut *tx)

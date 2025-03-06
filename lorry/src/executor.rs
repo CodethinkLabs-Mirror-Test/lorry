@@ -47,14 +47,40 @@ impl Executor for DefaultExecutor {
         )?;
         tracing::info!("workspace initialized: {:?}", workspace);
         let lorry_name = &params.job.lorry_name;
-        // Use workerlib to do the mirroring
-        workerlib::try_mirror(
-            &params.job.lorry_spec,
-            lorry_name,
-            params.target_url,
-            &workspace,
-            params.mirror_settings,
-        )
-        .await
+        match params.job.job_kind {
+            crate::state_db::models::JobKind::Mirror => {
+                // Use workerlib to do the mirroring
+                workerlib::try_mirror(
+                    &params.job.lorry_spec,
+                    lorry_name,
+                    params.target_url,
+                    &workspace,
+                    params.mirror_settings,
+                )
+                .await
+            }
+            crate::state_db::models::JobKind::Gc => {
+                tracing::info!("Running git-gc maintenance task");
+                let config_path = params.mirror_settings.git_config_path.as_path();
+                let cmd = workerlib::git_gc::Gc {
+                    config_path,
+                    prune_expiry_date: None,
+                    auto: false,
+                };
+                workerlib::execute::execute(&cmd, workspace.repository_path().as_path()).await?;
+                Ok(MirrorStatus::default())
+            }
+            crate::state_db::models::JobKind::Fsck => {
+                tracing::info!("Running git-fsck maintenance task");
+                let config_path = params.mirror_settings.git_config_path.as_path();
+                let cmd = workerlib::git_fsck::Fsck {
+                    config_path,
+                    connectivity_only: true,
+                    no_dangling: true,
+                };
+                workerlib::execute::execute(&cmd, workspace.repository_path().as_path()).await?;
+                Ok(MirrorStatus::default())
+            }
+        }
     }
 }

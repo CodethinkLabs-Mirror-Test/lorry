@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::state_db::models::JobKind;
+
 /// The status of a given job; either it is running (or has never been
 /// completed before), or it is completed, with some exit status.
 #[derive(Serialize, Deserialize, PartialEq, Copy, Clone, Debug)]
@@ -34,6 +36,7 @@ pub struct Job {
     pub path: LorryPath,
     // If the working copies were mirrored before this date, delete them
     pub purge_cutoff: TimeStamp,
+    pub job_kind: JobKind,
 }
 
 // Represents the partial file path that identifies a lorry spec; i.e by the
@@ -88,9 +91,36 @@ where
 
 /// Custom serialisation so that `std::time::Duration`s are serialsed to
 /// ISO8601 durations (seconds only)
+/// TODO: We should upstream serde support for ISO8601
 pub fn serialise_duration<S>(value: &std::time::Duration, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
     serializer.serialize_str(&format!("PT{}S", value.as_secs()))
+}
+
+/// Same as deserialise_duration but as an Option
+pub fn deserialise_duration_option<'de, D>(
+    deserializer: D,
+) -> Result<Option<std::time::Duration>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let duration: iso8601::Duration = Deserialize::deserialize(deserializer)?;
+    Ok(Some(duration.into()))
+}
+
+/// Same as serialise_duration but as an Option
+pub fn serialise_duration_option<S>(
+    value: &Option<std::time::Duration>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    if let Some(duration) = value {
+        serializer.serialize_str(&format!("PT{}S", duration.as_secs()))
+    } else {
+        serializer.serialize_none()
+    }
 }

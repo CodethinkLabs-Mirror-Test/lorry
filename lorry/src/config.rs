@@ -251,7 +251,6 @@ pub struct Configuration {
     pub smtp: Option<Smtp>,
     pub alert_groups: Option<Vec<AlertGroup>>,
     pub alert_threshold: Option<u32>,
-
     pub http_version: HttpVersion,
 }
 

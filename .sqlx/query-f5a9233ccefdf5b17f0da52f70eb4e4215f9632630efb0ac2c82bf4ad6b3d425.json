@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\nINSERT INTO lorries\n(\n    path,\n    text,\n    last_run,\n    last_attempted,\n    interval,\n    lorry_timeout,\n    running_job,\n    purge_from_before,\n    maintenance_interval\n)\nVALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "f5a9233ccefdf5b17f0da52f70eb4e4215f9632630efb0ac2c82bf4ad6b3d425"
+}

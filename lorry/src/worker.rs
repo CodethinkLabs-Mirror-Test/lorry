@@ -312,7 +312,10 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::comms::{JobExitStatus, LorryPath, TimeStamp};
+    use crate::{
+        comms::{JobExitStatus, LorryPath, TimeStamp},
+        state_db::models::JobKind,
+    };
     use async_trait::async_trait;
     use tokio::sync::mpsc::channel;
     use work_queue::Queue;
@@ -360,6 +363,7 @@ mod tests {
                 last_run: TimeStamp(0),
                 last_attempted: TimeStamp(0),
                 interval: Duration::from_secs(0),
+                maintenance: Duration::from_secs(0),
                 lorry_timeout: Duration::from_secs(10),
                 last_run_results: JobExitStatus::FinishedExitCode(-1),
                 last_run_error: None,
@@ -379,6 +383,7 @@ mod tests {
                 id: JobId(0),
                 path: LorryPath::new(String::new()),
                 purge_cutoff: TimeStamp(0),
+                job_kind: JobKind::Mirror,
             })
             .await
             .unwrap();

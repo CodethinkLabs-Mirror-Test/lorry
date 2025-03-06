@@ -114,6 +114,21 @@ pub fn pretty_job_status<T: Display>(code_str: T) -> Result<String> {
     }
 }
 
+pub fn pretty_job_kind<T: Display>(kind_str: T) -> Result<String> {
+    match kind_str.to_string().as_str() {
+        "Mirror" => Ok(String::from(
+            r#"<span class="badge" style="background-color: DarkBlue">Mirror</span>"#,
+        )),
+        "Gc" => Ok(String::from(
+            r#"<span class="badge" style="background-color: MediumSlateBlue">Gc</span>"#,
+        )),
+        "Fsck" => Ok(String::from(
+            r#"<span class="badge" style="background-color: MediumSlateBlue">Fsck</span>"#,
+        )),
+        _ => unreachable!(), // unreachable due to db contstraints
+    }
+}
+
 pub fn pretty_status<T: Display>(status: T) -> Result<String> {
     match status.to_string().as_str() {
         "Running" => Ok(

@@ -77,6 +77,16 @@
         "name": "last_warnings",
         "ordinal": 14,
         "type_info": "Int64"
+      },
+      {
+        "name": "last_kind",
+        "ordinal": 15,
+        "type_info": "Text"
+      },
+      {
+        "name": "maintenance_interval",
+        "ordinal": 16,
+        "type_info": "Int64"
       }
     ],
     "parameters": {
@@ -95,6 +105,8 @@
       false,
       false,
       true,
+      false,
+      false,
       false,
       false,
       false
