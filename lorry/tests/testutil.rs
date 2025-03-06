@@ -6,19 +6,20 @@ use tokio::sync::Mutex;
 
 const BINARY_PATH: &str = env!("CARGO_BIN_EXE_lorry");
 
-pub fn start_lorry(config_file: &str) -> Arc<Mutex<Child>> {
+pub fn start_lorry(config_file: &str, cwd: &str) -> Arc<Mutex<Child>> {
     Arc::new(Mutex::new(
         Command::new(BINARY_PATH)
             .args(&["--config", config_file])
+            .current_dir(cwd)
             .spawn()
             .expect("Failed to start binary"),
     ))
 }
 
-pub async fn project_exists(gitlab_url: &str, name: &str, token: &str) -> bool {
+pub async fn project_exists(gitlab_url: &str, group: &str, name: &str, token: &str) -> bool {
     let client = reqwest::Client::new();
     let response = client
-        .get(&format!("{}/projects/{}%2F{}", gitlab_url, "lorry", name))
+        .get(&format!("{}/projects/{}%2F{}", gitlab_url, group, name))
         .header("PRIVATE-TOKEN", token)
         .send()
         .await
@@ -27,10 +28,10 @@ pub async fn project_exists(gitlab_url: &str, name: &str, token: &str) -> bool {
     response.status().is_success()
 }
 
-pub async fn delete_project_if_exists(gitlab_url: &str, name: &str, token: &str) {
+pub async fn delete_project_if_exists(gitlab_url: &str, group: &str, name: &str, token: &str) {
     let client = reqwest::Client::new();
     let _ = client
-        .delete(&format!("{}/projects/{}%2F{}", gitlab_url, "lorry", name))
+        .delete(&format!("{}/projects/{}%2F{}", gitlab_url, group, name))
         .header("PRIVATE-TOKEN", token)
         .send()
         .await;
@@ -38,7 +39,8 @@ pub async fn delete_project_if_exists(gitlab_url: &str, name: &str, token: &str)
 
 pub async fn commit_exists(
     gitlab_url: &str,
-    project_name: &str,
+    group: &str,
+    project: &str,
     token: &str,
     commit_id: &str,
 ) -> bool {
@@ -46,7 +48,7 @@ pub async fn commit_exists(
     let response = client
         .get(&format!(
             "{}/projects/{}%2F{}/repository/commits/{}",
-            gitlab_url, "lorry", project_name, commit_id
+            gitlab_url, group, project, commit_id
         ))
         .header("PRIVATE-TOKEN", token)
         .send()
@@ -58,7 +60,8 @@ pub async fn commit_exists(
 
 pub async fn file_exists(
     gitlab_url: &str,
-    project_name: &str,
+    group: &str,
+    project: &str,
     token: &str,
     filename: &str,
 ) -> bool {
@@ -66,7 +69,7 @@ pub async fn file_exists(
     let response = client
         .get(&format!(
             "{}/projects/{}%2F{}/repository/files/{}?ref=main",
-            gitlab_url, "lorry", project_name, filename
+            gitlab_url, group, project, filename
         ))
         .header("PRIVATE-TOKEN", token)
         .send()
@@ -79,7 +82,9 @@ pub async fn file_exists(
 pub async fn check_repository_mirroring<Fut>(
     gitlab_url: &str,
     config_file: &str,
+    group: &str,
     project_name: &str,
+    cwd: &str,
     inner_closure: impl Fn(String) -> Fut,
 ) where
     Fut: Future<Output = bool>,
@@ -88,10 +93,10 @@ pub async fn check_repository_mirroring<Fut>(
         std::env::var("LORRY_GITLAB_PRIVATE_TOKEN").expect("LORRY_GITLAB_PRIVATE_TOKEN not set");
 
     // Cleanup before test
-    delete_project_if_exists(&gitlab_url, &project_name, &token).await;
+    delete_project_if_exists(&gitlab_url, &group, &project_name, &token).await;
 
     // Start binary as background process
-    let child = start_lorry(config_file);
+    let child = start_lorry(config_file, cwd);
 
     // Verify creation with timeout
     let start = Instant::now();
@@ -100,7 +105,7 @@ pub async fn check_repository_mirroring<Fut>(
     let mut commit_present = false;
 
     while Instant::now().duration_since(start) < timeout {
-        if project_exists(&gitlab_url, &project_name, &token).await {
+        if project_exists(&gitlab_url, &group, &project_name, &token).await {
             created = true;
 
             let start_inner = Instant::now();
@@ -119,7 +124,7 @@ pub async fn check_repository_mirroring<Fut>(
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
 
-    let _ = delete_project_if_exists(&gitlab_url, &project_name, &token).await;
+    let _ = delete_project_if_exists(&gitlab_url, &group, &project_name, &token).await;
     let mut child_guard = child.lock().await;
     child_guard.kill().await.expect("Failed to kill process");
 

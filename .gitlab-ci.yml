@@ -136,6 +136,7 @@ e2e-test-podman:
   needs:
     ["cargo-build"]
   script:
+    - mkdir db
     - mkdir lorry/db
     - ./scripts/run_gitlab.sh -ci
     - ./scripts/wait_until_gitlab_is_ready.sh

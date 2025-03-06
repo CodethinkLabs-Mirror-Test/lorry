@@ -139,6 +139,11 @@ namespace_depth = 4
 # helper
 # git-credentials-file = "./.gitcredentials"
 
+# The number of seconds between git maintenance operations.
+# Default = 86400 (1 day). NOTE that this value should always be higher than
+# the longest duration you have between a mirror operation.
+# maintenance-interval-secs = 86400
+
 # Git clone related configuration
 [clone]
 
