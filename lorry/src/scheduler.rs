@@ -289,6 +289,7 @@ where
 {
     pub config_reader: Component<T>,
     pub interval: Duration,
+    pub db_lock: Arc<Mutex<()>>,
 }
 
 impl<T> IntervalConfigReader<T>
@@ -300,10 +301,12 @@ where
         let mut interval = time::interval(self.interval);
         tracing::info!("Initializing config reader");
         loop {
+            let lock = self.db_lock.lock().await;
             config_reader
                 .read()
                 .await
                 .map_err(|e| SchedulerError::Configuration(e.to_string()))?;
+            drop(lock);
             interval.tick().await;
         }
     }
@@ -474,6 +477,7 @@ impl SchedulerBuilder {
             config_reader: config_reader.map(|config_reader| IntervalConfigReader {
                 config_reader: Arc::new(Mutex::new(Box::new(config_reader))),
                 interval: self.timing.config_reader_interval,
+                db_lock: lock.clone(),
             }),
             workers,
         }

@@ -57,9 +57,11 @@ use read_config::ConfigSource;
 use scheduler::ShutdownHandle;
 use std::error::Error;
 use std::panic::set_hook;
+use std::sync::Arc;
 use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::Mutex;
 use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
@@ -405,6 +407,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     config: config_src.clone(),
                 }),
                 interval: config.confgit_update_period.into(),
+                db_lock: Arc::new(Mutex::new(())),
             };
             reader.read().await.expect("Error refreshing configuration");
         });
