@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "\nSELECT \n    jobs.id, \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    jobs.kind,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE path = ?\nGROUP BY jobs.id\nORDER BY jobs.id \nDESC LIMIT ?\nOFFSET ?\n",
+  "query": "\nSELECT \n    jobs.id AS \"id!: i64\", \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    jobs.kind,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE path = ?\nGROUP BY jobs.id\nORDER BY jobs.id \nDESC LIMIT ?\nOFFSET ?\n",
   "describe": {
     "columns": [
       {
-        "name": "id",
+        "name": "id!: i64",
         "ordinal": 0,
         "type_info": "Int64"
       },
@@ -48,7 +48,7 @@
       "Right": 3
     },
     "nullable": [
-      false,
+      true,
       false,
       false,
       true,
@@ -58,5 +58,5 @@
       false
     ]
   },
-  "hash": "5893880a52c96e49bb1f7143dce7e39b6fc8398456a0ed49f2bb03846d3d7869"
+  "hash": "f8db6c43fe39e1b6210d58f5d66c264193ead9e9e4463bab9e4692325e71d947"
 }

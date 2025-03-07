@@ -5,7 +5,7 @@ use std::io::Error as IoError;
 use std::path::Path;
 
 use git2::{Diff, Error as GitError, Repository, RepositoryInitOptions};
-use git_server::Server as GitServer;
+use git_server::{Configuration, Server as GitServer};
 use port_check::free_local_port;
 use tokio::sync::mpsc::channel;
 use url::Url;
@@ -95,12 +95,12 @@ pub async fn spawn_test_server(
     let test_dir_thread = test_dir.to_path_buf();
     let (tx, mut rx) = channel::<bool>(1);
     tokio::task::spawn(async move {
-        let server = GitServer::default()
-            .with_address(&address_thread)
-            .enable_push(true)
-            .with_auth_required(true)
-            .with_workdir(&test_dir_thread)
-            .with_auth(|user, pass| user == USERNAME && pass == PASSWORD);
+        let server = GitServer(Configuration {
+            address: address_thread,
+            delay: None,
+            root: test_dir_thread.to_path_buf(),
+            auth: Some((USERNAME.to_string(), PASSWORD.to_string())),
+        });
         tx.send(true).await.unwrap();
         server.serve().await.unwrap();
     });

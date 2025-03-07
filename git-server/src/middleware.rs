@@ -11,6 +11,7 @@ use axum::{
     Extension,
 };
 use axum_extra::headers::{authorization::Basic, Authorization, Header};
+use rand::Rng;
 
 use crate::Configuration;
 
@@ -30,12 +31,11 @@ pub async fn authorization(
     request: Request,
     next: Next,
 ) -> Response {
-    let is_push_request = request.uri().path().contains("git-receive-pack");
     for (header, value) in request.headers() {
         tracing::debug!("{:?} = {:?}", header, value);
     }
-    if let Some(auth_fn) = &cfg.auth_fn {
-        if let Some(auth_header) = request.headers().iter().find_map(|(header, value)| {
+    if let Some((username, password)) = &cfg.auth {
+        let auth_header = request.headers().iter().find_map(|(header, value)| {
             if header.eq(&AUTHORIZATION) {
                 let auth: Result<Authorization<Basic>, headers::Error> =
                     Authorization::decode(&mut [value.clone()].iter());
@@ -43,22 +43,22 @@ pub async fn authorization(
             } else {
                 None
             }
-        }) {
-            let func = auth_fn.lock().await;
-            if func(auth_header.username(), auth_header.password()) {
-                tracing::debug!("Authentication successful")
-            } else {
-                tracing::warn!("Unauthorized request");
-                return unathorized();
+        });
+        match auth_header {
+            Some(basic) => {
+                if basic.username() == username && basic.password() == password {
+                    tracing::info!("Authentication successful");
+                } else {
+                    return unathorized();
+                }
             }
-        } else {
-            tracing::warn!("Unauthorized request");
-            return unathorized();
+            None => return unathorized(),
         }
-    } else if is_push_request {
-        // authorization not configured
-        tracing::warn!("Unauthorized request");
-        return unathorized();
+    }
+    if let Some((start, end)) = cfg.delay {
+        let sleep_time = rand::rng().random_range(start..end);
+        tracing::info!("Pretending to work for {}s", sleep_time);
+        tokio::time::sleep(std::time::Duration::from_secs(sleep_time)).await;
     }
     next.run(request).await
 }
