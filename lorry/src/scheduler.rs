@@ -160,6 +160,8 @@ where
         let poller = self.poller.lock().await;
         tracing::info!("Initializing job poller");
         loop {
+            // Prevent recorder db access
+            let lock = self.db_lock.lock().await;
             // Get a Lorry if one is ready
             if let Some(lorry) = poller
                 .next()
@@ -183,13 +185,12 @@ where
                 let result = rx.recv().await.unwrap();
 
                 // Use the DB to issue/create a new job for the Lorry
-                let lock = self.db_lock.lock().await;
                 let job = poller
                     .issue(&lorry)
                     .await
                     .map_err(|e| SchedulerError::Polling(e.to_string()))?;
-                drop(lock);
                 let job_id = job.id;
+                drop(lock);
 
                 // Send the [`comms::Job`](crate::comms::Job) to the worker that just notified us it's ready
                 // to run it
@@ -204,9 +205,9 @@ where
                     .write()
                     .unwrap()
                     .insert(result.0, State::Busy((lorry_path.to_string(), job_id)));
-
             // If not ready yet, wait interval length of time
             } else {
+                drop(lock);
                 interval.tick().await;
             }
         }
