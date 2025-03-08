@@ -405,7 +405,7 @@ OFFSET ?
         let jobs = sqlx::query!(
             r#"
 SELECT 
-    jobs.id, 
+    jobs.id AS "id!: i64", 
     jobs.path, 
     jobs.started, 
     jobs.ended, 
