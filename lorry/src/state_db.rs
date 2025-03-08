@@ -708,7 +708,6 @@ GROUP BY ordered.path
     }
 
     /// Return any available job for running or None if there is nothing to do
-    #[tracing::instrument(skip_all)]
     pub(crate) async fn next(&self) -> Result<Option<LorryEntry>, sqlx::Error> {
         let row = sqlx::query!(
             r#"
@@ -1256,5 +1255,153 @@ INSERT INTO warnings (
     pub(crate) async fn check_connection(&self) -> Result<(), sqlx::Error> {
         self.0.acquire().await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test {
+
+    use std::path::Path;
+
+    use tempfile::tempdir;
+    use tracing::Level;
+
+    use super::{models::JobStatus, *};
+
+    #[derive(Default)]
+    struct Job {}
+
+    #[derive(Default)]
+    struct Lorry {
+        pub path: String,
+        pub jobs: Vec<Job>,
+        pub interval: i64,
+    }
+
+    struct FakeParams {
+        pub lorries: Vec<Lorry>,
+    }
+
+    impl Default for FakeParams {
+        fn default() -> Self {
+            FakeParams {
+                lorries: (0..100)
+                    .map(|i| Lorry {
+                        path: format!("test-lorry-{}", i),
+                        interval: 0,
+                        jobs: (0..10).map(|_| Job::default()).collect(),
+                    })
+                    .collect(),
+            }
+        }
+    }
+
+    impl FakeParams {
+        pub async fn populate(&self, db: &StateDatabase) {
+            for lorry_params in self.lorries.iter() {
+                let text = r#"
+raw-assets/lorry-assets:
+  type: raw-file
+  urls:
+  - destination: .
+    url: https://lorry.software/images/lorry-tiny.png
+    sha256sum: 3a1a7d59eb62f8710a46d86faea9ab9600f948660aed33acd4846658def0ef83
+  check-certificates: true
+  gc: null
+"#;
+                sqlx::query!(
+                    r#"
+INSERT INTO lorries
+    (path, text, last_run, last_attempted, interval, lorry_timeout, purge_from_before)
+VALUES (?, ?, 0, 0, ?, 60, -1)
+"#,
+                    lorry_params.path,
+                    text,
+                    lorry_params.interval,
+                )
+                .execute(&db.0)
+                .await
+                .unwrap();
+                // save time with a bulk insert
+                let raw_insert = lorry_params.jobs.iter().fold(String::default(), |mut accm, _| {
+                    accm.push_str(&format!(r#"INSERT INTO jobs (path, host, pid, started) VALUES ('{}', '', -1, -1);"#, &lorry_params.path));
+                    accm
+                });
+                sqlx::raw_sql(&raw_insert).execute(&db.0).await.unwrap();
+            }
+        }
+    }
+
+    // fn setup_logger() {
+    //     tracing_subscriber::fmt()
+    //         .compact()
+    //         .with_line_number(true)
+    //         .with_level(true)
+    //         .with_thread_ids(true)
+    //         .with_max_level(Level::DEBUG)
+    //         .init();
+    // }
+
+    async fn setup_db(workdir: &Path) -> StateDatabase {
+        let db_url = format!("sqlite://{}/test.db", workdir.to_string_lossy());
+        init_and_migrate(&db_url).await.unwrap();
+        StateDatabase::connect(&db_url, false).await.unwrap()
+    }
+
+    async fn run_job(db: &StateDatabase) -> (i64, JobKind) {
+        let next = db.next().await.unwrap();
+        let next = next.unwrap();
+        let path = next.path.to_string();
+        let started = std::time::SystemTime::now();
+        let (id, kind) = db.issue(&path, "", 0, 60).await.unwrap();
+        let elapsed = started.elapsed().unwrap();
+        println!("Query took: {:?}", elapsed);
+        db.record(0, id, &path, "", &JobStatus::Successful, &kind, None, None)
+            .await
+            .unwrap();
+        (id, kind)
+    }
+
+    #[tokio::test]
+    async fn db_next_job() {
+        // setup_logger();
+        let workdir = tempdir().unwrap();
+        let db = setup_db(workdir.path()).await;
+        FakeParams {
+            lorries: vec![Lorry {
+                path: String::from("test"),
+                interval: -1, // jobs run constantly
+                jobs: Vec::default(),
+            }],
+        }
+        .populate(&db)
+        .await;
+        let (_, kind) = run_job(&db).await;
+        assert!(matches!(kind, JobKind::Mirror));
+        let (_, kind) = run_job(&db).await;
+        assert!(matches!(kind, JobKind::Gc));
+        let (_, kind) = run_job(&db).await;
+        assert!(matches!(kind, JobKind::Fsck));
+        let (_, kind) = run_job(&db).await;
+        assert!(matches!(kind, JobKind::Mirror));
+        let (_, kind) = run_job(&db).await;
+        assert!(matches!(kind, JobKind::Mirror));
+    }
+
+    #[tokio::test]
+    async fn db_next_job_10k_jobs() {
+        let workdir = tempdir().unwrap();
+        let db = setup_db(workdir.path()).await;
+        FakeParams {
+            lorries: vec![Lorry {
+                path: String::from("test"),
+                interval: -1, // jobs run constantly
+                jobs: (0..10000).map(|_| Job::default()).collect(),
+            }],
+        }
+        .populate(&db)
+        .await;
+        let (id, _) = run_job(&db).await;
+        assert!(id == 10001);
     }
 }
