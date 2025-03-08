@@ -1,5 +1,5 @@
 variables:
-  SQLX_OFFLINE: "true"
+  SQLX_OFFLINE: "false"
   CI_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/ci:v5-1.84.1"
 
 stages:
