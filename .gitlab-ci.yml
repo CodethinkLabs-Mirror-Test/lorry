@@ -20,6 +20,7 @@ cargo-lint:
   stage: lint
   image: $CI_IMAGE
   script:
+    - scripts/init_db_if_missing.sh
     - cargo fmt --check
   <<: *rules-all
 
@@ -36,6 +37,7 @@ cargo-clippy:
   stage: test
   image: $CI_IMAGE
   script:
+    - scripts/init_db_if_missing.sh
     - cargo clippy -- -Dwarnings
   needs: ["cargo-lint"]
   <<: *rules-all
@@ -44,6 +46,7 @@ cargo-test:
   stage: test
   image: $CI_IMAGE
   script:
+    - scripts/init_db_if_missing.sh
     - cargo test
   needs: ["cargo-lint"]
   <<: *rules-all
@@ -52,6 +55,7 @@ cargo-build:
   stage: test
   image: $CI_IMAGE
   script:
+    - scripts/init_db_if_missing.sh
     - cargo build --release
   needs: ["cargo-test"]
   <<: *rules-all
