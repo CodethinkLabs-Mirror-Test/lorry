@@ -1264,7 +1264,6 @@ mod test {
     use std::path::Path;
 
     use tempfile::tempdir;
-    use tracing::Level;
 
     use super::{models::JobStatus, *};
 
