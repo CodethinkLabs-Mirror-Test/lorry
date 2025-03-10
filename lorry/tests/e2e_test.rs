@@ -84,6 +84,14 @@ async fn test_example() {
                 "19685b1fe3b6cc8f40e479067be56609b13156c0",
             )
             .await
+                && testutil::file_exists(
+                    &gitlab_url,
+                    &group_name,
+                    "lorry-assets",
+                    &token,
+                    "lorry-tiny.png",
+                )
+                .await
         },
     )
     .await;
