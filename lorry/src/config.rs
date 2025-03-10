@@ -17,6 +17,7 @@ use toml::de::Error as SerializationError;
 use tracing::Level;
 
 const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
+const DEFAULT_CONFIG_CONNECTION_TIMEOUT: &str = "PT5S";
 const DEFAULT_CONFIG_REMOTE_BRANCH: &str = "main";
 
 /// A configuration related error
@@ -178,6 +179,9 @@ pub enum ConfigSource {
         /// Frequency at which to poll the remote repository for changes
         #[serde(rename = "update-period")]
         update_period: Duration,
+        /// The timeout period Lorry will attempt to connect to a remote
+        #[serde(rename = "connection-timeout")]
+        connection_timeout: Duration,
     },
 }
 
@@ -220,6 +224,10 @@ pub struct Configuration {
     /// value set here.
     #[deprecated]
     pub confgit_update_period: Option<Duration>,
+
+    #[deprecated]
+    /// The timeout allocated for connecting to Gitlab when using a remote confgit.
+    pub confgit_connection_timeout_secs: Option<Duration>,
 
     /// Path to the state database. If there is no database at this path, one
     /// will be created.
@@ -360,6 +368,7 @@ impl Default for Configuration {
             askpass_program: Path::new("lorry-askpass").to_path_buf(),
             sha256sums_required: None,
             namespace_depth: 4,
+            confgit_connection_timeout_secs: None,
             smtp: None,
             alert_groups: None,
             alert_threshold: None,
@@ -532,6 +541,9 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             update_period: cfg
                 .confgit_update_period
                 .unwrap_or(duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()),
+            connection_timeout: cfg
+                .confgit_connection_timeout_secs
+                .unwrap_or(duration(DEFAULT_CONFIG_CONNECTION_TIMEOUT).unwrap()),
         };
     }
 
@@ -570,6 +582,7 @@ mod tests {
             [downstream]
             kind = "gitlab"
             hostname = "http://localhost:9999"
+            gitlab-private-token = "super-secret-token"
             username = "oauth2"
             insecure-http = false
             private-token = "super-secret-token"
@@ -579,6 +592,7 @@ mod tests {
             url = "/come/git/your/config"
             branch = "hi/im/a/branch"
             update-period = "PT30H"
+            connection-timeout = "PT5S"
         "#;
 
         let raw_config = toml::from_str(config).unwrap();
@@ -594,10 +608,12 @@ mod tests {
                 url,
                 branch,
                 update_period,
+                connection_timeout,
             } => {
                 assert_eq!(url, "/come/git/your/config".to_string());
                 assert_eq!(update_period, "PT30H".parse().unwrap());
                 assert_eq!(branch, "hi/im/a/branch".to_string());
+                assert_eq!(connection_timeout, "PT5S".parse().unwrap());
             }
         }
 

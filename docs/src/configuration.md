@@ -130,6 +130,8 @@ update-period = "PT1M"
 # url = "https://127.0.0.1:9999/root/config.git"
 # Interval at which to check for new updates
 # update-period = "PT1M"
+# Timeout allocated for retrying the connection to a remote confgit
+# connection-timeout = "PT5S"
 # Branch to checkout in your working directory
 # branch = "main"
 

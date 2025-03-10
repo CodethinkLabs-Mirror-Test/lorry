@@ -15,6 +15,7 @@ mod raw_files;
 #[cfg(test)]
 mod test_server;
 
+pub mod backoff;
 pub mod execute;
 pub mod git_config;
 pub mod git_fsck;
