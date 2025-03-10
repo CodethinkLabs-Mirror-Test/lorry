@@ -1,7 +1,7 @@
 //!
 //! Configuration for Lorries (not the Lorry programme)
 //!
-use crate::comms;
+use crate::comms::{self, LorryPath};
 use crate::scheduler::ConfigReader;
 use crate::state_db::StateDatabase;
 use crate::url_builder::UrlBuilder;
@@ -35,8 +35,6 @@ pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
 /// local or remote.
 #[derive(thiserror::Error, Debug)]
 pub enum ReadConfigError {
-    #[error("An error occurred removing unneeded lorries from config")]
-    FailedToRemoveLorries(sqlx::Error),
     #[error("Glob Error: {0}")]
     Glob(#[from] glob::GlobError),
     #[error("Glob Pattern Invalid: {0}")]
@@ -233,6 +231,44 @@ impl ConfigSource {
             } => workspace.repository_path(),
         }
     }
+
+    pub fn resolve(&self) -> Result<Vec<(LorryConfig, LorryPath, String)>, ReadConfigError> {
+        let conf_dir = self.path();
+        let config_obj = read_config_file(conf_dir.as_path())?;
+
+        let mut lorries_to_add: Vec<(LorryConfig, LorryPath, String)> = Vec::new();
+
+        for section in config_obj {
+            let Config::Lorries(section) = section;
+            let (filenames, errors): (Vec<_>, Vec<_>) = section
+                .globs
+                .iter()
+                .map(|i| conf_dir.join(i))
+                .map(|s| glob::glob(s.to_str().expect("Path cannot be globbed over...")))
+                .flat_map(|s| s.expect("globbing failed"))
+                .partition(Result::is_ok);
+            tracing::debug!("filenames: {:?}", filenames);
+            tracing::debug!("failed to read files: {:?}", errors);
+            // File names is safe to unwrap now due to partitioning above
+            let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
+            let mut lorry_specs = read_spec_files(filenames, section.lfs)?;
+            tracing::debug!("read lorry specs: {:?}", lorry_specs);
+            lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
+            let to_add: Vec<(LorryConfig, LorryPath, String)> = lorry_specs
+                .into_iter()
+                .map(|(subpath, obj)| {
+                    let path =
+                        super::comms::LorryPath::new(format!("{}/{}", &section.prefix, subpath));
+                    let spec = BTreeMap::from_iter([(path.to_string(), obj.clone())]);
+                    let serialized = serde_yaml::to_string(&spec).unwrap();
+                    (section.clone(), path.clone(), serialized)
+                })
+                .collect();
+            lorries_to_add.extend(to_add);
+        }
+
+        Ok(lorries_to_add)
+    }
 }
 
 /// ConfigPoller waits for new configuration to be loaded from the remote source
@@ -243,61 +279,6 @@ pub struct DBConfigReader {
 }
 
 impl DBConfigReader {
-    async fn add_matching_lorries_to_statedb(
-        &self,
-        config: LorryConfig,
-    ) -> Result<std::collections::HashSet<super::comms::LorryPath>, ReadConfigError> {
-        let config_dir = self.config.path();
-        let (filenames, errors): (Vec<_>, Vec<_>) = config
-            .globs
-            .into_iter()
-            .map(|i| config_dir.join(i))
-            .map(|s| glob::glob(s.to_str().expect("Path cannot be globbed over...")))
-            .flat_map(|s| s.expect("globbing failed"))
-            .partition(Result::is_ok);
-        tracing::debug!("filenames: {:?}", filenames);
-        tracing::debug!("failed to read files: {:?}", errors);
-
-        // File names is safe to unwrap now due to partitioning above
-        let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
-
-        // TODO sort `filenames` rather than just iterating over it. Then again, is that strictly necessary?
-        let mut lorry_specs = read_spec_files(filenames, config.lfs)?;
-
-        tracing::debug!("read lorry specs: {:?}", lorry_specs);
-
-        // TODO do we actually need to sort lorry_specs? If we don't need to, we can avoid the `collect` call
-        lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
-
-        let interval = config.interval;
-        // If the maintenance interval is not specified in the Lorry config
-        // run fsck and gc roughly every 170 mirror opperations which would
-        // be roughly every week on an hourly interval.
-        let maintenance = config.maintenance.unwrap_or(interval * 170);
-        let timeout = config.timeout;
-        let prefix = &config.prefix;
-        let added_paths = lorry_specs.into_iter().map(|(subpath, obj)| async move {
-            let path = super::comms::LorryPath::new(format!("{}/{}", &prefix, subpath));
-
-            let mut b = std::collections::BTreeMap::new();
-            b.insert(&path, obj);
-            let spec = b;
-            self.db
-                .add_to_lorries(&path, &spec, interval, maintenance, timeout)
-                .await?;
-            Ok::<_, ReadConfigError>(path)
-        });
-
-        let added_paths = futures::future::join_all(added_paths)
-            .await
-            .into_iter()
-            .collect::<Result<Vec<_>, _>>()?;
-
-        Ok(added_paths
-            .into_iter()
-            .collect::<std::collections::HashSet<_>>())
-    }
-
     /// Pull configuration from the remote configuration repository and update configuration based on it.
     pub async fn read_config(&self) -> Result<(), ReadConfigError> {
         match &self.config {
@@ -319,30 +300,13 @@ impl DBConfigReader {
                 .await?;
             }
         };
-        let conf_dir = self.config.path();
-        let config_obj = read_config_file(conf_dir.as_path())?;
-        let lorries_to_remove = self.db.get_lorries_paths().await?;
-        let mut m = std::collections::HashSet::new();
-        for i in lorries_to_remove {
-            m.insert(i);
-        }
-        let mut lorries_to_remove = m;
 
-        for section in config_obj {
-            let Config::Lorries(lorries) = section;
-            let added = self.add_matching_lorries_to_statedb(lorries).await?;
-            lorries_to_remove = &lorries_to_remove - &added;
-        }
-
-        futures::future::join_all(
-            lorries_to_remove
-                .iter()
-                .map(|path| async { self.db.remove_lorry(path).await }),
-        )
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(ReadConfigError::FailedToRemoveLorries)?;
+        let lorries_to_add = self.config.resolve()?;
+        tracing::info!("Resolved {} lorries", lorries_to_add.len());
+        let start = std::time::SystemTime::now();
+        self.db.update_lorries(lorries_to_add.as_slice()).await?;
+        let elapsed = start.elapsed().unwrap();
+        tracing::info!("Lorries took: {:?} to load into the database", elapsed);
         Ok(())
     }
 }
@@ -432,6 +396,7 @@ pub fn read_config_file(configuration_directory: &Path) -> Result<Vec<Config>, R
 }
 
 /// Resolve the global configuration into all its underlying Lorry specs
+/// TODO: Deprecate this in favor of ConfigSource::Resolve
 pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigError> {
     let config = read_config_file(configuration_directory)?;
     let mut results: Vec<(Config, BTreeMap<String, LorrySpec>)> = Vec::with_capacity(config.len());
@@ -498,24 +463,16 @@ async fn update_confgit(
 mod tests {
     use super::*;
     use indoc::indoc;
-    use rand::{distributions::Alphanumeric, thread_rng, Rng};
-    use std::fs::{create_dir_all, remove_dir_all, write};
+    use std::fs::{remove_dir_all, write};
     use std::io::Write;
     use tempfile::NamedTempFile;
 
     #[test]
     fn test_config_resolve() {
-        let test_dir_name: String = thread_rng()
-            .sample_iter(&Alphanumeric)
-            .take(12)
-            .map(char::from)
-            .collect();
-        let test_dir_path = format!("./test-data/{}", test_dir_name);
-        let test_dir = Path::new(&test_dir_path);
+        let test_dir = tempfile::tempdir().unwrap();
+        let test_dir_path = test_dir.path();
 
-        create_dir_all(test_dir).unwrap();
-
-        let git_config_path = test_dir.join("lorry.gitconfig");
+        let git_config_path = test_dir_path.join("lorry.gitconfig");
         let git_config = workerlib::git_config::Config(git_config_path.clone());
         git_config
             .setup(

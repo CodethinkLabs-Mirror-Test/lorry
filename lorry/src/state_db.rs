@@ -2,7 +2,8 @@
 //! Manages the Lorry database
 //!
 
-use crate::comms;
+use crate::comms::{self, LorryPath};
+use crate::read_config::LorryConfig;
 use crate::web::routes::list_jobs;
 use models::JobKind;
 use serde::Deserialize;
@@ -12,6 +13,7 @@ use sqlx::{
     Sqlite, SqlitePool,
 };
 use std::cmp::min;
+use std::collections::HashSet;
 use std::ops::Deref;
 use std::str::FromStr;
 use workerlib::{PushRefs, Warning}; // FIXME: these abstractions leak
@@ -791,24 +793,34 @@ WHERE running_job IS NOT NULL;
         Ok(result.rows_affected())
     }
 
-    /// Add a Lorry to the DB.
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn add_to_lorries(
+    pub(crate) async fn update_lorries(
         &self,
-        path: &comms::LorryPath,
-        text: &std::collections::BTreeMap<&comms::LorryPath, workerlib::LorrySpec>,
-        interval: std::time::Duration,
-        maintenance: std::time::Duration,
-        timeout: std::time::Duration,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        let text = serde_yaml::to_string(text).unwrap();
-        let now = comms::TimeStamp(chrono::Utc::now().timestamp());
-        let interval_secs = interval.as_secs() as i32;
-        let timeout_secs = timeout.as_secs() as i32;
-        let maintenance_secs = maintenance.as_secs() as i32;
+        config: &[(LorryConfig, LorryPath, String)],
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.0.begin().await?;
+        let current_paths = sqlx::query!("SELECT path FROM lorries")
+            .fetch_all(&mut *tx)
+            .await?;
 
-        let update = sqlx::query!(
-            r#"
+        let mut to_remove: HashSet<LorryPath> = HashSet::from_iter(
+            current_paths
+                .into_iter()
+                .map(|record| LorryPath::new(record.path)),
+        );
+
+        for (config, path, text) in config {
+            let now = comms::TimeStamp(chrono::Utc::now().timestamp());
+            let interval_secs = config.interval.as_secs() as i32;
+            let timeout_secs = config.timeout.as_secs() as i32;
+            // If the maintenance interval is not specified in the Lorry config
+            // run fsck and gc roughly every 170 mirror opperations which would
+            // be roughly every week on an hourly interval.
+            let maintenance_secs = config
+                .maintenance
+                .unwrap_or(config.interval * 170)
+                .as_secs() as i32;
+            sqlx::query!(
+                r#"
 INSERT INTO lorries
 (
     path,
@@ -829,54 +841,35 @@ ON CONFLICT (path) DO UPDATE SET
     lorry_timeout = ?,
     maintenance_interval = ?
 "#,
-            path,
-            text,
-            0,
-            0,
-            interval_secs,
-            timeout_secs,
-            Option::<i64>::None,
-            now,
-            maintenance_secs,
-            text,
-            interval_secs,
-            timeout_secs,
-            maintenance_secs,
-        )
-        .execute(&self.0)
-        .await?;
+                path,
+                text,
+                0,
+                0,
+                interval_secs,
+                timeout_secs,
+                Option::<i64>::None,
+                now,
+                maintenance_secs,
+                text,
+                interval_secs,
+                timeout_secs,
+                maintenance_secs,
+            )
+            .execute(&mut *tx)
+            .await?;
+            to_remove.remove(path);
+        }
 
-        Ok(update)
-    }
+        tracing::info!("Deleting {} Unconfigured Lorries", to_remove.len());
 
-    /// Get all lorry paths from the DB
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_lorries_paths(
-        &self,
-    ) -> Result<Vec<super::comms::LorryPath>, sqlx::Error> {
-        sqlx::query!("SELECT path FROM lorries ORDER BY (max(last_attempted, last_run) + interval)")
-            .map(|r| super::comms::LorryPath::new(r.path))
-            .fetch_all(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
-    }
+        for path in to_remove {
+            sqlx::query!("DELETE FROM lorries WHERE path IS ?", path)
+                .execute(&mut *tx)
+                .await?;
+        }
 
-    /// Remove a lorry from the DB using its path
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn remove_lorry(
-        &self,
-        path: &super::comms::LorryPath,
-    ) -> Result<SqliteQueryResult, sqlx::Error> {
-        sqlx::query!("DELETE FROM lorries WHERE path IS ?", path)
-            .execute(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Set the DB to purge all
