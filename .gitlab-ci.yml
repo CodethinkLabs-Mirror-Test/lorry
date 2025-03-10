@@ -23,6 +23,14 @@ cargo-lint:
     - cargo fmt --check
   <<: *rules-all
 
+check-versions:
+  stage: lint
+  image: $CI_IMAGE
+  script:
+    - scripts/sync_package_versions.sh
+  allow_failure: true
+  <<: *rules-all
+
 docs-config:
   stage: lint
   image: $CI_IMAGE
