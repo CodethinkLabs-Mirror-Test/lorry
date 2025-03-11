@@ -6,7 +6,6 @@ use axum::http::Request;
 use axum::middleware::from_fn;
 use axum::routing::{self, MethodFilter};
 use axum::{routing::get, Extension, Router};
-use tokio::sync::Mutex;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 
 mod handler;
@@ -14,61 +13,32 @@ mod middleware;
 pub use handler::Error;
 use tracing::{Level, Span};
 
-pub type AuthFunc = Arc<Mutex<Box<dyn Fn(&str, &str) -> bool + Send + Sync>>>;
-
-#[derive(Default, Clone)]
-struct Configuration {
+#[derive(Clone)]
+pub struct Configuration {
     pub root: PathBuf,
     pub address: String,
-    pub enable_push: bool,
-    pub auth_required: bool,
-    pub auth_fn: Option<AuthFunc>,
+    pub auth: Option<(String, String)>,
+    pub delay: Option<(u64, u64)>,
+}
+
+impl Default for Configuration {
+    fn default() -> Self {
+        Configuration {
+            root: Path::new("repos").to_path_buf(),
+            address: String::from("127.0.0.1:7878"),
+            auth: None,
+            delay: None,
+        }
+    }
 }
 
 /// Lightweight server that wraps git-http-backend to provide access to
 /// git repositories over HTTP. The primary use case of this package is for
 /// use in Lorry integration tests. It may, however, be generally useful.
-#[derive(Default)]
-pub struct Server {
-    config: Configuration,
-}
+pub struct Server(pub Configuration);
 
 impl Server {
-    pub fn with_address(mut self, addr: &str) -> Self {
-        self.config.address = addr.to_string();
-        self
-    }
-
-    pub fn with_workdir(mut self, workdir: &Path) -> Self {
-        self.config.root = workdir.to_path_buf();
-        self
-    }
-
-    pub fn with_auth_required(mut self, required: bool) -> Self {
-        self.config.auth_required = required;
-        self
-    }
-
-    pub fn with_auth<F>(mut self, func: F) -> Self
-    where
-        F: Fn(&str, &str) -> bool + Send + Sync + 'static,
-    {
-        self.config.auth_fn = Some(Arc::new(Mutex::new(Box::new(func))));
-        self
-    }
-
-    pub fn enable_push(mut self, enabled: bool) -> Self {
-        self.config.enable_push = enabled;
-        self
-    }
-
-    /// return the configured address
-    pub fn address(&self) -> String {
-        self.config.address.clone()
-    }
-
     pub async fn serve(&self) -> Result<(), std::io::Error> {
-        tracing::info!("Serving repositories from: {:?}", self.config.root);
         let app = Router::new()
             // git smart http clone
             // /(HEAD|info/refs|objects/info/.*|git-upload-pack).*$
@@ -92,9 +62,9 @@ impl Server {
                     .on_response(DefaultOnResponse::new().level(Level::INFO)),
             )
             .layer(from_fn(middleware::authorization))
-            .layer(Extension(Arc::new(self.config.clone())));
+            .layer(Extension(Arc::new(self.0.clone())));
         // run it
-        let listener = tokio::net::TcpListener::bind(&self.config.address)
+        let listener = tokio::net::TcpListener::bind(&self.0.address)
             .await
             .unwrap();
         println!("listening on {}", listener.local_addr().unwrap());

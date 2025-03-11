@@ -405,7 +405,7 @@ OFFSET ?
         let jobs = sqlx::query!(
             r#"
 SELECT 
-    jobs.id, 
+    jobs.id AS "id!: i64", 
     jobs.path, 
     jobs.started, 
     jobs.ended, 
@@ -791,43 +791,7 @@ WHERE running_job IS NOT NULL;
         Ok(result.rows_affected())
     }
 
-    /// Get a single [`LorryEntry`] using its path
-    #[tracing::instrument(skip_all)]
-    pub(crate) async fn get_lorry_info(
-        &self,
-        path: &comms::LorryPath,
-    ) -> Result<LorryEntry, sqlx::Error> {
-        let l = sqlx::query!("SELECT * FROM lorries WHERE path is ?", path)
-            .fetch_one(&self.0)
-            .await?;
-        // These unwraps should be OK. if the data was uninitilaized in the DB, then it is a program error, not a user error
-        let (name, spec): (String, workerlib::LorrySpec) = workerlib::extract_lorry_specs(l.text)
-            .unwrap()
-            .into_iter()
-            .next()
-            .unwrap(); // Lorry entry should only ever hold ONE lorry spec
-        let ret = LorryEntry {
-            path: comms::LorryPath::new(l.path),
-            name,
-            spec,
-            running_job: l.running_job,
-            last_run: comms::TimeStamp(l.last_run),
-            last_attempted: comms::TimeStamp(l.last_attempted),
-            interval: std::time::Duration::from_secs(l.interval as u64),
-            maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
-            lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
-            last_run_results: l.last_run_exit.into(),
-            last_run_error: l.last_run_error,
-            purge_from_before: comms::TimeStamp(l.purge_from_before),
-            priority: l.priority,
-        };
-        Ok(ret)
-    }
-
     /// Add a Lorry to the DB.
-    ///
-    /// This is called by `read_config::add_matching_lorries_to_statedb()`
-    // TODO maybe these args could be combined into one LorryRow or something?
     #[tracing::instrument(skip_all)]
     pub(crate) async fn add_to_lorries(
         &self,
@@ -837,15 +801,14 @@ WHERE running_job IS NOT NULL;
         maintenance: std::time::Duration,
         timeout: std::time::Duration,
     ) -> Result<SqliteQueryResult, sqlx::Error> {
-        let text = serde_yaml::to_string(text).unwrap(); // TODO pass up an error instead
+        let text = serde_yaml::to_string(text).unwrap();
         let now = comms::TimeStamp(chrono::Utc::now().timestamp());
         let interval_secs = interval.as_secs() as i32;
         let timeout_secs = timeout.as_secs() as i32;
         let maintenance_secs = maintenance.as_secs() as i32;
-        // TODO reduce into one query
-        match self.get_lorry_info(path).await {
-            Err(_) => sqlx::query!(
-                r#"
+
+        let update = sqlx::query!(
+            r#"
 INSERT INTO lorries
 (
     path,
@@ -859,32 +822,31 @@ INSERT INTO lorries
     maintenance_interval
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+
+ON CONFLICT (path) DO UPDATE SET
+    text = ?,
+    interval = ?,
+    lorry_timeout = ?,
+    maintenance_interval = ?
 "#,
-                path,
-                text,
-                0,
-                0,
-                interval_secs,
-                timeout_secs,
-                Option::<i64>::None,
-                now,
-                maintenance_secs
-            ),
-            Ok(_) => sqlx::query!(
-                "UPDATE lorries SET text=?, interval=?, lorry_timeout=?, maintenance_interval=? WHERE path IS ?",
-                text,
-                interval_secs,
-                timeout_secs,
-                maintenance_secs,
-                path
-            ),
-        }
+            path,
+            text,
+            0,
+            0,
+            interval_secs,
+            timeout_secs,
+            Option::<i64>::None,
+            now,
+            maintenance_secs,
+            text,
+            interval_secs,
+            timeout_secs,
+            maintenance_secs,
+        )
         .execute(&self.0)
-        .await
-        .map_err(|e| {
-            tracing::error!("DB operation failed:{}", e);
-            e
-        })
+        .await?;
+
+        Ok(update)
     }
 
     /// Get all lorry paths from the DB

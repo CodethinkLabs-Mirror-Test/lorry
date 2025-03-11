@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\nINSERT INTO lorries\n(\n    path,\n    text,\n    last_run,\n    last_attempted,\n    interval,\n    lorry_timeout,\n    running_job,\n    purge_from_before,\n    maintenance_interval\n)\nVALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n\nON CONFLICT (path) DO UPDATE SET\n    text = ?,\n    interval = ?,\n    lorry_timeout = ?,\n    maintenance_interval = ?\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "023d8da1616bcfdb4c7a4da8346f80e772e6cfda7468b739cb25de7a15a8d4c8"
+}
