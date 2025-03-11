@@ -17,10 +17,10 @@ pub enum FileDownloadError {
         target: PathBuf,
     },
 
-    #[error("Error occurred while setting up REQWEST")]
+    #[error("Error occurred while setting up REQWEST: {source}")]
     CouldNotSetUpDownload { source: reqwest::Error },
 
-    #[error("There was an error during the download itself")]
+    #[error("There was an error during the download itself: {source}")]
     DownloadFailed { source: reqwest::Error },
 
     #[error("Could not convert to synchronous file")]
