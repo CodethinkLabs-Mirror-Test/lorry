@@ -3,65 +3,79 @@ name = "lorry"
 version = "2.1.0"
 edition = "2021"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [[bin]]
 name = "lorry"
 
+[dependencies.gitlab]
+version = "0.1702.0"
+
+[dependencies.lettre]
+version = "0.11.11"
+default-features = false
+features = [
+    "builder", 
+    "hostname",
+    "pool", 
+    "tokio1-rustls-tls", 
+    "rustls-tls", 
+    "smtp-transport"
+]
+
 [dependencies]
-serde = { version = "1.0.160", features = ["derive"] }
+
+workerlib = { path = "../workerlib" }
+
+axum = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+fancy-regex = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_with = { workspace = true }
+serde_yaml = { workspace = true }
+rand = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true } 
+reqwest = { workspace = true }
+url = { workspace = true }
+
+# TODO: Delete me
 anyhow = "1.0.70"
-axum = { version = "0.7.5", features = ["macros"] }
-clap = "4.1.14"
+
 sqlx = { version = "0.7.4", features = [
     "runtime-tokio-native-tls",
     "sqlite",
     "macros",
 ] }
-tokio = { version = "1.27.0", features = ["full"] }
-chrono = { version = "0.4.35", features = ["serde", "now"] }
-tracing = "0.1.37"
-thiserror = "1.0.38"
-tracing-subscriber = {version = "0.3.17", features = ["env-filter", "std"]}
-reqwest = { version = "0.11.16", features = ["json"] }
-url = "2.3.1"
-rand = "0.8.5"
-workerlib = { path = "../workerlib" }
-gethostname = "0.4.2"
-glob = "0.3.1"
-futures = "0.3.28"
-fancy-regex = "0.11.0"
-url-escape = "0.1.1"
-gitlab = "0.1702.0"
-http = "0.2.9"
-async-convert = "1.0.0"
-iso8601 = { version = "0.6.1", features = ["serde"] }
-toml = "0.7.5"
-serde_yaml = "0.9.22"
-prometheus-client = "0.22.1"
-serde_with = "3.6.1"
+
+ansi_term = "0.12.1"
 askama = { version = "0.12.1", features = ["with-axum", "serde"] }
 askama_axum = { version = "0.4.0", features = ["serde-json"] }
-work-queue = "0.1.4"
+async-convert = "1.0.0"
 axum-macros = "0.4.1"
 async-trait = "0.1.80"
 hostname = "0.4.0"
-tokio-util = "0.7.11"
-ansi_term = "0.12.1"
-lettre = { version = "0.11.11", default-features = false, features = ["tokio1-rustls-tls", "rustls-tls", "smtp-transport", "pool", "builder", "hostname"] }
-#opentelemetry = "0.19.0"
-#tracing-opentelemetry = "0.19.0"
-#opentelemetry-jaeger = "0.18.0"
+gethostname = "0.4.2"
+glob = "0.3.1"
+url-escape = "0.1.1"
+http = "0.2.9"
+iso8601 = { version = "0.6.1", features = ["serde"] }
+toml = "0.7.5"
+prometheus-client = "0.22.1"
+work-queue = "0.1.4"
 
 
 [dev-dependencies]
-tempfile = "3.4.0"
 axum-test = "8.0.0"
 indoc = "2.0.5"
 mockito = "1.4.0"
 serial_test = "3.2.0"
+tempfile = { workspace = true }
 
 # We inherit the features from above
-[build-dependencies]
-sqlx = "0.7.4"
-tokio = "1.27"
+# [build-dependencies]
+# sqlx = "0.7.4"
+# tokio = "1.27"
