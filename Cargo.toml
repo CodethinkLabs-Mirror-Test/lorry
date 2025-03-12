@@ -14,7 +14,6 @@ chrono = { version = "0.4.35", features = ["serde", "now"] }
 fancy-regex = "0.13.0"
 futures = "0.3.28"
 futures-util = "0.3.31"
-rand = "0.8.5"
 serde = { version = "1.0.160", features = ["derive"] }
 serde_yaml = "0.9.17"
 serde_with = "3.6.1"

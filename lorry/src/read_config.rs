@@ -498,20 +498,14 @@ async fn update_confgit(
 mod tests {
     use super::*;
     use indoc::indoc;
-    use rand::{distributions::Alphanumeric, thread_rng, Rng};
     use std::fs::{create_dir_all, remove_dir_all, write};
     use std::io::Write;
-    use tempfile::NamedTempFile;
+    use tempfile::{tempdir, NamedTempFile};
 
     #[test]
     fn test_config_resolve() {
-        let test_dir_name: String = thread_rng()
-            .sample_iter(&Alphanumeric)
-            .take(12)
-            .map(char::from)
-            .collect();
-        let test_dir_path = format!("./test-data/{}", test_dir_name);
-        let test_dir = Path::new(&test_dir_path);
+        let tempdir = tempdir().unwrap();
+        let test_dir = tempdir.path();
 
         create_dir_all(test_dir).unwrap();
 
@@ -529,7 +523,7 @@ mod tests {
             .unwrap();
 
         write(
-            Path::new(&test_dir_path).join(Path::new("lorry-controller.conf")),
+            test_dir.join(Path::new("lorry-controller.conf")),
             indoc! {r#"
                 [
                     {
@@ -566,7 +560,7 @@ mod tests {
         .unwrap();
 
         write(
-            Path::new(&test_dir_path).join(Path::new("hello.lorry")),
+            test_dir.join(Path::new("hello.lorry")),
             indoc! {r#"
                 raw-files1:
                     type: raw-file
@@ -578,7 +572,7 @@ mod tests {
         .unwrap();
 
         write(
-            Path::new(&test_dir_path).join(Path::new("world.lorry")),
+            test_dir.join(Path::new("world.lorry")),
             indoc! {r#"
                 raw-files2:
                     type: raw-file
@@ -590,7 +584,7 @@ mod tests {
         .unwrap();
 
         write(
-            Path::new(&test_dir_path).join(Path::new("git.lorry")),
+            test_dir.join(Path::new("git.lorry")),
             indoc! {r#"
                 git_mirror:
                     type: git
@@ -600,7 +594,7 @@ mod tests {
         )
         .unwrap();
 
-        let resolved_config = resolve(Path::new(&test_dir_path)).unwrap();
+        let resolved_config = resolve(test_dir).unwrap();
         assert!(resolved_config.len() == 3);
 
         let first = resolved_config.first().unwrap();
@@ -628,7 +622,7 @@ mod tests {
             _ => panic!("wrong lorry spec type"),
         }
 
-        remove_dir_all(test_dir_path).unwrap()
+        remove_dir_all(test_dir).unwrap()
     }
 
     /// Check that lfs option in single lorry specs takes precedence over the
