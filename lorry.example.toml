@@ -18,15 +18,6 @@ working-area = "./workd"
 # The maximum number of redirections Lorry should follow when resolving 
 # raw-file mirrors.
 maximum-redirects = 1
-
-# Optional URL from which a Lorry configuration can be cloned from and will be
-# updated periodically.
-# confgit-url = "https://my-git-repository.example.org/lorry-config"
-# confgit-url = "http://127.0.0.1:9999/root/config.git"
-# an optional branch to use as part of the remote git configuration
-# If specified Lorry will read its configuration from this directory and 
-# reload it periodically.
-configuration-directory = "./example"
 # Interval at which the remote confgit source will be updated
 # confgit-update-period = "PT2M"
 # Logging level 
@@ -97,9 +88,27 @@ namespace_depth = 4
 # the longest duration you have between a mirror operation.
 # maintenance-interval-secs = 86400
 
+# ConfigSource is the location that Lorry loads configuration files from. It can
+# either be a remote git repository or a directory on your file system
+[config-source]
+# directory | repository
+kind = "local"
+# Path on disk to a directory of Lorry configuyration
+path = "./example"
+# Period at which the configuration will be scanned on disk
+update-period = "PT1M"
+# Or you can specify a Git repository, Lorry will clone the sources into your
+# working directory called $working-dir/__lorry_confgit/git-repository
+# kind = "repository"
+# URL to clone your repository from, it will check out the sources into 
+# url = "https://127.0.0.1:9999/root/config.git"
+# Interval at which to check for new updates
+# update-period = "PT1M"
+# Branch to checkout in your working directory
+# branch = "main"
+
 # Git clone related configuration
 [clone]
-
 # The engine to use for cloning (and fetching) operations. This setting can
 # either be GitBinary or Libgit2. NOTE that using the Git Binary for cloning
 # large repositories has considerably better performance than using the 

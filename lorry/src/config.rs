@@ -17,6 +17,9 @@ use thiserror::Error;
 use toml::de::Error as SerializationError;
 use tracing::Level;
 
+const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
+const DEFAULT_CONFIG_REMOTE_BRANCH: &str = "main";
+
 /// A configuration related error
 #[derive(Error, Debug)]
 pub enum Error {
@@ -128,6 +131,39 @@ pub struct AlertGroup {
     pub pattern: String,
 }
 
+/// Configuration source which can either be a directory on disk or a remote
+/// git repository.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind")]
+#[serde(rename_all = "kebab-case")]
+pub enum ConfigSource {
+    Local {
+        /// Path to load configuration files from
+        path: PathBuf,
+        /// Frequency at which to scan the directory for new configuration
+        #[serde(rename = "update-period")]
+        update_period: Duration,
+    },
+    Repository {
+        /// Remote URL to clone the remote Git repository from
+        url: String,
+        /// Git branch to checkout after updates
+        branch: String,
+        /// Frequency at which to poll the remote repository for changes
+        #[serde(rename = "update-period")]
+        update_period: Duration,
+    },
+}
+
+impl Default for ConfigSource {
+    fn default() -> Self {
+        Self::Local {
+            path: Path::new("config").to_path_buf(),
+            update_period: duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap(),
+        }
+    }
+}
+
 /// Settings for the creating the lorry controller server.
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
@@ -138,15 +174,17 @@ pub struct Configuration {
     /// populated when the `/read_config` endpoint is called. Initially, this
     /// is not read, and the endpoint must be called for controller to read in
     /// the configuration. This includes information about what we want to mirror.
-    pub configuration_directory: PathBuf,
+    #[deprecated]
+    pub configuration_directory: Option<PathBuf>,
 
     /// A URL representing a remote Lorry configuration in a Git repository.
     ///
     /// If the URL is not specified the configuration will be read directly
     /// from configuration_directory.
+    #[deprecated]
     pub confgit_url: Option<String>,
-
-    pub confgit_branch: String,
+    #[deprecated]
+    pub confgit_branch: Option<String>,
 
     /// The period between lorry's attempt to re-read the confgit
     ///
@@ -154,7 +192,8 @@ pub struct Configuration {
     ///
     /// Note, Lorry reads the confgit immediately at startup, regardless of the
     /// value set here.
-    pub confgit_update_period: Duration,
+    #[deprecated]
+    pub confgit_update_period: Option<Duration>,
 
     /// Path to the state database. If there is no database at this path, one
     /// will be created.
@@ -252,16 +291,22 @@ pub struct Configuration {
     pub alert_groups: Option<Vec<AlertGroup>>,
     pub alert_threshold: Option<u32>,
     pub http_version: HttpVersion,
+
+    /// Source to load Lorry configuration from, either a directory or a git
+    /// repository.
+    pub config_source: ConfigSource,
 }
 
 // Default configuration values
 impl Default for Configuration {
+    #[allow(deprecated)]
     fn default() -> Self {
         Configuration {
-            configuration_directory: PathBuf::default(),
+            config_source: ConfigSource::default(),
+            configuration_directory: None,
             confgit_url: None,
-            confgit_branch: String::from("main"),
-            confgit_update_period: duration("PT2M").unwrap(),
+            confgit_branch: None,
+            confgit_update_period: None,
             state_db: String::from("db"),
             log_level: Level::INFO,
             port: 3000,
@@ -293,6 +338,9 @@ impl Default for Configuration {
 }
 
 /// Load up the TOML config
+/// NOTE: tracing is not setup yet at this call, use eprintln instead to log
+/// problems with the config file.
+#[allow(deprecated)]
 fn load_str(config: &str) -> Result<Configuration, Error> {
     // Load the config from the TOML file
     let mut cfg: Configuration = toml::from_str(config)?;
@@ -318,7 +366,7 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
     }
 
     if cfg.gitlab_private_token.is_some() && cfg.gitlab_private_token_file.is_some() {
-        tracing::warn!("both token and token file are set!");
+        eprintln!("both token and token file are set!");
     }
 
     if let Some(token_file) = cfg.gitlab_private_token_file {
@@ -373,6 +421,33 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
         }
     };
 
+    // deprecated config checks
+
+    if let Some(configuration_directory) = &cfg.configuration_directory {
+        eprintln!("configuration-directory is deprecated, use source instead");
+        cfg.config_source = ConfigSource::Local {
+            path: configuration_directory.clone(),
+            update_period: cfg
+                .confgit_update_period
+                .unwrap_or(duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()),
+        }
+    }
+
+    if let Some(confgit_url) = &cfg.confgit_url {
+        eprintln!("confgit-url is deprecated, use source instead");
+        cfg.config_source = ConfigSource::Repository {
+            url: confgit_url.to_string(),
+            branch: cfg
+                .confgit_branch
+                .as_ref()
+                .map(|branch| branch.to_string())
+                .unwrap_or(DEFAULT_CONFIG_REMOTE_BRANCH.to_string()),
+            update_period: cfg
+                .confgit_update_period
+                .unwrap_or(duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()),
+        };
+    }
+
     Ok(cfg)
 }
 
@@ -410,29 +485,37 @@ mod tests {
         let config = r#"
             statedb = "/db/go/here"
             hostname = "http://localhost:9999"
-            configuration-directory = "/config/go/here"
-            confgit-url = "/come/git/your/config"
-            confgit-update-period = "PT30H"
-            confgit-branch = "hi/im/a/branch"
             port = 20
             log-level = "debug"
             gitlab-private-token = "super-secret-token"
             username = "oauth2"
+
+            [config-source]
+            kind = "repository"
+            url = "/come/git/your/config"
+            branch = "hi/im/a/branch"
+            update-period = "PT30H"
         "#;
 
         let config = load_str(config).unwrap();
 
         assert_eq!(config.state_db, "/db/go/here".to_string());
-        assert_eq!(
-            config.configuration_directory,
-            Path::new("/config/go/here").to_path_buf()
-        );
-        assert_eq!(
-            config.confgit_url.unwrap(),
-            "/come/git/your/config".to_string()
-        );
-        assert_eq!(config.confgit_update_period, "PT30H".parse().unwrap());
-        assert_eq!(config.confgit_branch, "hi/im/a/branch".to_string());
+        match config.config_source {
+            ConfigSource::Local {
+                path: _,
+                update_period: _,
+            } => panic!("Wrong config source"),
+            ConfigSource::Repository {
+                url,
+                branch,
+                update_period,
+            } => {
+                assert_eq!(url, "/come/git/your/config".to_string());
+                assert_eq!(update_period, "PT30H".parse().unwrap());
+                assert_eq!(branch, "hi/im/a/branch".to_string());
+            }
+        }
+
         assert_eq!(config.port, 20);
         assert_eq!(config.log_level, Level::DEBUG);
         assert_eq!(config.http_version, HttpVersion::V1);
