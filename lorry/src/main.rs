@@ -186,10 +186,18 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
 
 /// Load Lorry's configuration either from a remote or local source
 fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn Error>> {
-    match &config.confgit_url {
-        Some(confgit_url) => {
+    match &config.config_source {
+        config::ConfigSource::Local {
+            path,
+            update_period: _,
+        } => Ok(ConfigSource::Local(path.to_path_buf())),
+        config::ConfigSource::Repository {
+            url,
+            branch,
+            update_period: _,
+        } => {
             // TODO: Make this seperate from downstream configuration
-            let parsed = Url::parse(confgit_url)?;
+            let parsed = Url::parse(url)?;
             let hostname = parsed.host_str().unwrap();
             let workspace =
                 Workspace::new(config.working_area.as_path(), read_config::CONFGIT_DIR_NAME);
@@ -218,10 +226,9 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
                         .cloned(),
                 },
                 global_git_config: config.git_config_path.clone(),
-                branch_name: config.confgit_branch.clone(),
+                branch_name: branch.to_string(),
             })
         }
-        None => Ok(ConfigSource::Local(config.configuration_directory.clone())),
     }
 }
 
@@ -370,7 +377,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // Set the web UI settings
     let settings = web::ControllerSettings {
         downstream: downstream::Downstream::GitLab(downstream),
-        configuration_directory: config.configuration_directory,
+        configuration_directory: config_src.path(),
         hostname: resolved_hostname,
         current_pid: std::process::id(),
         namespace_depth: config.namespace_depth,
@@ -394,6 +401,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut tracker: Option<scheduler::Tracker> = None;
     let mut shutdown: Option<ShutdownHandle> = None;
 
+    let config_update_period = match config.config_source {
+        config::ConfigSource::Local {
+            path: _,
+            update_period,
+        } => update_period,
+        config::ConfigSource::Repository {
+            url: _,
+            branch: _,
+            update_period,
+        } => update_period,
+    };
+
     if args.poll_config.is_some_and(|poll| poll)
         && (args.process_jobs.is_none() || args.process_jobs.is_some_and(|process| !process))
     {
@@ -406,7 +425,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     db,
                     config: config_src.clone(),
                 }),
-                interval: config.confgit_update_period.into(),
+                interval: config_update_period.into(),
                 db_lock: Arc::new(Mutex::new(())),
             };
             reader.read().await.expect("Error refreshing configuration");
@@ -432,7 +451,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .private_token(config.gitlab_private_token)
             .token_file(config.gitlab_private_token_file)
             .threads(config.n_threads)
-            .config_reader_interval(config.confgit_update_period.into())
+            .config_reader_interval(config_update_period.into())
             .build(
                 &workerlib_args,
                 DBJobAllocator(db.clone(), settings.clone()),
