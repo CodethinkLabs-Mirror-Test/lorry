@@ -4,8 +4,12 @@
 
 use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
 use crate::redact::redact;
+use crate::remote::Ref;
 use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
 use std::path::Path;
+
+const ALL_HEADS: &str = "+refs/heads/*:refs/heads/*";
+const ALL_TAGS: &str = "+refs/tags/*:refs/tags/*";
 
 /// Fetch all refs from the an upstream source into a file system directory
 struct FetchCommand<'a> {
@@ -13,24 +17,32 @@ struct FetchCommand<'a> {
 
     // Path to the global git configuration file
     pub config_path: &'a Path,
+    pub ref_names: Option<&'a [Ref]>,
 }
 
 impl CommandBuilder for FetchCommand<'_> {
     fn build(&self, current_dir: &Path) -> Command {
         let mut cmd = Command::new("git");
         cmd.current_dir(current_dir);
+        let mut args = vec![
+            String::from("--bare"),
+            String::from("fetch"),
+            String::from("--no-tags"),
+            // String::from("--prune"),
+            self.url.to_string(),
+        ];
         cmd.envs([(
             crate::git_config::GIT_CONFIG_GLOBAL,
             self.config_path.to_string_lossy().as_ref(),
         )]);
-        cmd.args([
-            "--bare",
-            "fetch",
-            "--prune",
-            self.url.as_ref(),
-            "+refs/heads/*:refs/heads/*",
-            "+refs/tags/*:refs/tags/*",
-        ]);
+
+        if let Some(ref_names) = self.ref_names {
+            args.extend(ref_names.iter().map(|remote_ref| remote_ref.git_ref_spec()));
+        } else {
+            args.extend(vec![String::from(ALL_HEADS), String::from(ALL_TAGS)])
+        }
+
+        cmd.args(args);
         cmd
     }
 }
@@ -55,6 +67,9 @@ pub struct Fetch<'a> {
 
     pub use_git_binary: Option<bool>,
     pub git_config_path: &'a Path,
+
+    /// Refs to pull from
+    pub refs: Option<&'a [Ref]>,
 }
 
 impl Fetch<'_> {
@@ -63,6 +78,7 @@ impl Fetch<'_> {
             &FetchCommand {
                 url: self.target_url,
                 config_path: self.git_config_path,
+                ref_names: self.refs,
             },
             &self.git_repo.repository_path(),
         )
@@ -77,11 +93,19 @@ impl Fetch<'_> {
             .to_string_lossy()
             .to_string();
         let upstream_url_thread = self.target_url.to_string();
+        let ref_names = if let Some(ref_names) = self.refs {
+            ref_names
+                .iter()
+                .map(|ref_name| ref_name.git_ref_spec())
+                .collect()
+        } else {
+            vec![String::from(ALL_HEADS), String::from(ALL_TAGS)]
+        };
         let handle = tokio::task::spawn_blocking(move || {
             let repository = Repository::open(git_repo_thread).unwrap();
             let mut remote = repository.remote_anonymous(&upstream_url_thread).unwrap();
             remote.fetch(
-                &["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
+                ref_names.as_slice(),
                 Some(
                     FetchOptions::new()
                         .prune(FetchPrune::On)
@@ -152,6 +176,7 @@ mod test {
             target_url: &test_repo.address(&address),
             use_git_binary: Some(true),
             git_config_path: git_config_path.as_path(),
+            refs: None,
         };
         fetch.fetch().await.unwrap();
     }
@@ -184,6 +209,41 @@ mod test {
             target_url: &test_repo.address(&address),
             use_git_binary: Some(false),
             git_config_path: git_config_path.as_path(),
+            refs: None,
+        };
+        fetch.fetch().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fetch_git_with_refs() {
+        let test_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
+        let test_dir = tempdir().unwrap();
+        let git_config_path = test_dir.path().join("gitconfig");
+        let git_config = Config(git_config_path.to_path_buf());
+        git_config
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/2"),
+                Path::new("/dev/null"),
+                None,
+            )
+            .unwrap();
+        let repos_dir = test_dir.path().join("repos");
+        let test_workspace =
+            Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
+        test_workspace.init_if_missing(false, true).unwrap();
+        let address = spawn_test_server(repos_dir.as_path(), &[test_repo.clone()])
+            .await
+            .unwrap();
+        let refs = vec![Ref(String::from("refs/heads/main"))];
+        let fetch = Fetch {
+            git_repo: &test_workspace,
+            target_url: &test_repo.address(&address),
+            use_git_binary: Some(false),
+            git_config_path: git_config_path.as_path(),
+            refs: Some(refs.as_slice()),
         };
         fetch.fetch().await.unwrap();
     }

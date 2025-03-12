@@ -8,6 +8,7 @@ pub mod fetch;
 mod importer;
 mod push;
 pub mod redact;
+mod remote;
 
 mod raw_files;
 
@@ -25,6 +26,8 @@ use crate::execute::{execute, Error as ExecutionError};
 use git2::{Error as Libgit2Error, Repository};
 use glob::Pattern;
 use lorry_specs::SingleLorry;
+use remote::Ref;
+use remote::Remote;
 use std::collections::BTreeMap;
 use thiserror::Error;
 use url::Url;
@@ -232,10 +235,10 @@ fn match_ref(pattern: &Pattern, input: &str) -> bool {
 /// Given all of the refs return a vec of those with some matches and a vec of
 /// any patterns that didn't result in any matches at all.
 fn parse_refs(
-    refs: &[String],
+    refs: &[Ref],
     ref_patterns: Option<&[String]>,
     ignore_patterns: Option<&[String]>,
-) -> Result<(Vec<String>, Vec<String>), Error> {
+) -> Result<(Vec<Ref>, Vec<Ref>), Error> {
     let ignore_globs = ignore_patterns
         .as_ref()
         .map(|ignore_patterns| {
@@ -253,13 +256,13 @@ fn parse_refs(
         })
         .transpose()?;
 
-    let refs: Vec<String> = refs
+    let refs: Vec<Ref> = refs
         .iter()
         .filter_map(|ref_name| {
             if ignore_globs.as_ref().is_some_and(|ignore_globs| {
                 ignore_globs
                     .iter()
-                    .any(|pattern| match_ref(pattern, ref_name))
+                    .any(|pattern| match_ref(pattern, &ref_name.0))
             }) {
                 None
             } else {
@@ -287,7 +290,7 @@ fn parse_refs(
         Ok((
             refs.iter().fold(Vec::new(), |mut accm, ref_name| {
                 if let Some(matching_glob) = globs.iter().find_map(|glob_pattern| {
-                    if match_ref(glob_pattern, ref_name) {
+                    if match_ref(glob_pattern, &ref_name.0) {
                         Some(glob_pattern.to_string())
                     } else {
                         None
@@ -302,7 +305,7 @@ fn parse_refs(
                 .iter()
                 .filter_map(|(pattern, had_match)| {
                     if !had_match {
-                        Some(pattern.clone())
+                        Some(Ref(pattern.clone()))
                     } else {
                         None
                     }
@@ -351,7 +354,7 @@ async fn push_to_mirror_server(
                 }
                 Err(err) => return Err(err),
             };
-            accm.push(ref_name);
+            accm.push(Ref(ref_name));
             Ok(accm)
         })?;
 
@@ -369,7 +372,7 @@ async fn push_to_mirror_server(
     let repository_path = active_repo.repository_path();
     let push = &crate::push::Push {
         url: url_to_push_to,
-        ref_names: refs.iter().map(|s| s.as_str()).collect(),
+        ref_names: refs.iter().map(|s| s.0.as_str()).collect(),
         config_path: &arguments.git_config_path,
     };
 
@@ -396,7 +399,7 @@ async fn push_to_mirror_server(
         warnings: missing
             .iter()
             .map(|pattern| Warning::NonMatchingRefSpecs {
-                pattern: pattern.clone(),
+                pattern: pattern.0.to_string(),
             })
             .collect(),
     })
@@ -411,6 +414,8 @@ async fn push_to_mirror_server(
 ///
 /// * Attempt to fetch repository data from the downstream into the working
 ///     directory of the local mirror.
+///
+/// * Run git remote-ls on upstream to find a list of refs in the upstream.
 ///
 /// * Fetch the upstream repository on top of the working directory of the
 ///     local mirror applying new updates.
@@ -445,19 +450,34 @@ pub async fn try_mirror(
                 target_url: downstream_url,
                 use_git_binary: arguments.use_git_binary,
                 git_config_path: arguments.git_config_path.as_path(),
+                // all refs considered in downstream
+                refs: None,
             }
             .fetch()
             .await?;
+            let target_url = url::Url::parse(single_lorry.url.as_str()).unwrap(); // FIXME
+            let remote = Remote(workspace);
+            let refs = remote.list(&target_url).await?;
             tracing::info!("Fetching upstream repository into local mirror");
+            // match upstream's remote ls response but do not error yet since
+            // although the Lorry configuration may ask for refs which are
+            // missing, we still want to pull and push what is available into
+            // our downstream. push_to_mirror_server will flag any errors.
+            let (matches, _) = parse_refs(
+                refs.0.as_slice(),
+                single_lorry.ref_patterns.as_deref(),
+                single_lorry.ignore_patterns.as_deref(),
+            )?;
+            tracing::info!("Upstream contains {} matching refs", matches.len());
             crate::fetch::Fetch {
                 git_repo: workspace,
-                target_url: &url::Url::parse(single_lorry.url.as_str()).unwrap(), // FIXME
+                target_url: &target_url,
                 use_git_binary: arguments.use_git_binary,
                 git_config_path: arguments.git_config_path.as_path(),
+                refs: Some(matches.as_slice()),
             }
             .fetch()
             .await?;
-
             push_to_mirror_server(
                 single_lorry,
                 lorry_name,
@@ -572,11 +592,11 @@ mod test {
     fn test_parse_refs() {
         let (refs, missing) = parse_refs(
             &[
-                String::from("refs/heads/master"),
-                String::from("refs/tags/v1.0.0"),
-                String::from("refs/tags/v1.0.1"),
-                String::from("refs/tags/v1.0.2-rc1"),
-                String::from("some-random-string"),
+                Ref::from("refs/heads/master"),
+                Ref::from("refs/tags/v1.0.0"),
+                Ref::from("refs/tags/v1.0.1"),
+                Ref::from("refs/tags/v1.0.2-rc1"),
+                Ref::from("some-random-string"),
             ],
             Some(&[
                 String::from("refs/heads/ma*"),
@@ -592,12 +612,12 @@ mod test {
             ]),
         )
         .unwrap();
-        assert!(refs.iter().any(|key| *key == "refs/heads/master"));
-        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.0"));
-        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.1"));
-        assert!(!refs.iter().any(|key| *key == "some-random-string"));
-        assert!(!refs.iter().any(|key| *key == "refs/tags/v1.0.2-rc1"));
-        assert!(missing.first().unwrap() == "notgonnamatch");
+        assert!(refs.iter().any(|key| *key == "refs/heads/master".into()));
+        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.0".into()));
+        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.1".into()));
+        assert!(!refs.iter().any(|key| *key == "some-random-string".into()));
+        assert!(!refs.iter().any(|key| *key == "refs/tags/v1.0.2-rc1".into()));
+        assert!(*missing.first().unwrap() == Ref::from("notgonnamatch"));
         assert!(missing.len() == 1);
     }
 
@@ -605,17 +625,17 @@ mod test {
     fn test_parse_refs_conflict() {
         let (refs, missing) = parse_refs(
             &[
-                String::from("refs/heads/master"),
-                String::from("refs/heads/v1.0.0"),
-                String::from("refs/tags/v1.0.0"),
+                Ref::from("refs/heads/master"),
+                Ref::from("refs/heads/v1.0.0"),
+                Ref::from("refs/tags/v1.0.0"),
             ],
             Some(&[String::from("v1.0.0")]),
             Some(&[String::from("master")]), // pointless
         )
         .unwrap();
         assert!(refs.len() == 2);
-        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.0"));
-        assert!(refs.iter().any(|key| *key == "refs/heads/v1.0.0"));
+        assert!(refs.iter().any(|key| *key == "refs/tags/v1.0.0".into()));
+        assert!(refs.iter().any(|key| *key == "refs/heads/v1.0.0".into()));
         assert!(missing.is_empty());
     }
 
