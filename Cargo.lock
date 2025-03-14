@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "lorry"
-version = "2.1.0"
+version = "2.2.1"
 dependencies = [
  "ansi_term",
  "anyhow",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "workerlib"
-version = "2.1.0"
+version = "2.2.1"
 dependencies = [
  "chrono",
  "clap",
