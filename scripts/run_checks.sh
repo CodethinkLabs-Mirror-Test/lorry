@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 
 # This script exists to facilitate the running of as many of the Lorry2
 # pipeline checks on one's dev machine as possible.  The checks are taken from

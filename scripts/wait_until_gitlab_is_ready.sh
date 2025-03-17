@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 printf 'Waiting for GitLab container to become healthy\n'
 

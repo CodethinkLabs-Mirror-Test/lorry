@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 
 GITLAB_ROOT_OAUTH=$(curl \
     --silent \
