@@ -3,20 +3,18 @@
 //!
 
 use crate::downstream::Visibility;
-use crate::DEFAULT_LOG_LEVEL;
 use iso8601::{duration, Duration};
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use serde::Deserialize;
 use serde_with::{serde_as, DisplayFromStr};
 use std::env::var;
 use std::fmt;
-use std::fs::read_to_string;
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
 use std::thread::available_parallelism;
 use thiserror::Error;
 use toml::de::Error as SerializationError;
-use tracing::level_filters::LevelFilter;
+use tracing::Level;
 
 const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
 const DEFAULT_CONFIG_REMOTE_BRANCH: &str = "main";
@@ -229,7 +227,7 @@ pub struct Configuration {
     pub state_db: String,
 
     #[serde_as(as = "DisplayFromStr")]
-    pub log_level: LevelFilter,
+    pub log_level: Level,
 
     /// Port to listen on for incoming HTTP connections
     pub port: u16,
@@ -340,7 +338,7 @@ impl Default for Configuration {
             confgit_branch: None,
             confgit_update_period: None,
             state_db: String::from("db"),
-            log_level: DEFAULT_LOG_LEVEL,
+            log_level: Level::INFO,
             downstream: Downstream::default(),
             hostname: None,
             username: None,
@@ -369,12 +367,10 @@ impl Default for Configuration {
         }
     }
 }
-/// Load up the TOML config
-#[allow(deprecated)]
-fn load_str(config: &str) -> Result<Configuration, Error> {
-    // Load the config from the TOML file
-    let mut cfg: Configuration = toml::from_str(config)?;
 
+// Parse the raw configuration and modify
+#[allow(deprecated)]
+pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     let gitlab_private_confgit_token = var("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN").ok();
 
     if let Some(token) = gitlab_private_confgit_token {
@@ -542,13 +538,6 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
     Ok(cfg)
 }
 
-/// Load the Lorry TOML config at the specified path
-pub fn load(path: &Path) -> Result<Configuration, Error> {
-    let cfg_str = read_to_string(path)?;
-    let cfg = load_str(&cfg_str)?;
-    Ok(cfg)
-}
-
 /// Lookup a program from the current PATH
 fn get_program(name: &Path) -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|paths| {
@@ -592,7 +581,8 @@ mod tests {
             update-period = "PT30H"
         "#;
 
-        let config = load_str(config).unwrap();
+        let raw_config = toml::from_str(config).unwrap();
+        let config = verify_cfg(raw_config).unwrap();
 
         assert_eq!(config.state_db, "/db/go/here".to_string());
         match config.config_source {
@@ -612,7 +602,7 @@ mod tests {
         }
 
         assert_eq!(config.port, 20);
-        assert_eq!(config.log_level, LevelFilter::DEBUG);
+        assert_eq!(config.log_level, Level::DEBUG);
         assert_eq!(config.http_version, HttpVersion::V1);
         match config.downstream {
             Downstream::Gitlab {
@@ -632,6 +622,6 @@ mod tests {
     fn test_example_config() {
         // ensure that the example configuration shipped with Lorry is valid
         std::env::set_var("LORRY_GITLAB_PRIVATE_TOKEN", "supersecuretoken");
-        load_str(EXAMPLE_CONFIG).unwrap();
+        verify_cfg(toml::from_str(EXAMPLE_CONFIG).unwrap()).unwrap();
     }
 }
