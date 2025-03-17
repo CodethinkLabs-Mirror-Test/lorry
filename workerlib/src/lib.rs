@@ -125,7 +125,7 @@ pub enum Error {
     ParseError(#[from] url::ParseError),
 
     /// Generic Libgit2 failure not specific to any particular module.
-    #[error("Internal git failure")]
+    #[error("Internal git failure: {0}")]
     Libgit2Error(#[from] Libgit2Error),
 
     /// Indicates that 100% of the desired refs failed to push to the
