@@ -55,13 +55,12 @@ use config::{verify_cfg, Configuration};
 use downstream::git_lab::GitLabDownstream;
 use notify::{DbNotifier, Notifier};
 use read_config::ConfigSource;
-use scheduler::ShutdownHandle;
+use shutdown::ShutdownHandle;
 use std::error::Error;
 use std::panic::set_hook;
 use std::sync::Arc;
 use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
-use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Mutex;
 use tracing::Level;
 use url::Url;
@@ -78,6 +77,7 @@ mod linter;
 mod notify;
 mod read_config;
 mod scheduler;
+mod shutdown;
 mod state_db;
 mod url_builder;
 mod validator;
@@ -186,22 +186,6 @@ async fn init_config(config_src: &ConfigSource, db: &StateDatabase) -> Result<()
         tracing::info!("Reset {} lorries", n_rows);
     }
     Ok(())
-}
-
-/// Gracefully shutdown the axum server when a signal is received
-async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
-    let mut interrupt_future =
-        signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
-    let mut terminate_future =
-        signal(SignalKind::terminate()).expect("Failed to setup terminate signal");
-
-    tokio::select! {
-        _ = interrupt_future.recv() => {},
-        _ = terminate_future.recv() => {},
-    }
-
-    tracing::info!("caught interrupt, shutting down lorry, peacefully.");
-    shutdown_func.shutdown().await;
 }
 
 /// Load Lorry's configuration either from a remote or local source
@@ -582,7 +566,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let listener = TcpListener::bind(addr).await?;
 
         serve(listener, app.router)
-            .with_graceful_shutdown(graceful_shutdown(shutdown.unwrap()))
+            .with_graceful_shutdown(shutdown::graceful_shutdown(shutdown.unwrap()))
             .await
             .expect("Failed to run server..");
 

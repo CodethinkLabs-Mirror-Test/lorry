@@ -9,6 +9,7 @@
 use crate::comms::Job;
 use crate::executor::Executor;
 use crate::read_config::ReadConfigError;
+use crate::shutdown::ShutdownHandle;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
 use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
@@ -70,36 +71,6 @@ impl Default for Timing {
             config_reader_interval: Duration::from_millis(5000),
             worker_interval: Duration::from_millis(1500),
         }
-    }
-}
-
-// TODO: This can be reworked so that a CancellationToken is referenced to a
-// respective JoinHandle but for now I see no reason to add this
-pub struct ShutdownHandle {
-    handles: Vec<JoinHandle<()>>,
-    cancellation_tokens: Vec<CancellationToken>,
-}
-
-impl ShutdownHandle {
-    /// Shutdown Lorry2
-    ///
-    /// 1. Log the number of running tokio tasks
-    /// 2. Call [`CancellationToken::cancel()`] on each [`CancellationToken`]
-    /// 3. Wait for all tasks to end
-    pub async fn shutdown(self) {
-        tracing::warn!("shutting down scheduler threads");
-        tracing::trace!(
-            "running threads: {}",
-            self.handles
-                .iter()
-                .filter(|handle| !handle.is_finished())
-                .count()
-        );
-        tracing::trace!("cancelling {} tokens", self.cancellation_tokens.len());
-        self.cancellation_tokens
-            .iter()
-            .for_each(|token| token.cancel());
-        futures::future::join_all(self.handles).await;
     }
 }
 
