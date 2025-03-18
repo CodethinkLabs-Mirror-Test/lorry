@@ -22,7 +22,7 @@ tokio = { version = "1.27.0", features = ["full"] }
 chrono = { version = "0.4.35", features = ["serde", "now"] }
 tracing = "0.1.37"
 thiserror = "1.0.38"
-tracing-subscriber = {version = "0.3.17", features = ["env-filter", "std"]}
+tracing-subscriber = "0.3.17"
 reqwest = { version = "0.11.16", features = ["json"] }
 url = "2.3.1"
 rand = "0.8.5"
@@ -47,7 +47,6 @@ axum-macros = "0.4.1"
 async-trait = "0.1.80"
 hostname = "0.4.0"
 tokio-util = "0.7.11"
-ansi_term = "0.12.1"
 lettre = { version = "0.11.11", default-features = false, features = ["tokio1-rustls-tls", "rustls-tls", "smtp-transport", "pool", "builder", "hostname"] }
 #opentelemetry = "0.19.0"
 #tracing-opentelemetry = "0.19.0"

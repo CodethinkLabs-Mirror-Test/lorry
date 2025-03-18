@@ -3,6 +3,7 @@
 //!
 
 use crate::downstream::Visibility;
+use crate::DEFAULT_LOG_LEVEL;
 use iso8601::{duration, Duration};
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use serde::Deserialize;
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::thread::available_parallelism;
 use thiserror::Error;
 use toml::de::Error as SerializationError;
-use tracing::Level;
+use tracing::level_filters::LevelFilter;
 
 const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
 const DEFAULT_CONFIG_REMOTE_BRANCH: &str = "main";
@@ -201,7 +202,7 @@ pub struct Configuration {
     pub state_db: String,
 
     #[serde_as(as = "DisplayFromStr")]
-    pub log_level: Level,
+    pub log_level: LevelFilter,
 
     /// Port to listen on for incoming HTTP connections
     pub port: u16,
@@ -308,7 +309,7 @@ impl Default for Configuration {
             confgit_branch: None,
             confgit_update_period: None,
             state_db: String::from("db"),
-            log_level: Level::INFO,
+            log_level: DEFAULT_LOG_LEVEL,
             port: 3000,
             hostname: String::from("localhost"),
             visibility: Visibility::default(),
@@ -338,8 +339,6 @@ impl Default for Configuration {
 }
 
 /// Load up the TOML config
-/// NOTE: tracing is not setup yet at this call, use eprintln instead to log
-/// problems with the config file.
 #[allow(deprecated)]
 fn load_str(config: &str) -> Result<Configuration, Error> {
     // Load the config from the TOML file
@@ -366,7 +365,7 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
     }
 
     if cfg.gitlab_private_token.is_some() && cfg.gitlab_private_token_file.is_some() {
-        eprintln!("both token and token file are set!");
+        tracing::warn!("both token and token file are set!");
     }
 
     if let Some(token_file) = cfg.gitlab_private_token_file {
@@ -424,7 +423,7 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
     // deprecated config checks
 
     if let Some(configuration_directory) = &cfg.configuration_directory {
-        eprintln!("configuration-directory is deprecated, use source instead");
+        tracing::warn!("configuration-directory is deprecated, use source instead");
         cfg.config_source = ConfigSource::Local {
             path: configuration_directory.clone(),
             update_period: cfg
@@ -434,7 +433,7 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
     }
 
     if let Some(confgit_url) = &cfg.confgit_url {
-        eprintln!("confgit-url is deprecated, use source instead");
+        tracing::warn!("confgit-url is deprecated, use source instead");
         cfg.config_source = ConfigSource::Repository {
             url: confgit_url.to_string(),
             branch: cfg
@@ -517,7 +516,7 @@ mod tests {
         }
 
         assert_eq!(config.port, 20);
-        assert_eq!(config.log_level, Level::DEBUG);
+        assert_eq!(config.log_level, LevelFilter::DEBUG);
         assert_eq!(config.http_version, HttpVersion::V1);
     }
 

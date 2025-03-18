@@ -47,7 +47,6 @@
 //! also allows admins to reschedule & cancel jobs.
 //!
 
-use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
 use config::Configuration;
@@ -62,7 +61,9 @@ use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Mutex;
-use tracing::Level;
+use tracing::level_filters::LevelFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 use url::Url;
 use url_builder::UrlBuilder;
 use workerlib::workspace::Workspace;
@@ -92,6 +93,9 @@ use crate::state_db::StateDatabase;
 /// panics for any reason.
 const FAIL_FAST: bool = true;
 
+/// The default logging level for lorry if no logging level is specified
+/// in both the arguments and the config.
+const DEFAULT_LOG_LEVEL: LevelFilter = LevelFilter::INFO;
 /// Lorry Controller
 #[derive(Parser)]
 struct ControllerCommandLineArguments {
@@ -101,7 +105,7 @@ struct ControllerCommandLineArguments {
 
     /// Logging level
     #[arg(long = "level")]
-    pub log_level: Option<Level>,
+    pub log_level: Option<LevelFilter>,
 
     /// Poll the configuration and update the database for scheduling
     #[arg(long = "poll-config", default_value = "true")]
@@ -238,6 +242,38 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // Get command line args
     let args = ControllerCommandLineArguments::parse();
 
+    // Setup tracing
+    let field_formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
+        let field_str = format!("{:?}", value);
+        write!(
+            writer,
+            "{}: {}",
+            field,
+            workerlib::redact::redact(&field_str)
+        )
+    });
+
+    let event_formatter = tracing_subscriber::fmt::format()
+        .compact()
+        .with_level(true)
+        .with_thread_ids(true)
+        .with_line_number(true);
+
+    // Logging level for config and validator
+    let filter = args.log_level.unwrap_or(DEFAULT_LOG_LEVEL);
+    let (filter, reload_handle) = tracing_subscriber::reload::Layer::new(filter);
+
+    // Initialize global subscriber with filter and format layer
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(
+            tracing_subscriber::fmt::layer()
+                .event_format(event_formatter)
+                .fmt_fields(field_formatter),
+        )
+        .init();
+    tracing::info!("Config Logger initialized");
+
     // Set a panic hook/handler
     std::panic::set_hook(Box::new(|info| {
         eprintln!("=====💣=¡Don't panic, Lorry has panicked!=💣=====");
@@ -263,24 +299,24 @@ async fn main() -> Result<(), Box<dyn Error>> {
             Err(errors) => {
                 if errors.iter().any(|e| match e {
                     linter::LinterError::Config(_) => {
-                        eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
+                        tracing::error!("{}", e);
                         true
                     }
                     linter::LinterError::DuplicateRawFiles(url, _) => {
                         if args.validate_allow_duplicates {
-                            eprintln!("{}: Duplicate Raw File: {}", Yellow.paint("[WARN]"), url);
+                            tracing::warn!("Duplicate Raw File: {}", url);
                             false
                         } else {
-                            eprintln!("{}: Duplicate Raw File: {}", Red.paint("[ERROR]"), url);
+                            tracing::error!("Duplicate Raw File: {}", url);
                             true
                         }
                     }
                     linter::LinterError::DuplicateGitMirrors(url, _) => {
                         if args.validate_allow_duplicates {
-                            eprintln!("{}: Duplicate Git Mirror: {}", Yellow.paint("[WARN]"), url);
+                            tracing::warn!("Duplicate Git Mirror: {}", url);
                             false
                         } else {
-                            eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
+                            tracing::error!("Duplicate Git Mirror: {}", url);
                             true
                         }
                     }
@@ -291,7 +327,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             | validator::GitLabNameError::SubGroup(error_msg)
                             | validator::GitLabNameError::Project(error_msg)
                             | validator::GitLabNameError::Path(error_msg) => {
-                                eprintln!("{}: {}", Red.paint("[ERROR]"), error_msg);
+                                tracing::error!(error_msg);
                             }
                         }
                         true
@@ -303,7 +339,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         };
-        eprintln!("{}", Green.paint("[OK]"));
+        tracing::info!("OK");
         std::process::exit(0)
     }
 
@@ -329,25 +365,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         config.git_credentials_file.as_deref(),
     )?;
 
-    // Setup tracing
-    let formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
-        let field_str = format!("{:?}", value);
-        write!(
-            writer,
-            "{}: {}",
-            field,
-            workerlib::redact::redact(&field_str)
-        )
-    });
+    // Reload the logging level based on config if not specified in arguments
+    if args.log_level.is_none() {
+        reload_handle.modify(|filter| *filter = config.log_level)?;
+    }
 
-    tracing_subscriber::fmt()
-        .compact()
-        .with_line_number(true)
-        .with_level(true)
-        .with_thread_ids(true)
-        .fmt_fields(formatter)
-        .with_max_level(args.log_level.unwrap_or(config.log_level))
-        .init();
     tracing::info!("Logger initialized");
 
     // Setup the DB and run any migrations
