@@ -1,8 +1,8 @@
 //! Shutdown Lorry gracefully when either SIGINT or SIGTERM is caught.
 //!
-//! ShutdownHandle takes an array of join handles with corresponding
-//! active threads and an associated cancellation token. Cancels worker,
-//! scheduler, configReader and poller threads.
+//! ShutdownHandle takes an array of join handles and an associated
+//! cancellation token. Cancels worker, scheduler, configReader and poller
+//! threads.
 
 use tokio::{
     signal::unix::{signal, SignalKind},
@@ -56,4 +56,5 @@ pub async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
     shutdown_func.shutdown().await;
 }
 
-// TODO: E2e test for handling interrupts.
+// TODO: Due to the nature of graceful shutdown it is still possible
+// to panic lorry if an interrupt is caught during a mirror operation.

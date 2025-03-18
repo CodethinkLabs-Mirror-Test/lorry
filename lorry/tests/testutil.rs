@@ -1,6 +1,7 @@
 use futures::future::join_all;
 use std::future::Future;
 use std::path::PathBuf;
+use std::process::ExitStatus;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
@@ -16,6 +17,14 @@ pub fn start_lorry(config_file: PathBuf, cwd: PathBuf) -> Arc<Mutex<Child>> {
             .spawn()
             .expect("Failed to start binary"),
     ))
+}
+
+pub fn terminate_lorry(id: u32) -> Child {
+    let cmd = Command::new("kill")
+        .args(["-s", "INT", &id.to_string()])
+        .spawn()
+        .expect("Failed to send interrupt to Lorry");
+    cmd
 }
 
 async fn project_exists(gitlab_url: &str, repo: &Repository, token: &str) -> bool {
@@ -123,6 +132,40 @@ impl MirroringTest {
 
         assert!(created, "Project was not created within timeout");
         assert!(commit_present, "Expected commit not created");
+    }
+
+    pub async fn run_interrupt_test(self) {
+        let child = start_lorry(self.config_file, self.cwd);
+        let child_clone = Arc::clone(&child);
+
+        // Send interrupt during Lorry run
+        tokio::task::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let child_guard = child_clone.lock().await;
+            let mut task = terminate_lorry(child_guard.id().expect("Expected a lorry process ID"));
+
+            task.wait().await.expect("Failed to send interrupt");
+        });
+
+        let start = Instant::now();
+        let timeout = Duration::from_secs(30);
+
+        let mut exit_status: Option<ExitStatus> = None;
+        while Instant::now().duration_since(start) < timeout {
+            let mut child_guard = child.lock().await;
+            if let Some(status) = child_guard.try_wait().expect("Failed to wait on child") {
+                exit_status = Some(status);
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+
+        assert!(
+            // Preferably we would assert on exit_status.success(),
+            // See TODO in e2e_test.rs
+            exit_status.is_some(),
+            "Interrupt signal was not received within timeout"
+        )
     }
 }
 

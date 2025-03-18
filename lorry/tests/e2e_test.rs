@@ -97,3 +97,17 @@ async fn test_break_on_http2() {
         })
         .await;
 }
+
+#[tokio::test]
+#[ignore = "This is an e2e test, run with --ignored to run it"]
+#[serial]
+async fn test_interrupt() {
+    // TODO: Due to the nature of graceful shutdown it is still possible
+    // to panic lorry if an interrupt is caught during a mirror operation.
+    //
+    // This does not test catching an interrupt during a mirror operation.
+    MirroringTestBuilder::new(PathBuf::from("./tests/e2e-configs/interrupt.toml"))
+        .build()
+        .run_interrupt_test()
+        .await;
+}
