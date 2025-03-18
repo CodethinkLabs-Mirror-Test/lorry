@@ -34,6 +34,33 @@ pub enum Error {
     RequiredValue(String),
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind")]
+#[serde(rename_all = "kebab-case")]
+pub enum Downstream {
+    Gitlab {
+        hostname: String,
+        username: Option<String>,
+        #[serde(rename = "insecure-http")]
+        insecure: bool,
+        #[serde(rename = "private-token")]
+        gitlab_private_token: Option<String>,
+        #[serde(rename = "private-token-file")]
+        gitlab_private_token_file: Option<PathBuf>,
+    },
+}
+
+impl Default for Downstream {
+    fn default() -> Self {
+        Self::Gitlab {
+            hostname: String::from("localhost"),
+            username: None,
+            insecure: false,
+            gitlab_private_token: None,
+            gitlab_private_token_file: None,
+        }
+    }
+}
 /// Mechanism to use for cloing repositories
 #[derive(Default, Debug, Deserialize, Clone)]
 pub enum CloneEngine {
@@ -207,16 +234,17 @@ pub struct Configuration {
     /// Port to listen on for incoming HTTP connections
     pub port: u16,
 
-    // "gitlab downstream" hacks
-    // all there is support for is gitlab
-    // TODO: Support more targets
-    //
+    #[deprecated]
     // The hostname (and optional port number) of the downstream mirror
     // e.g. `127.0.0.1:9999`
-    pub hostname: String,
+    pub hostname: Option<String>,
+
+    /// Downstream type TODO: Add support for local downstream
+    pub downstream: Downstream,
 
     pub visibility: Visibility,
 
+    #[deprecated]
     /// Private token for use with Gitlab
     ///
     /// NOTE: if this value is not set Lorry will check for an environment
@@ -225,6 +253,7 @@ pub struct Configuration {
     #[serde(rename = "gitlab-private-token")]
     pub gitlab_private_token: Option<String>,
 
+    #[deprecated]
     /// A file that contains a private token for Gitlab
     #[serde(rename = "gitlab-private-token-file")]
     pub gitlab_private_token_file: Option<PathBuf>,
@@ -235,15 +264,17 @@ pub struct Configuration {
     #[serde(rename = "gitlab-private-confgit-token-file")]
     pub gitlab_private_confgit_token_file: Option<PathBuf>,
 
+    #[deprecated]
     /// If enabled non-TLS communication will be prefered (useful for
     /// development or testing purposes only)
     #[serde(rename = "gitlab-insecure-http")]
-    pub insecure: bool,
+    pub insecure: Option<bool>,
 
     /// Number of workers to spawn that a responsible for cloning repositories
     /// defaults to the number of CPUs that are available on your system.
     pub n_threads: usize,
 
+    #[deprecated]
     // Worker/thread settings below
     /// Username for auth when pushing to git server
     #[serde(rename = "username")]
@@ -310,16 +341,17 @@ impl Default for Configuration {
             confgit_update_period: None,
             state_db: String::from("db"),
             log_level: DEFAULT_LOG_LEVEL,
+            downstream: Downstream::default(),
+            hostname: None,
+            username: None,
             port: 3000,
-            hostname: String::from("localhost"),
-            visibility: Visibility::default(),
+            insecure: None,
             gitlab_private_token: None,
             gitlab_private_token_file: None,
+            visibility: Visibility::default(),
             gitlab_private_confgit_token: None,
             gitlab_private_confgit_token_file: None,
-            insecure: bool::default(),
             n_threads: available_parallelism().unwrap().get(),
-            username: None,
             maximum_redirects: None,
             working_area: PathBuf::from("workd"),
             clone: Clone::default(),
@@ -337,39 +369,16 @@ impl Default for Configuration {
         }
     }
 }
-
 /// Load up the TOML config
 #[allow(deprecated)]
 fn load_str(config: &str) -> Result<Configuration, Error> {
     // Load the config from the TOML file
     let mut cfg: Configuration = toml::from_str(config)?;
 
-    // Prefer the environment variable over the configuration value
-    // if it is present. If the value is not set then crash.
-    let gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
-
-    if let Some(token) = gitlab_private_token {
-        cfg.gitlab_private_token = Some(token);
-    }
-
     let gitlab_private_confgit_token = var("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN").ok();
 
     if let Some(token) = gitlab_private_confgit_token {
         cfg.gitlab_private_confgit_token = Some(token);
-    }
-
-    if cfg.gitlab_private_token.is_none() && cfg.gitlab_private_token_file.is_none() {
-        return Err(Error::RequiredValue(
-            "gitlab-private-token or gitlab-private-token-file".to_string(),
-        ));
-    }
-
-    if cfg.gitlab_private_token.is_some() && cfg.gitlab_private_token_file.is_some() {
-        tracing::warn!("both token and token file are set!");
-    }
-
-    if let Some(token_file) = cfg.gitlab_private_token_file {
-        cfg.gitlab_private_token_file = Some(std::path::absolute(token_file.as_path())?);
     }
 
     if let Some(token_file) = cfg.gitlab_private_confgit_token_file {
@@ -391,21 +400,6 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
         cfg.git_credentials_file = Some(std::path::absolute(credential_configuration.as_path())?);
     }
 
-    // You cannot specify a private token without a username
-    if cfg
-        .gitlab_private_token
-        .as_ref()
-        .is_some_and(|_| cfg.username.is_none())
-        || cfg
-            .gitlab_private_token_file
-            .as_ref()
-            .is_some_and(|_| cfg.username.is_none())
-    {
-        return Err(Error::RequiredValue(
-            "missing username since private token is provided".to_string(),
-        ));
-    }
-
     if let Some(smtp_config) = cfg.smtp.as_mut() {
         if smtp_config.username.is_some() && smtp_config.password.is_none() {
             smtp_config.password = var("LORRY_SMTP_PASSWORD").ok();
@@ -416,12 +410,110 @@ fn load_str(config: &str) -> Result<Configuration, Error> {
             ));
         };
         if smtp_config.base_url.is_none() {
-            smtp_config.base_url = Some(format!("http://{}", cfg.hostname))
+            smtp_config.base_url = match &cfg.downstream {
+                Downstream::Gitlab { hostname, .. } => Some(format!("http://{}", hostname)),
+            }
+        }
+    }
+    // Populate downstream enum with deprecated fields
+    cfg.downstream = match cfg.downstream {
+        Downstream::Gitlab {
+            hostname,
+            username,
+            insecure,
+            gitlab_private_token,
+            gitlab_private_token_file,
+        } => Downstream::Gitlab {
+            hostname: {
+                if let Some(hostname) = &cfg.hostname {
+                    tracing::warn!("hostname is deprecated, use downstream instead");
+                    hostname.to_string()
+                } else {
+                    hostname
+                }
+            },
+            username: {
+                if let Some(username) = &cfg.username {
+                    tracing::warn!("username is deprecated, use downstream instead");
+                    Some(username.to_string())
+                } else {
+                    username
+                }
+            },
+            insecure: {
+                if let Some(insecure) = cfg.insecure {
+                    tracing::warn!("insecure is deprecated, use downstream instead");
+                    insecure
+                } else {
+                    insecure
+                }
+            },
+            gitlab_private_token: {
+                if let Some(gitlab_private_token) = &cfg.gitlab_private_token {
+                    tracing::warn!("gitlab-private-token is deprecated, use downstream instead");
+                    Some(gitlab_private_token.to_string())
+
+                // Prefer env gitlab private token
+                } else {
+                    let env_gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
+                    if let Some(token) = env_gitlab_private_token {
+                        Some(token)
+                    } else {
+                        gitlab_private_token
+                    }
+                }
+            },
+            gitlab_private_token_file: {
+                if let Some(gitlab_private_token_file) = &cfg.gitlab_private_token_file {
+                    tracing::warn!("gitlab-private-token is deprecated, use downstream instead");
+                    Some(std::path::absolute(gitlab_private_token_file.as_path())?)
+                } else {
+                    // If token file is found, use as absolute path
+                    if let Some(token_file) = gitlab_private_token_file {
+                        Some(std::path::absolute(token_file.as_path())?)
+                    // None
+                    } else {
+                        gitlab_private_token_file
+                    }
+                }
+            },
+        },
+    };
+
+    // downstream enum token checks
+    match &cfg.downstream {
+        Downstream::Gitlab {
+            username,
+            gitlab_private_token,
+            gitlab_private_token_file,
+            ..
+        } => {
+            if gitlab_private_token.is_none() && gitlab_private_token_file.is_none() {
+                return Err(Error::RequiredValue(
+                    "gitlab-private-token or gitlab-private-token-file".to_string(),
+                ));
+            }
+
+            if gitlab_private_token.is_some() && gitlab_private_token_file.is_some() {
+                tracing::warn!("both token and token file are set!");
+            }
+
+            // You cannot specify a private token without a username
+            if gitlab_private_token
+                .as_ref()
+                .is_some_and(|_| username.is_none())
+                || gitlab_private_token_file
+                    .as_ref()
+                    .is_some_and(|_| username.is_none())
+            {
+                return Err(Error::RequiredValue(
+                    "missing username since private token is provided".to_string(),
+                ));
+            }
         }
     };
 
     // deprecated config checks
-
     if let Some(configuration_directory) = &cfg.configuration_directory {
         tracing::warn!("configuration-directory is deprecated, use source instead");
         cfg.config_source = ConfigSource::Local {
@@ -484,10 +576,14 @@ mod tests {
         let config = r#"
             statedb = "/db/go/here"
             hostname = "http://localhost:9999"
-            port = 20
             log-level = "debug"
-            gitlab-private-token = "super-secret-token"
+            port = 20
+            [downstream]
+            kind = "gitlab"
+            hostname = "http://localhost:9999"
             username = "oauth2"
+            insecure-http = false
+            private-token = "super-secret-token"
 
             [config-source]
             kind = "repository"
@@ -518,6 +614,18 @@ mod tests {
         assert_eq!(config.port, 20);
         assert_eq!(config.log_level, LevelFilter::DEBUG);
         assert_eq!(config.http_version, HttpVersion::V1);
+        match config.downstream {
+            Downstream::Gitlab {
+                hostname,
+                username,
+                insecure,
+                ..
+            } => {
+                assert_eq!(hostname, "http://localhost:9999");
+                assert_eq!(insecure, false);
+                assert_eq!(username, Some("oauth2".to_string()))
+            }
+        }
     }
 
     #[test]

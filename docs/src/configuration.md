@@ -49,14 +49,6 @@ An annotated file is provided below.
 # store historical information.
 statedb = "./db/lorries.sqlite"
 
-# An optional username that is used as part of basic authentication on the
-# downstream Git mirror.
-username = "oauth2"
-
-# Hostname of the downstream mirror and optional port number. NOTE that
-# scheme e.g. https:// should not be included here.
-hostname = "127.0.0.1:9999"
-
 # Path to where Git repositories and raw-file assets will be stored on disk.
 # NOTE that this directory is safe to delete however doing so will require that
 # the mirrors be re-created causing extra CPU and network utilization.
@@ -70,40 +62,17 @@ maximum-redirects = 1
 # Logging level 
 log-level = "INFO"
 
-# The port that Lorry should listen to for incoming network connections on.
-port = 3000
-
-# If calls to the Gitlab API can be done over insecure HTTP. Not recommended
-# for production settings.
-gitlab-insecure-http = true
-
 # An optional path to a program which will return authentication credentials
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
-
-# If sha256sums are required for all raw file mirrors.
-sha256sums-required = true
-
-# Gitlab private token string
-# gitlab-private-token = "GPLAT..."
 
 # Gitlab private token for confgit, will fall back to gitlab-private-token
 # if it is not specified.
 # gitlab-private-confgit-token = "GPLAT..."
 
-# Optional path to a gitlab GPLAT token file
-# gitlab-private-token-file = ".token"
-
 # Optional path to a gitlab GPLAT token file, will fall back to
 # gitlab-private-token-file if not specified
 # gitlab-private-confgit-token-file = ".token"
-
-# If neither gitlab-private-token or gitlab-private-token-file are specified
-# Lorry will attempt to read LORRY_GITLAB_PRIVATE_TOKEN from your environment.
-
-# Username which should be configured for automated commits of Lorry raw-file
-# mirrors. This name will show up in the Git log.
-# username = "lorry@example.org"
 
 # The version of HTTP Lorry uses when cloning with Git binary. Note that
 # git only accepts HTTP/1.1 and HTTP/2. If unspecified, the default http
@@ -135,6 +104,16 @@ namespace_depth = 4
 # the longest duration you have between a mirror operation.
 # maintenance-interval-secs = 86400
 
+# If sha256sums are required for all raw file mirrors.
+# sha256sums-required = true
+
+# Username which should be configured for automated commits of Lorry raw-file
+# mirrors. This name will show up in the Git log.
+# username = "lorry@example.org"
+
+# The port that Lorry should listen to for incoming network connections on.
+port = 3000
+
 # ConfigSource is the location that Lorry loads configuration files from. It can
 # either be a remote git repository or a directory on your file system
 [config-source]
@@ -153,6 +132,36 @@ update-period = "PT1M"
 # update-period = "PT1M"
 # Branch to checkout in your working directory
 # branch = "main"
+
+# If you are configuring Lorry to use a Gitlab downstream you should apply these
+[downstream]
+kind = "gitlab"
+
+# An optional username that is used as part of basic authentication on the
+# downstream Git mirror.
+username = "oauth2"
+
+# Hostname of the downstream mirror and optional port number. NOTE that
+# scheme e.g. https:// should not be included here.
+# If this is unspecified, Lorry will default to locally storing mirrors.
+hostname = "127.0.0.1:9999"
+
+# If calls to the Gitlab API can be done over insecure HTTP. Not recommended
+# for production settings.
+insecure-http = true
+
+# Gitlab private token string
+# private-token = "GPLAT..."
+
+# Optional path to a gitlab GPLAT token file
+# private-token-file = ".token"
+
+# Lorry prioritises private token sources in this order:
+# Environment Variable (LORRY_GITLAB_PRIVATE_TOKEN) -> Config (private-token)
+# -> Config (private-token-file).
+#
+# If both private-token and private-token-file are specified Lorry will
+# use the configuration private-token.
 
 # Git clone related configuration
 [clone]

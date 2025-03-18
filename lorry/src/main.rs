@@ -49,7 +49,7 @@
 
 use axum::serve;
 use clap::{arg, Parser};
-use config::Configuration;
+use config::{Configuration, Downstream as DownstreamConfig};
 use downstream::git_lab::GitLabDownstream;
 use notify::{DbNotifier, Notifier};
 use read_config::ConfigSource;
@@ -206,32 +206,42 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
             let workspace =
                 Workspace::new(config.working_area.as_path(), read_config::CONFGIT_DIR_NAME);
             workspace.init_if_missing(false, false)?;
-            let insecure = if config.insecure { Some(true) } else { None };
 
-            Ok(ConfigSource::Remote {
-                repository_path: parsed.path().to_string(),
-                workspace,
-                builder: UrlBuilder {
-                    hostname: hostname.to_string(),
-                    username: config.username.clone(),
-                    port: parsed.port(),
+            match &config.downstream {
+                DownstreamConfig::Gitlab {
+                    username,
                     insecure,
-                    // Look for confgit specific token then fall back to
-                    // general private token if unspecified.
-                    private_token: config
-                        .gitlab_private_confgit_token
-                        .as_ref()
-                        .or(config.gitlab_private_token.as_ref())
-                        .cloned(),
-                    token_file: config
-                        .gitlab_private_confgit_token_file
-                        .as_ref()
-                        .or(config.gitlab_private_token_file.as_ref())
-                        .cloned(),
-                },
-                global_git_config: config.git_config_path.clone(),
-                branch_name: branch.to_string(),
-            })
+                    gitlab_private_token,
+                    gitlab_private_token_file,
+                    ..
+                } => {
+                    Ok(ConfigSource::Remote {
+                        repository_path: parsed.path().to_string(),
+                        workspace,
+                        builder: UrlBuilder {
+                            hostname: hostname.to_string(),
+                            username: username.clone(),
+                            // Port for downstream mirror server
+                            port: parsed.port(),
+                            insecure: if *insecure { Some(true) } else { None },
+                            // Look for confgit specific token then fall back to
+                            // general private token if unspecified.
+                            private_token: config
+                                .gitlab_private_confgit_token
+                                .as_ref()
+                                .or(gitlab_private_token.as_ref())
+                                .cloned(),
+                            token_file: config
+                                .gitlab_private_confgit_token_file
+                                .as_ref()
+                                .or(gitlab_private_token_file.as_ref())
+                                .cloned(),
+                        },
+                        global_git_config: config.git_config_path.clone(),
+                        branch_name: branch.to_string(),
+                    })
+                }
+            }
         }
     }
 }
@@ -356,14 +366,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let config_src = load_confgit_source(&config)?;
     // Initialize the global git config
-    workerlib::git_config::Config(config.git_config_path.clone()).setup(
-        &config.email,
-        config.n_threads as i64,
-        config.insecure,
-        Some(&config.http_version.to_string()),
-        &config.askpass_program,
-        config.git_credentials_file.as_deref(),
-    )?;
+
+    match config.downstream {
+        DownstreamConfig::Gitlab { insecure, .. } => {
+            workerlib::git_config::Config(config.git_config_path.clone()).setup(
+                &config.email,
+                config.n_threads as i64,
+                insecure,
+                Some(&config.http_version.to_string()),
+                &config.askpass_program,
+                config.git_credentials_file.as_deref(),
+            )?;
+        }
+    }
 
     // Reload the logging level based on config if not specified in arguments
     if args.log_level.is_none() {
@@ -377,20 +392,29 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let db = StateDatabase::connect(&config.state_db, false).await?;
     tracing::info!("Database initialized");
 
-    // Get the hostname (and optional port) of the downstream mirror host
-    let hostname = match parse_hostname(&config.hostname, config.insecure) {
-        Ok(hostname) => hostname,
-        Err(err) => panic!("failed to load controller config:\n{err}"),
-    };
-
     // Fine to omit local
-    let downstream = GitLabDownstream::new(
-        hostname,
-        config.visibility,
-        config.gitlab_private_token.clone(),
-        config.gitlab_private_token_file.clone(),
-        config.insecure,
-    );
+    let downstream = match &config.downstream {
+        DownstreamConfig::Gitlab {
+            hostname,
+            insecure,
+            gitlab_private_token,
+            gitlab_private_token_file,
+            ..
+        } => {
+            // Get the hostname (and optional port) of the downstream mirror host
+            let hostname = match parse_hostname(hostname, *insecure) {
+                Ok(hostname) => hostname,
+                Err(err) => panic!("failed to load controller config:\n{err}"),
+            };
+            GitLabDownstream::new(
+                hostname,
+                config.visibility,
+                gitlab_private_token.clone(),
+                gitlab_private_token_file.clone(),
+                *insecure,
+            )
+        }
+    };
 
     // Lookup the hostname of this system
     let resolved_hostname = hostname::get()?.into_string().unwrap();
@@ -418,7 +442,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(maximum_redirects) = config.maximum_redirects {
         workerlib_args.maximum_redirects = maximum_redirects
     };
-    workerlib_args.check_ssl_certificates = !config.insecure;
+    match &config.downstream {
+        DownstreamConfig::Gitlab { insecure, .. } => {
+            workerlib_args.check_ssl_certificates = !insecure;
+        }
+    }
 
     let mut tracker: Option<scheduler::Tracker> = None;
     let mut shutdown: Option<ShutdownHandle> = None;
@@ -465,13 +493,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
             tracing::info!("Launching standalone multi-threaded worker");
         };
 
+        let url_builder = match config.downstream {
+            DownstreamConfig::Gitlab {
+                hostname,
+                username,
+                insecure,
+                gitlab_private_token,
+                gitlab_private_token_file,
+            } => UrlBuilder {
+                hostname,
+                username,
+                insecure: if insecure { Some(true) } else { None },
+                private_token: gitlab_private_token,
+                token_file: gitlab_private_token_file,
+                ..Default::default()
+            },
+            // TODO: Add local here
+        };
         // Build the scheduler
         let scheduler = scheduler::SchedulerBuilder::default()
-            .username(&config.username.unwrap())
-            .hostname(&config.hostname)
-            .insecure(config.insecure)
-            .private_token(config.gitlab_private_token)
-            .token_file(config.gitlab_private_token_file)
+            .url_builder(url_builder)
             .threads(config.n_threads)
             .config_reader_interval(config_update_period.into())
             .build(

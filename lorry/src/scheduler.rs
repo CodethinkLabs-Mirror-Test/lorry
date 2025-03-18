@@ -342,33 +342,9 @@ pub struct SchedulerBuilder {
 
 #[allow(dead_code)]
 impl SchedulerBuilder {
-    /// Username of the downstream git forge
-    pub fn username(mut self, username: &str) -> Self {
-        self.url_builder.username = Some(username.to_string());
-        self
-    }
-
-    /// Hostname of the downstream git forge
-    pub fn hostname(mut self, hostname: &str) -> Self {
-        self.url_builder.hostname = hostname.to_string();
-        self
-    }
-
-    /// Personal Access Token (PAT) for downstream git forge
-    pub fn private_token(mut self, token: Option<String>) -> Self {
-        self.url_builder.private_token = token;
-        self
-    }
-
-    /// A path to a file that contains a token for downstream git forge
-    pub fn token_file(mut self, file: Option<std::path::PathBuf>) -> Self {
-        self.url_builder.token_file = file;
-        self
-    }
-
-    /// If insecure operations are permitted against the downstream server
-    pub fn insecure(mut self, insecure: bool) -> Self {
-        self.url_builder.insecure = Some(insecure);
+    // Downstream server type
+    pub fn url_builder(mut self, url_builder: UrlBuilder) -> Self {
+        self.url_builder = url_builder;
         self
     }
 
