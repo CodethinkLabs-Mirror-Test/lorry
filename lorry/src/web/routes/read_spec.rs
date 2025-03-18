@@ -33,7 +33,7 @@ pub(crate) async fn handle_get_spec_by_name(
             let remainder = name.replacen(&cfg.prefix, "", 1);
             let remainder = remainder.trim_start_matches('/').to_string();
             if let Some(cfg) = config.1.get(&remainder) {
-                let spec = to_string(cfg)?;
+                let spec = workerlib::redact::redact(&to_string(cfg)?);
                 return Ok(Spec {
                     title: format!("Job Spec: {}", name),
                     stylesheet: include_str!("../../../assets/pico.min.css"),

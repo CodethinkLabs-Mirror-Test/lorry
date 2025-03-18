@@ -68,11 +68,11 @@ pub(crate) async fn handle_get_job_by_id(
     let warnings = state.db.get_job_warnings(job.id).await?;
     Ok(Job {
         title: String::from("Job Status"),
-        output: job.output.and_then(|message| {
+        output: job.output.as_ref().and_then(|message| {
             if message.is_empty() {
                 None
             } else {
-                Some(message.clone())
+                Some(workerlib::redact::redact(message))
             }
         }),
         job_id: job.id,

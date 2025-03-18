@@ -29,7 +29,7 @@ pub(crate) async fn handle_get_config(
     // configuration that is being used.
     let configs = resolve(&state.app_settings.configuration_directory)
         .map_err(|e| WebError::Message(e.to_string()))?;
-    let resolved = to_string(&configs).unwrap();
+    let resolved = workerlib::redact::redact(&to_string(&configs).unwrap());
     Ok(Spec {
         stylesheet: include_str!("../../../assets/pico.min.css"),
         logo: include_str!("../../../assets/codethink-logo.svg"),
