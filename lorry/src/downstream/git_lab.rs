@@ -50,6 +50,11 @@ pub(crate) enum PrepareRepoError {
     #[error("Project path contains less than two components: This would attempt to create a project outside a group.")]
     ProjectPathTooShort,
 
+    #[error(
+        "Project path contains more than 20 components. GitLab does not support nesting this deep"
+    )]
+    ProjectPathTooLong,
+
     #[error("Failure building GitLab client: {0}")]
     GitlabBuilder(#[from] GitlabError),
 
@@ -398,6 +403,11 @@ impl GitLabDownstream {
                 if path_components.len() < 2 {
                     tracing::error!("Project path {repo_path} is too short!");
                     return Err(PrepareRepoError::ProjectPathTooShort);
+                }
+
+                if path_components.len() >= 20 {
+                    tracing::error!("Project path {repo_path} is too long!");
+                    return Err(PrepareRepoError::ProjectPathTooLong);
                 }
 
                 let created_project = self
