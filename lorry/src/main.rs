@@ -47,7 +47,6 @@
 //! also allows admins to reschedule & cancel jobs.
 //!
 
-use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
 use config::{load_raw, Downstream as DownstreamConfig, DEFAULT_INSECURE_HTTP};
@@ -68,6 +67,7 @@ use tokio::sync::Mutex;
 use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
+use validator::Validator;
 use workerlib::backoff::{create_backoff, run_backoff};
 use workerlib::workspace::Workspace;
 
@@ -291,60 +291,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }));
     }
 
-    // Validate the command line args, and gets stats about the selected config (or any errors)
+    // Validate a lorry confgit file.
     // If Lorry is run to validate, exit the process after validation
     if let Some(validate_test_dir) = args.validate {
-        let linter = crate::linter::Linter::new(&validate_test_dir);
-        match linter.lint() {
-            Ok(_) => {
-                let _ = linter.stats().map(|stats| println!("{}", stats));
-            }
-            Err(errors) => {
-                if errors.iter().any(|e| match e {
-                    linter::LinterError::Config(_) => {
-                        eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
-                        true
-                    }
-                    linter::LinterError::DuplicateRawFiles(url, _) => {
-                        if args.validate_allow_duplicates {
-                            eprintln!("{}: Duplicate Raw File: {}", Yellow.paint("[WARN]"), url);
-                            false
-                        } else {
-                            eprintln!("{}: Duplicate Raw File: {}", Red.paint("[ERROR]"), url);
-                            true
-                        }
-                    }
-                    linter::LinterError::DuplicateGitMirrors(url, _) => {
-                        if args.validate_allow_duplicates {
-                            eprintln!("{}: Duplicate Git Mirror: {}", Yellow.paint("[WARN]"), url);
-                            false
-                        } else {
-                            eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
-                            true
-                        }
-                    }
-                    // Exit if there's a GitLab name error
-                    linter::LinterError::GitLabName(gitlab_error) => {
-                        match gitlab_error {
-                            validator::GitLabNameError::Group(error_msg)
-                            | validator::GitLabNameError::SubGroup(error_msg)
-                            | validator::GitLabNameError::Project(error_msg)
-                            | validator::GitLabNameError::Path(error_msg) => {
-                                eprintln!("{}: {}", Red.paint("[ERROR]"), error_msg);
-                            }
-                        }
-                        true
-                    }
-                }) {
-                    std::process::exit(1)
-                } else {
-                    let _ = linter.stats().map(|stats| println!("{}", stats));
-                }
-            }
-        };
-        eprintln!("{}", Green.paint("[OK]"));
-        std::process::exit(0)
-    }
+        Validator::validate_lorry_config_file(validate_test_dir, args.validate_allow_duplicates)?;
+        std::process::exit(0);
+    };
 
     let config_path = args.config_file.unwrap_or("controller.conf".into());
 

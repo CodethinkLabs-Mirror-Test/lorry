@@ -12,8 +12,12 @@
 //! contain subgroups
 //!
 
-use crate::comms::LorryPath;
-use std::collections::HashSet;
+use crate::{
+    comms::LorryPath,
+    linter::{self, LinterError},
+};
+use ansi_term::Colour::{Green, Red, Yellow};
+use std::{collections::HashSet, path::PathBuf};
 
 /// If a Lorry2 configuration will result in a disallowed GitLab group name,
 /// subgroup name, project name, or path, one of these GitLabNameError variants
@@ -37,6 +41,12 @@ pub enum GitLabNameError {
     /// The Lorry configuration will result in a disallowed GitLab path
     #[error("GitLab Path Error: {0}")]
     Path(String),
+}
+
+#[derive(thiserror::Error, Debug)]
+pub enum ValidationError {
+    #[error("Lorry Job Configuration Error: {0}")]
+    Config(#[from] LinterError),
 }
 
 /// Validator with possible future options
@@ -83,6 +93,72 @@ impl Validator {
         if !gitlab_name_errors.is_empty() {
             return Err(gitlab_name_errors);
         }
+        Ok(())
+    }
+
+    /// Validate a lorry config file and then exit the running process.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// Spec File Count: 3
+    /// Git Mirrors: 1
+    /// Raw Files: 5
+    /// [OK]
+    /// ```
+    pub fn validate_lorry_config_file(
+        dir: PathBuf,
+        allow_duplicates: bool,
+    ) -> Result<(), ValidationError> {
+        let linter = crate::linter::Linter::new(&dir);
+        match linter.lint() {
+            Ok(_) => {
+                let _ = linter.stats().map(|stats| println!("{}", stats));
+            }
+            Err(errors) => {
+                if errors.iter().any(|e| match e {
+                    linter::LinterError::Config(_) => {
+                        eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
+                        true
+                    }
+                    linter::LinterError::DuplicateRawFiles(url, _) => {
+                        if allow_duplicates {
+                            eprintln!("{}: Duplicate Raw File: {}", Yellow.paint("[WARN]"), url);
+                            false
+                        } else {
+                            eprintln!("{}: Duplicate Raw File: {}", Red.paint("[ERROR]"), url);
+                            true
+                        }
+                    }
+                    linter::LinterError::DuplicateGitMirrors(url, _) => {
+                        if allow_duplicates {
+                            eprintln!("{}: Duplicate Git Mirror: {}", Yellow.paint("[WARN]"), url);
+                            false
+                        } else {
+                            eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
+                            true
+                        }
+                    }
+                    // Exit if there's a GitLab name error
+                    linter::LinterError::GitLabName(gitlab_error) => {
+                        match gitlab_error {
+                            GitLabNameError::Group(error_msg)
+                            | GitLabNameError::SubGroup(error_msg)
+                            | GitLabNameError::Project(error_msg)
+                            | GitLabNameError::Path(error_msg) => {
+                                eprintln!("{}: {}", Red.paint("[ERROR]"), error_msg);
+                            }
+                        }
+                        true
+                    }
+                }) {
+                    std::process::exit(1)
+                } else {
+                    let _ = linter.stats().map(|stats| println!("{}", stats));
+                }
+            }
+        };
+        eprintln!("{}", Green.paint("[OK]"));
         Ok(())
     }
 }
