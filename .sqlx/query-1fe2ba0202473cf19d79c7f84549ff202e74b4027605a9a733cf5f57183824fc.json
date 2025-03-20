@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT \n                notifications.id, \n                jobs.id AS job_id,\n                jobs.path AS \"path!: String\",\n                jobs.output,\n                jobs.status AS \"status!: String\"\n            FROM notifications \n            LEFT JOIN jobs on notifications.last_job = jobs.id\n            WHERE notifications.sent = 0 AND (notifications.attempt = 0 OR notifications.attempt >= ?)\n            ",
+  "query": "SELECT \n                notifications.id, \n                jobs.id AS job_id,\n                jobs.path AS \"path!: String\",\n                jobs.output,\n                jobs.status AS \"status!: String\"\n            FROM notifications \n            LEFT JOIN jobs on notifications.last_job = jobs.id\n            WHERE notifications.sent = 0 AND (notifications.attempt >= ? OR notifications.attempt = -1)\n            ",
   "describe": {
     "columns": [
       {
@@ -40,5 +40,5 @@
       true
     ]
   },
-  "hash": "a9b90574c73a8ce0801a74ba5cd9a022327a70ce266cb013a741898f279bdc3e"
+  "hash": "1fe2ba0202473cf19d79c7f84549ff202e74b4027605a9a733cf5f57183824fc"
 }

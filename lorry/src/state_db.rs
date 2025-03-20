@@ -1208,7 +1208,7 @@ INSERT INTO warnings (
                 jobs.status AS "status!: String"
             FROM notifications 
             LEFT JOIN jobs on notifications.last_job = jobs.id
-            WHERE notifications.sent = 0 AND (notifications.attempt = 0 OR notifications.attempt >= ?)
+            WHERE notifications.sent = 0 AND (notifications.attempt >= ? OR notifications.attempt = -1)
             "#,
             threshold
         )
