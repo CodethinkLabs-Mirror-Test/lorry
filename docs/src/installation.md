@@ -23,6 +23,10 @@ components are embedded in Lorry's crate dependencies.
 
 A distribution package of Lorry is available on the [AUR](https://aur.archlinux.org/packages/lorry).
 
+### Nix
+
+Currently lorry is packaged using an out of tree flake, hosted in [this](https://github.com/ipsavitsky/lorry-nix) repository.
+
 ### Other Operating Systems
 
 If you're Linux distribution doesn't have a system package please consider
