@@ -1,100 +1,80 @@
 use serial_test::serial;
+use std::path::PathBuf;
+use testutil::MirroringTestBuilder;
 
 mod testutil;
+
+const LOCAL_GITLAB_URL: &str = "http://localhost:9999/api/v4";
 
 #[tokio::test]
 #[ignore = "This is an e2e test, run with --ignored to run it"]
 #[serial]
 async fn test_git_mirror() {
-    let gitlab_url = "http://localhost:9999/api/v4";
-    let config_file = "./tests/e2e-configs/git_mirror.toml";
-
-    let group_name = "lorry_git_mirror";
-    let project_name = "lorry";
-    testutil::check_repository_mirroring(
-        gitlab_url,
-        config_file,
-        group_name,
-        project_name,
-        ".",
-        |token| async move {
+    MirroringTestBuilder::new(PathBuf::from("./tests/e2e-configs/git_mirror.toml"))
+        .repository("lorry_git_mirror", "lorry")
+        .build()
+        .run_test(|token| async move {
             testutil::commit_exists(
-                &gitlab_url,
-                &group_name,
-                &project_name,
+                LOCAL_GITLAB_URL,
+                "lorry_git_mirror",
+                "lorry",
                 &token,
                 "19685b1fe3b6cc8f40e479067be56609b13156c0",
             )
             .await
-        },
-    )
-    .await;
+        })
+        .await;
 }
 
 #[tokio::test]
 #[ignore = "This is an e2e test, run with --ignored to run it"]
 #[serial]
 async fn test_raw_file_mirror() {
-    let gitlab_url = "http://localhost:9999/api/v4";
-    let config_file = "./tests/e2e-configs/raw_file_mirror.toml";
-
-    let group_name = "lorry_raw_file";
-    let project_name = "lorry-assets";
-    testutil::check_repository_mirroring(
-        gitlab_url,
-        config_file,
-        group_name,
-        project_name,
-        ".",
-        |token| async move {
+    MirroringTestBuilder::new(PathBuf::from("./tests/e2e-configs/raw_file_mirror.toml"))
+        .repository("lorry_raw_file", "lorry-assets")
+        .build()
+        .run_test(|token| async move {
             testutil::file_exists(
-                &gitlab_url,
-                &group_name,
-                &project_name,
+                LOCAL_GITLAB_URL,
+                "lorry_raw_file",
+                "lorry-assets",
                 &token,
                 "lorry-tiny.png",
             )
             .await
-        },
-    )
-    .await;
+        })
+        .await;
 }
 
 #[tokio::test]
 #[ignore = "This is an e2e test, run with --ignored to run it"]
 #[serial]
 async fn test_example() {
-    let gitlab_url = "http://localhost:9999/api/v4";
-    let config_file = "lorry.example.toml";
-
-    let group_name = "lorry";
-    let project_name = "lorry";
-    testutil::check_repository_mirroring(
-        gitlab_url,
-        config_file,
-        group_name,
-        project_name,
-        "../",
-        |token| async move {
-            testutil::commit_exists(
-                &gitlab_url,
-                &group_name,
-                &project_name,
-                &token,
-                "19685b1fe3b6cc8f40e479067be56609b13156c0",
-            )
-            .await
-                && testutil::file_exists(
-                    &gitlab_url,
-                    &group_name,
+    MirroringTestBuilder::new(PathBuf::from("lorry.example.toml"))
+        .repository("lorry", "lorry")
+        .repository("raw-assets", "lorry-assets")
+        .cwd(PathBuf::from(".."))
+        .build()
+        .run_test(|token| async move {
+            let (first, second) = tokio::join!(
+                testutil::commit_exists(
+                    LOCAL_GITLAB_URL,
+                    "lorry",
+                    "lorry",
+                    &token,
+                    "19685b1fe3b6cc8f40e479067be56609b13156c0",
+                ),
+                testutil::file_exists(
+                    LOCAL_GITLAB_URL,
+                    "raw-assets",
                     "lorry-assets",
                     &token,
                     "lorry-tiny.png",
                 )
-                .await
-        },
-    )
-    .await;
+            );
+            first && second
+        })
+        .await;
 }
 
 #[tokio::test]
@@ -102,27 +82,18 @@ async fn test_example() {
 #[should_panic]
 #[serial]
 async fn test_break_on_http2() {
-    let gitlab_url = "http://localhost:9999/api/v4";
-    let config_file = "./tests/e2e-configs/break_on_http2.toml";
-
-    let group_name = "lorry_break_on_http2";
-    let project_name = "broken-assets";
-    testutil::check_repository_mirroring(
-        gitlab_url,
-        config_file,
-        group_name,
-        project_name,
-        ".",
-        |token| async move {
+    MirroringTestBuilder::new(PathBuf::from("./tests/e2e-configs/break_on_http2.toml"))
+        .repository("lorry_break_on_http2", "broken-assets")
+        .build()
+        .run_test(|token| async move {
             testutil::file_exists(
-                &gitlab_url,
-                &group_name,
-                &project_name,
+                LOCAL_GITLAB_URL,
+                "lorry_break_on_http2",
+                "broken-assets",
                 &token,
                 "lorry-tiny.png",
             )
             .await
-        },
-    )
-    .await;
+        })
+        .await;
 }
