@@ -49,21 +49,21 @@
 
 use axum::serve;
 use clap::{arg, Parser};
-use config::{Configuration, Downstream as DownstreamConfig};
+use config::Downstream as DownstreamConfig;
+use config::{verify_cfg, Configuration};
 use downstream::git_lab::GitLabDownstream;
 use notify::{DbNotifier, Notifier};
 use read_config::ConfigSource;
 use scheduler::ShutdownHandle;
 use std::error::Error;
+use std::fs::read_to_string;
 use std::panic::set_hook;
 use std::sync::Arc;
 use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Mutex;
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::layer::SubscriberExt;
-use tracing_subscriber::util::SubscriberInitExt;
+use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
 use workerlib::workspace::Workspace;
@@ -83,7 +83,6 @@ mod validator;
 mod web;
 mod worker;
 
-use crate::config::load;
 use crate::executor::DefaultExecutor;
 use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::read_config::DBConfigReader;
@@ -93,9 +92,6 @@ use crate::state_db::StateDatabase;
 /// panics for any reason.
 const FAIL_FAST: bool = true;
 
-/// The default logging level for lorry if no logging level is specified
-/// in both the arguments and the config.
-const DEFAULT_LOG_LEVEL: LevelFilter = LevelFilter::INFO;
 /// Lorry Controller
 #[derive(Parser)]
 struct ControllerCommandLineArguments {
@@ -105,7 +101,7 @@ struct ControllerCommandLineArguments {
 
     /// Logging level
     #[arg(long = "level")]
-    pub log_level: Option<LevelFilter>,
+    pub log_level: Option<Level>,
 
     /// Poll the configuration and update the database for scheduling
     #[arg(long = "poll-config", default_value = "true")]
@@ -252,38 +248,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // Get command line args
     let args = ControllerCommandLineArguments::parse();
 
-    // Setup tracing
-    let field_formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
-        let field_str = format!("{:?}", value);
-        write!(
-            writer,
-            "{}: {}",
-            field,
-            workerlib::redact::redact(&field_str)
-        )
-    });
-
-    let event_formatter = tracing_subscriber::fmt::format()
-        .compact()
-        .with_level(true)
-        .with_thread_ids(true)
-        .with_line_number(true);
-
-    // Logging level for config and validator
-    let filter = args.log_level.unwrap_or(DEFAULT_LOG_LEVEL);
-    let (filter, reload_handle) = tracing_subscriber::reload::Layer::new(filter);
-
-    // Initialize global subscriber with filter and format layer
-    tracing_subscriber::registry()
-        .with(filter)
-        .with(
-            tracing_subscriber::fmt::layer()
-                .event_format(event_formatter)
-                .fmt_fields(field_formatter),
-        )
-        .init();
-    tracing::info!("Config Logger initialized");
-
     // Set a panic hook/handler
     std::panic::set_hook(Box::new(|info| {
         eprintln!("=====💣=¡Don't panic, Lorry has panicked!=💣=====");
@@ -298,6 +262,36 @@ async fn main() -> Result<(), Box<dyn Error>> {
             std::process::exit(1);
         }));
     }
+
+    let config_path = args.config_file.unwrap_or("controller.conf".into());
+    // Load up the TOML config
+    let raw_config: Configuration = match toml::from_str(&read_to_string(&config_path)?) {
+        Ok(raw_config) => raw_config,
+        Err(err) => {
+            panic!("Failed to deserialize config:\n{}", err);
+        }
+    };
+
+    // Setup tracing
+    let formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
+        let field_str = format!("{:?}", value);
+        write!(
+            writer,
+            "{}: {}",
+            field,
+            workerlib::redact::redact(&field_str)
+        )
+    });
+
+    tracing_subscriber::fmt()
+        .compact()
+        .with_line_number(true)
+        .with_level(true)
+        .with_thread_ids(true)
+        .fmt_fields(formatter)
+        .with_max_level(args.log_level.unwrap_or(raw_config.log_level))
+        .init();
+    tracing::info!("Logger initialized");
 
     // Validate the command line args, and gets stats about the selected config (or any errors)
     if let Some(validate_test_dir) = args.validate {
@@ -353,11 +347,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         std::process::exit(0)
     }
 
-    // Load the config from the TOML
+    // Parse and verify the configuration is valid
     //
     // Also loads the GitLab PAT
-    let config_path = args.config_file.unwrap_or("controller.conf".into());
-    let config = match load(config_path.as_path()) {
+    let config = match verify_cfg(raw_config) {
         Ok(config) => config,
         Err(err) => {
             panic!("failed to load controller config:\n{}", err);
@@ -366,7 +359,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let config_src = load_confgit_source(&config)?;
     // Initialize the global git config
-
     match config.downstream {
         DownstreamConfig::Gitlab { insecure, .. } => {
             workerlib::git_config::Config(config.git_config_path.clone()).setup(
@@ -379,13 +371,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             )?;
         }
     }
-
-    // Reload the logging level based on config if not specified in arguments
-    if args.log_level.is_none() {
-        reload_handle.modify(|filter| *filter = config.log_level)?;
-    }
-
-    tracing::info!("Logger initialized");
 
     // Setup the DB and run any migrations
     state_db::init_and_migrate(&config.state_db).await?;
