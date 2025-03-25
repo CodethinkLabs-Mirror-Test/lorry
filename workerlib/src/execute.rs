@@ -5,6 +5,8 @@
 use std::path::Path;
 pub use tokio::process::Command;
 
+use crate::redact;
+
 /// Error encountered when shelling out to the git binary for some reason
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -78,9 +80,9 @@ where
         );
         Err(Error::CommandError {
             status: child_process_output.status,
-            stdout: out.to_string(),
-            stderr: err.to_string(),
-            command: format!("{:?}", cmd),
+            stdout: redact::redact(&out.to_string()),
+            stderr: redact::redact(&err.to_string()),
+            command: redact::redact(&format!("{:?}", cmd)),
         })
     } else {
         Ok((out.to_string(), err.to_string()))
