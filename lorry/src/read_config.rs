@@ -2,6 +2,7 @@
 //! Configuration for Lorries (not the Lorry programme)
 //!
 use crate::comms::{self, LorryPath};
+use crate::run_backoff;
 use crate::scheduler::ConfigReader;
 use crate::state_db::StateDatabase;
 use crate::url_builder::UrlBuilder;
@@ -17,6 +18,7 @@ use std::{
 use tokio::process::Command;
 use tracing::error;
 use url::Url;
+use workerlib::backoff::create_backoff;
 use workerlib::execute::{execute, CommandBuilder};
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 use workerlib::workspace::Workspace;
@@ -222,6 +224,7 @@ pub enum ConfigSource {
         builder: UrlBuilder,
         global_git_config: PathBuf,
         branch_name: String,
+        connection_timeout: Duration,
     },
 }
 
@@ -236,6 +239,7 @@ impl ConfigSource {
                 builder: _,
                 global_git_config: _,
                 branch_name: _,
+                connection_timeout: _,
             } => workspace.repository_path(),
         }
     }
@@ -297,6 +301,7 @@ impl DBConfigReader {
                 builder,
                 global_git_config,
                 branch_name,
+                connection_timeout: _,
             } => {
                 let authenticated_url = builder.build(repository_path)?;
                 update_confgit(
@@ -324,7 +329,24 @@ impl ConfigReader for DBConfigReader {
     async fn read(&self) -> Result<(), ReadConfigError> {
         // TODO: When not using a remote git repository for configuration inotify
         // style file watching should be used instead of polling.
-        self.read_config().await?;
+        match self.config {
+            ConfigSource::Local(_) => self.read_config().await?,
+            ConfigSource::Remote {
+                connection_timeout, ..
+            } => {
+                let mut backoff = create_backoff(connection_timeout);
+                // retry read_config for the time specified by timeout
+                loop {
+                    match self.read_config().await {
+                        Ok(()) => break,
+                        Err(e) => {
+                            tracing::warn!("Caught Error: {:?}", e);
+                            run_backoff(&mut backoff).await.map_err(|_| e)?;
+                        }
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }

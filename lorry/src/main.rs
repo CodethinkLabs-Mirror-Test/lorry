@@ -66,6 +66,7 @@ use tokio::sync::Mutex;
 use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
+use workerlib::backoff::{create_backoff, run_backoff};
 use workerlib::workspace::Workspace;
 
 mod comms;
@@ -153,12 +154,31 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
 /// available it will crash the server immediately. Subsequent updates are
 /// handled by the ConfigPoller.
 async fn init_config(config_src: &ConfigSource, db: &StateDatabase) -> Result<(), Box<dyn Error>> {
-    DBConfigReader {
+    let config_reader = DBConfigReader {
         db: db.clone(),
         config: config_src.clone(),
+    };
+    match config_src {
+        ConfigSource::Local(_) => config_reader.read_config().await?,
+        ConfigSource::Remote {
+            connection_timeout, ..
+        } => {
+            // create backoff instance to record elapsed time
+            let mut backoff = create_backoff(*connection_timeout);
+            // Retry read_config for the duration of time specified by timeout
+            loop {
+                match config_reader.read_config().await {
+                    Ok(()) => break,
+                    Err(e) => {
+                        tracing::warn!("Caught Error: {:?}", e);
+                        run_backoff(&mut backoff)
+                            .await
+                            .map_err(|timeout_error| format!("{timeout_error}: {e}"))?;
+                    }
+                }
+            }
+        }
     }
-    .read_config()
-    .await?;
     // Purge all jobs recorded as running since the scheduler is only now
     // initializing and no jobs can be running.
     let n_rows = db.reset().await?;
@@ -195,6 +215,7 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
             url,
             branch,
             update_period: _,
+            connection_timeout,
         } => {
             // TODO: Make this seperate from downstream configuration
             let parsed = Url::parse(url)?;
@@ -235,6 +256,7 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
                         },
                         global_git_config: config.git_config_path.clone(),
                         branch_name: branch.to_string(),
+                        connection_timeout: (*connection_timeout).into(),
                     })
                 }
             }
@@ -444,6 +466,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         config::ConfigSource::Repository {
             url: _,
             branch: _,
+            connection_timeout: _,
             update_period,
         } => update_period,
     };
