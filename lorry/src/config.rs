@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_with::{serde_as, DisplayFromStr};
 use std::env::var;
 use std::fmt;
+use std::fs::read_to_string;
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
 use std::thread::available_parallelism;
@@ -548,6 +549,13 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     }
 
     Ok(cfg)
+}
+
+/// Load the raw Lorry TOML config at the specified path
+pub fn load_raw(path: &Path) -> Result<Configuration, Error> {
+    let cfg_str = read_to_string(path)?;
+    let cfg_raw = toml::from_str(&cfg_str)?;
+    Ok(cfg_raw)
 }
 
 /// Lookup a program from the current PATH

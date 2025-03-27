@@ -64,6 +64,14 @@ cargo-build:
   needs: ["cargo-test"]
   <<: *rules-all
 
+lorry-lint-example:
+  stage: test
+  image: $CI_IMAGE
+  script:
+    - cargo run --bin lorry --release -- --validate example/
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
 docs-test:
   stage: test
   image: $CI_IMAGE

@@ -47,16 +47,16 @@
 //! also allows admins to reschedule & cancel jobs.
 //!
 
+use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
-use config::Downstream as DownstreamConfig;
+use config::{load_raw, Downstream as DownstreamConfig};
 use config::{verify_cfg, Configuration};
 use downstream::git_lab::GitLabDownstream;
 use notify::{DbNotifier, Notifier};
 use read_config::ConfigSource;
 use scheduler::ShutdownHandle;
 use std::error::Error;
-use std::fs::read_to_string;
 use std::panic::set_hook;
 use std::sync::Arc;
 use std::{net::SocketAddr, path::PathBuf};
@@ -285,9 +285,65 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }));
     }
 
+    // Validate the command line args, and gets stats about the selected config (or any errors)
+    // If Lorry is run to validate, exit the process after validation
+    if let Some(validate_test_dir) = args.validate {
+        let linter = crate::linter::Linter::new(&validate_test_dir);
+        match linter.lint() {
+            Ok(_) => {
+                let _ = linter.stats().map(|stats| println!("{}", stats));
+            }
+            Err(errors) => {
+                if errors.iter().any(|e| match e {
+                    linter::LinterError::Config(_) => {
+                        eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
+                        true
+                    }
+                    linter::LinterError::DuplicateRawFiles(url, _) => {
+                        if args.validate_allow_duplicates {
+                            eprintln!("{}: Duplicate Raw File: {}", Yellow.paint("[WARN]"), url);
+                            false
+                        } else {
+                            eprintln!("{}: Duplicate Raw File: {}", Red.paint("[ERROR]"), url);
+                            true
+                        }
+                    }
+                    linter::LinterError::DuplicateGitMirrors(url, _) => {
+                        if args.validate_allow_duplicates {
+                            eprintln!("{}: Duplicate Git Mirror: {}", Yellow.paint("[WARN]"), url);
+                            false
+                        } else {
+                            eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
+                            true
+                        }
+                    }
+                    // Exit if there's a GitLab name error
+                    linter::LinterError::GitLabName(gitlab_error) => {
+                        match gitlab_error {
+                            validator::GitLabNameError::Group(error_msg)
+                            | validator::GitLabNameError::SubGroup(error_msg)
+                            | validator::GitLabNameError::Project(error_msg)
+                            | validator::GitLabNameError::Path(error_msg) => {
+                                eprintln!("{}: {}", Red.paint("[ERROR]"), error_msg);
+                            }
+                        }
+                        true
+                    }
+                }) {
+                    std::process::exit(1)
+                } else {
+                    let _ = linter.stats().map(|stats| println!("{}", stats));
+                }
+            }
+        };
+        eprintln!("{}", Green.paint("[OK]"));
+        std::process::exit(0)
+    }
+
     let config_path = args.config_file.unwrap_or("controller.conf".into());
+
     // Load up the TOML config
-    let raw_config: Configuration = match toml::from_str(&read_to_string(&config_path)?) {
+    let raw_config = match load_raw(config_path.as_path()) {
         Ok(raw_config) => raw_config,
         Err(err) => {
             panic!("Failed to deserialize config:\n{}", err);
@@ -314,60 +370,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .with_max_level(args.log_level.unwrap_or(raw_config.log_level))
         .init();
     tracing::info!("Logger initialized");
-
-    // Validate the command line args, and gets stats about the selected config (or any errors)
-    if let Some(validate_test_dir) = args.validate {
-        let linter = crate::linter::Linter::new(&validate_test_dir);
-        match linter.lint() {
-            Ok(_) => {
-                let _ = linter.stats().map(|stats| println!("{}", stats));
-            }
-            Err(errors) => {
-                if errors.iter().any(|e| match e {
-                    linter::LinterError::Config(_) => {
-                        tracing::error!("{}", e);
-                        true
-                    }
-                    linter::LinterError::DuplicateRawFiles(url, _) => {
-                        if args.validate_allow_duplicates {
-                            tracing::warn!("Duplicate Raw File: {}", url);
-                            false
-                        } else {
-                            tracing::error!("Duplicate Raw File: {}", url);
-                            true
-                        }
-                    }
-                    linter::LinterError::DuplicateGitMirrors(url, _) => {
-                        if args.validate_allow_duplicates {
-                            tracing::warn!("Duplicate Git Mirror: {}", url);
-                            false
-                        } else {
-                            tracing::error!("Duplicate Git Mirror: {}", url);
-                            true
-                        }
-                    }
-                    // Exit if there's a GitLab name error
-                    linter::LinterError::GitLabName(gitlab_error) => {
-                        match gitlab_error {
-                            validator::GitLabNameError::Group(error_msg)
-                            | validator::GitLabNameError::SubGroup(error_msg)
-                            | validator::GitLabNameError::Project(error_msg)
-                            | validator::GitLabNameError::Path(error_msg) => {
-                                tracing::error!(error_msg);
-                            }
-                        }
-                        true
-                    }
-                }) {
-                    std::process::exit(1)
-                } else {
-                    let _ = linter.stats().map(|stats| println!("{}", stats));
-                }
-            }
-        };
-        tracing::info!("OK");
-        std::process::exit(0)
-    }
 
     // Parse and verify the configuration is valid
     //
