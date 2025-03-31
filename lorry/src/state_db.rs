@@ -1055,6 +1055,28 @@ SELECT
         Ok((result.id, job_kind))
     }
 
+    /// Sets a lorry's last attempted status so that its position in
+    /// the JobQueue is reset.
+    /// TODO: Split record into two queries to cover this case more generally.
+    ///
+    /// Note that if a lorry has never been run before and it fails to prepare
+    /// the repository there will be no concept of warnings, jobstatus and jobkind
+    /// as the job has never existed.
+    pub(crate) async fn update_last_attempted(&self, path: &str) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            r#"
+    UPDATE lorries
+        SET
+            last_attempted = STRFTIME('%s', 'NOW')
+        WHERE
+            path = ?;
+"#,
+            path
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
     /// Record a job's result status within a transaction after issuing a job
     /// from the function call issue above.
     #[allow(clippy::too_many_arguments)]

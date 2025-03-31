@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n    UPDATE lorries\n        SET\n            last_attempted = STRFTIME('%s', 'NOW')\n        WHERE\n            path = ?;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d1fc2e078bf6d7ff0eeb7c48492f16a7741ea106251daf01ba39207a81247e93"
+}

@@ -110,6 +110,10 @@ impl JobAllocator for DBJobAllocator {
                 for error in errors {
                     tracing::error!("GitLab path disallowed: {}", error);
                 }
+                // Reset lorry priority
+                self.0
+                    .update_last_attempted(&lorry_path.to_string())
+                    .await?;
                 return Ok(None);
             };
 
@@ -144,6 +148,9 @@ impl JobAllocator for DBJobAllocator {
                     tracing::error!("Failed to prepare upstream repository: {}", e);
                     // Consider the job not viable if we can't configure the
                     // downstream repository but don't crash.
+                    self.0
+                        .update_last_attempted(&lorry_path.to_string())
+                        .await?;
                     return Ok(None);
                 }
             }
