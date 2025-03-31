@@ -40,5 +40,5 @@ for mirror in "${MIRRORS[@]}"; do
   src="$(echo "$mirror" | cut -d ' ' -f 1)"
   dst="$(echo "$mirror" | cut -d ' ' -f 2)"
   echo "Mirroring $src -> $dst"
-  skopeo copy "$src" "$dst"
+  skopeo copy --all "$src" "$dst"
 done

@@ -102,8 +102,14 @@ mr-container:
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
-    - podman build --pull -t "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" .
-    - podman push "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
+    - podman manifest create "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
+    - |
+      for arch in amd64 arm64
+      do
+        podman build --pull --arch=$arch -t "lorry:dev-$arch" .
+        podman manifest add "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA" "containers-storage:localhost/lorry:dev-$arch"
+      done
+    - podman manifest push --all "$CI_REGISTRY_IMAGE:dev-$CI_COMMIT_SHORT_SHA"
   needs: ["cargo-build"]
   when: manual
   rules:
@@ -116,8 +122,14 @@ release-container:
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
-    - podman build --pull -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}" .
-    - podman push "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}"
+    - podman manifest create "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}"
+    - |
+      for arch in amd64 arm64
+      do
+        podman build --pull --arch=$arch -t "lorry:dev-$arch" .
+        podman manifest add "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}" "containers-storage:localhost/lorry:dev-$arch"
+      done
+    - podman manifest push --all "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG:1}"
   needs:
     ["cargo-build"]
   rules:
@@ -131,16 +143,30 @@ main-container:
   before_script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
   script:
-    - podman build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"  -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH" .
-    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
+    - podman manifest create "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
+    - podman manifest create "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
+    - |
+      for arch in amd64 arm64
+      do
+        podman build --pull --arch=$arch -t "lorry:dev-$arch" .
+        podman manifest add "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA" "containers-storage:localhost/lorry:dev-$arch"
+        podman manifest add "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH" "containers-storage:localhost/lorry:dev-$arch"
+      done
+    - podman manifest push --all "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$CI_COMMIT_SHORT_SHA"
     # In theory this is the latest version of default branch so push it as such
-    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
+    - podman manifest push --all "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH"
     # Now publish a tag indexed by date. This is a stop gap till we publish
     # releases. At that point this should be revised.
     - yum install -y git
     - COMMIT_DATE="$(git show -s --format=%cs HEAD)"
-    - podman build --pull -t "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA" .
-    - podman push "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
+    - podman manifest create "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
+    - |
+      for arch in amd64 arm64
+      do
+        podman build --pull --arch=$arch -t "lorry:dev-$arch" .
+        podman manifest add "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA" "containers-storage:localhost/lorry:dev-$arch"
+      done
+    - podman manifest push --all "$CI_REGISTRY_IMAGE:$CI_DEFAULT_BRANCH-$COMMIT_DATE-$CI_COMMIT_SHORT_SHA"
   needs:
     ["cargo-build"]
   rules:
