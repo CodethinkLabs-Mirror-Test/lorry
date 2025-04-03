@@ -377,6 +377,7 @@ async fn push_to_mirror_server(
         config_path: &arguments.git_config_path,
     };
 
+    tracing::debug!("running Push command");
     let push_refs = match execute(push, repository_path.as_path()).await {
         Ok((stdout, _)) => get_refs(refs.len(), &stdout),
         Err(err) => match err {
@@ -506,6 +507,7 @@ pub async fn try_mirror(
             tracing::info!("Fetching raw files from downstream to ensure consistency");
             let mut lfs_url = downstream_url.clone();
             lfs_url.set_path(&format!("{}/info/lfs", lfs_url.path()));
+            tracing::debug!("running FetchDownstreamRawFiles command");
             let fetch_err = execute(
                 &raw_files::FetchDownstreamRawFiles {
                     url: downstream_url,
@@ -554,6 +556,7 @@ pub async fn try_mirror(
             tracing::info!("Synchronizing local raw-file mirror to downstream");
             let mut lfs_url = downstream_url.clone();
             lfs_url.set_path(&format!("{}/info/lfs", lfs_url.path()));
+            tracing::debug!("running PushRawFiles command");
             execute(
                 &raw_files::PushRawFiles {
                     url: downstream_url,

@@ -74,6 +74,7 @@ pub struct Fetch<'a> {
 
 impl Fetch<'_> {
     async fn fetch_with_git(&self) -> Result<(), Error> {
+        tracing::debug!("running FetchCommand command");
         execute(
             &FetchCommand {
                 url: self.target_url,

@@ -468,6 +468,7 @@ async fn update_confgit(
     branch_name: &str,
 ) -> Result<(), ReadConfigError> {
     // fetch confgit source
+    tracing::debug!("running FetchConfgit command");
     execute(
         &commands::FetchConfgit {
             target_url: authenticated_url,
@@ -478,6 +479,7 @@ async fn update_confgit(
     )
     .await?;
     // checkout correct branch
+    tracing::debug!("running CheckoutBranch command");
     execute(
         &commands::CheckoutBranch {
             branch_name,
@@ -488,6 +490,7 @@ async fn update_confgit(
     .await?;
 
     // Reset working path
+    tracing::debug!("running ResetHard command");
     execute(
         &commands::ResetHard {
             branch_name,
