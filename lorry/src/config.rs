@@ -119,7 +119,7 @@ impl Default for Clone {
 }
 
 #[derive(Default, Debug, Deserialize, Clone)]
-pub enum SmtpSecruity {
+pub enum SmtpSecurity {
     #[default]
     Starttls,
     Required,
@@ -131,7 +131,7 @@ pub enum SmtpSecruity {
 pub struct Smtp {
     pub endpoint: String,
     pub port: Option<u16>,
-    pub security: SmtpSecruity,
+    pub security: SmtpSecurity,
     pub username: Option<String>,
     pub password: Option<String>,
     /// From email address
@@ -144,13 +144,13 @@ pub struct Smtp {
 impl Smtp {
     pub fn tls_config(&self) -> Tls {
         match self.security {
-            SmtpSecruity::Required => {
+            SmtpSecurity::Required => {
                 Tls::Wrapper(TlsParameters::new(self.endpoint.clone()).unwrap())
             }
-            SmtpSecruity::Starttls => {
+            SmtpSecurity::Starttls => {
                 Tls::Required(TlsParameters::new(self.endpoint.clone()).unwrap())
             }
-            SmtpSecruity::None => Tls::None,
+            SmtpSecurity::None => Tls::None,
         }
     }
 
