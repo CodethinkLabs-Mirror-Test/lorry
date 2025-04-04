@@ -8,7 +8,7 @@
 
 use crate::comms::Job;
 use crate::executor::Executor;
-use crate::read_config::ReadConfigError;
+use crate::read_config::ConfigSourceError;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
 use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
@@ -279,7 +279,7 @@ where
 pub trait ConfigReader: Send + 'static {
     /// Read the configuration from the file system or remote git repository
     /// and update the database to reflect the most recent config
-    async fn read(&self) -> Result<(), ReadConfigError>;
+    async fn read(&self) -> Result<(), ConfigSourceError>;
 }
 
 /// Read the configuration at a specified interval
@@ -695,7 +695,7 @@ mod tests {
 
     #[async_trait]
     impl ConfigReader for NoopConfigReader {
-        async fn read(&self) -> Result<(), ReadConfigError> {
+        async fn read(&self) -> Result<(), ConfigSourceError> {
             Ok(())
         }
     }

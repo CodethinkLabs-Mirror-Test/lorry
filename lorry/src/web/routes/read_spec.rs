@@ -4,7 +4,8 @@
 //! Get by the job's path.
 //!
 
-use crate::read_config::{resolve, Config};
+use crate::comms::LorryPath;
+use crate::convoy::{load_convoy, ConvoyEntry};
 use crate::web::error::WebError;
 use crate::web::ControllerState;
 use askama::Template;
@@ -25,14 +26,14 @@ pub(crate) async fn handle_get_spec_by_name(
     State(state): State<ControllerState>,
     Path(name): Path<String>,
 ) -> Result<Spec, WebError> {
-    let configs = resolve(&state.app_settings.configuration_directory)
+    let configs = load_convoy(&state.app_settings.configuration_directory)
         .map_err(|e| WebError::Message(e.to_string()))?;
     for config in configs {
-        let Config::Lorries(cfg) = config.0;
+        let ConvoyEntry::Lorry(cfg) = config.0;
         if name.starts_with(&cfg.prefix) {
             let remainder = name.replacen(&cfg.prefix, "", 1);
             let remainder = remainder.trim_start_matches('/').to_string();
-            if let Some(cfg) = config.1.get(&remainder) {
+            if let Some(cfg) = config.1.get(&LorryPath::new(remainder)) {
                 let spec = workerlib::redact::redact(&to_string(cfg)?);
                 return Ok(Spec {
                     title: format!("Job Spec: {}", name),

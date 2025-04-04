@@ -71,6 +71,7 @@ use workerlib::workspace::Workspace;
 
 mod comms;
 mod config;
+mod convoy;
 mod downstream;
 mod executor;
 mod give_job;

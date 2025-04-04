@@ -2,7 +2,7 @@
 //! View the Lorry config.
 //!
 
-use crate::read_config::resolve;
+use crate::convoy::load_convoy;
 use crate::web::error::WebError;
 use crate::web::ControllerState;
 use askama::Template;
@@ -27,7 +27,7 @@ pub(crate) async fn handle_get_config(
 ) -> Result<Spec<'static>, WebError> {
     // BUG: The database should be queried instead since that's the active
     // configuration that is being used.
-    let configs = resolve(&state.app_settings.configuration_directory)
+    let configs = load_convoy(&state.app_settings.configuration_directory)
         .map_err(|e| WebError::Message(e.to_string()))?;
     let resolved = workerlib::redact::redact(&to_string(&configs).unwrap());
     Ok(Spec {

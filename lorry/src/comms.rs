@@ -64,6 +64,12 @@ impl LorryPath {
     }
 }
 
+impl<'a> From<&'a str> for LorryPath {
+    fn from(value: &'a str) -> Self {
+        LorryPath(String::from(value))
+    }
+}
+
 impl<'a> From<&'a LorryPath> for gitlab::api::common::NameOrId<'a> {
     fn from(value: &'a LorryPath) -> Self {
         value.0.as_str().into()

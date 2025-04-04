@@ -11,8 +11,7 @@
 //! The linting checks for duplicates in the config file
 //!
 use crate::comms::LorryPath;
-use crate::read_config::Config;
-use crate::read_config::ReadConfigError;
+use crate::convoy::{ConvoyEntry, LoadConvoyError};
 use crate::validator;
 use crate::validator::Validator;
 use std::{collections::BTreeMap, fmt::Display, path::Path};
@@ -22,7 +21,7 @@ use workerlib::LorrySpec;
 pub enum LinterError {
     /// Indicates something went wrong loading the mirror specifications
     #[error("Configuration Error: {0}")]
-    Config(#[from] ReadConfigError),
+    Config(#[from] LoadConvoyError),
 
     /// Indicates the configuration has a raw file specified twice
     #[error("Duplicate Raw Files: {0}:\n{1:?}")]
@@ -74,10 +73,10 @@ impl<'a> Linter<'a> {
     /// Lorry specs from the global configuration, return that error.
     /// Otherwise, count up the number of specification files, the number of
     /// target Git repos, and the number of raw files.
-    pub fn stats(&self) -> Result<Stats, ReadConfigError> {
-        let resolved = crate::read_config::resolve(self.path)?;
-        Ok(resolved.iter().fold(Stats::default(), |mut accm, spec| {
-            accm.spec_files = resolved.len();
+    pub fn stats(&self) -> Result<Stats, LoadConvoyError> {
+        let convoy = crate::convoy::load_convoy(self.path)?;
+        Ok(convoy.iter().fold(Stats::default(), |mut accm, spec| {
+            accm.spec_files = convoy.len();
             accm.raw_files += spec.1.iter().fold(0, |accm, (_, spec)| match spec {
                 LorrySpec::RawFiles(entries) => accm + entries.urls.len(),
                 _ => accm,
@@ -101,12 +100,12 @@ impl<'a> Linter<'a> {
         let mut git_mirrors_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
         let mut raw_files_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
         let mut linter_errors: Vec<LinterError> = Vec::new();
-        let resolved = crate::read_config::resolve(self.path).map_err(|e| vec![e.into()])?;
+        let resolved = crate::convoy::load_convoy(self.path).map_err(|e| vec![e.into()])?;
 
         // Check the paths to be used by GitLab will be accepted
         let mut gitlab_name_errors: Vec<validator::GitLabNameError> = Vec::new();
         for (config, targets) in &resolved {
-            let Config::Lorries(lorry_config) = config;
+            let ConvoyEntry::Lorry(lorry_config) = config;
 
             // Create the full paths
             for project_name in targets.keys() {

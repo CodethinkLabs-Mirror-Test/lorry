@@ -1,69 +1,23 @@
 //!
 //! Configuration for Lorries (not the Lorry programme)
 //!
-use crate::comms::{self, LorryPath};
+use crate::convoy::{convoy_lorries, load_convoy, Convoy, LoadConvoyError};
 use crate::run_backoff;
 use crate::scheduler::ConfigReader;
 use crate::state_db::StateDatabase;
 use crate::url_builder::UrlBuilder;
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
-use std::{
-    fmt::Write,
-    fs::read_to_string,
-    path::{Path, PathBuf},
-};
 use tokio::process::Command;
-use tracing::error;
 use url::Url;
 use workerlib::backoff::create_backoff;
 use workerlib::execute::{execute, CommandBuilder};
-use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 use workerlib::workspace::Workspace;
-
-/// Lorry will attempt to read any of these file names and load the first one
-/// that returns successfully.
-const CONFIG_FILENAMES: [&str; 4] = [
-    "lorry-controller.conf",
-    "lorry-controller.json",
-    "lorry-controller.yaml",
-    "lorry-controller.yml",
-];
 
 // Path within the working directory where the special Lorry configuration
 // will be stored.
 pub const CONFGIT_DIR_NAME: &str = "__lorry_confgit";
-
-/// Resolved Lorry configurations (loaded up related config files)
-pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
-
-/// Errors that can be raised when loading Lorry config.  The config might be
-/// local or remote.
-#[derive(thiserror::Error, Debug)]
-pub enum ReadConfigError {
-    #[error("Glob Error: {0}")]
-    Glob(#[from] glob::GlobError),
-    #[error("Glob Pattern Invalid: {0}")]
-    GlobPattern(#[from] glob::PatternError),
-    #[error("IO error for file {0:?}: {1}")]
-    IOError(PathBuf, std::io::Error),
-    #[error("Failed to parse specs in {0}: {1}")]
-    SpecParse(PathBuf, serde_yaml::Error),
-    #[error("Failed to read config:\n{}", errors.iter().fold(String::new(), |mut acc, e| {let _ = writeln!(acc, "{e}"); acc}))]
-    MultipleReadFails { errors: Vec<ReadConfigError> },
-    #[error("DB transaction failed: {0}")]
-    DBOperationFailed(#[from] sqlx::Error),
-    #[error("Failed to setup configuration workspace: {0}")]
-    Workspace(#[from] workerlib::workspace::Error),
-    #[error("Failed to synchronize confgit: {0}")]
-    Execute(#[from] workerlib::execute::Error),
-    #[error("Failed to construct confgit url: {0}")]
-    UrlBuilder(#[from] crate::url_builder::Error),
-    #[error("No valid configuration file found in {0}")]
-    ConfigNotFound(PathBuf),
-}
 
 // TODO: A future optimization should replace git commands here with libgit2
 // since it has better security properties and cloning operations are cheap
@@ -140,78 +94,6 @@ mod commands {
     }
 }
 
-// TODO verify that we actually use other types, becuase looking at gnome it
-// seems we don't
-/// Configuration block contained in `lorry-controller.conf`, specifying a set
-/// of mirrors and information about how to run them.
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(tag = "type")]
-pub enum Config {
-    #[serde(rename = "lorries")]
-    Lorries(LorryConfig),
-}
-
-/// Configuration block corresponding to a set of lorry mirrors.
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct LorryConfig {
-    /// Controls how often should a Lorry be run. Is deserialised from an ISO
-    /// 8601 duration string by [comms::deserialise_duration]
-    #[serde(
-        deserialize_with = "comms::deserialise_duration",
-        serialize_with = "comms::serialise_duration"
-    )]
-    pub interval: Duration,
-    /// Controls the interval at which Maitenance jobs are ran for matching
-    /// Lorries. If the duration is not specified than a multiple of
-    /// 10 * Interval is used to run maintenance.
-    #[serde(
-        default,
-        deserialize_with = "comms::deserialise_duration_option",
-        serialize_with = "comms::serialise_duration_option"
-    )]
-    pub maintenance: Option<Duration>,
-
-    // TODO is this value even used anywhere?
-    // If not, we should drop it from the DB too
-    /// Controls how long a Lorry can run for before it's stopped. Is
-    /// deserialised from an ISO 8601 duration string by [comms::deserialise_duration]
-    #[serde(
-        deserialize_with = "comms::deserialise_duration",
-        serialize_with = "comms::serialise_duration"
-    )]
-    pub timeout: Duration,
-
-    /// Used to create downstream store location.  In the case of GitLab, this
-    /// is used to create the group/subgroup/subgroup/etc
-    pub prefix: String,
-
-    /// Globs specifying files in which individual lorry confiurations are
-    /// found
-    pub globs: Vec<String>,
-    pub lfs: Option<bool>,
-}
-
-impl LorryConfig {
-    /// Get group/subgroup/subgroup slug
-    pub fn get_group_and_subgroups_slug(&self) -> String {
-        self.prefix.clone()
-    }
-}
-
-impl Default for LorryConfig {
-    fn default() -> Self {
-        let secs_in_day = 60 * 60 * 24;
-        Self {
-            interval: std::time::Duration::from_secs(secs_in_day),
-            timeout: std::time::Duration::from_secs(secs_in_day),
-            maintenance: None,
-            prefix: String::default(),
-            globs: Vec::default(),
-            lfs: Option::default(),
-        }
-    }
-}
-
 /// ConfigSource is either a local file system path or a remote URL from which
 /// Lorry uses git to clone remote configuration from.
 #[derive(Clone)]
@@ -244,43 +126,27 @@ impl ConfigSource {
         }
     }
 
-    pub fn resolve(&self) -> Result<Vec<(LorryConfig, LorryPath, String)>, ReadConfigError> {
-        let conf_dir = self.path();
-        let config_obj = read_config_file(conf_dir.as_path())?;
-
-        let mut lorries_to_add: Vec<(LorryConfig, LorryPath, String)> = Vec::new();
-
-        for section in config_obj {
-            let Config::Lorries(section) = section;
-            let (filenames, errors): (Vec<_>, Vec<_>) = section
-                .globs
-                .iter()
-                .map(|i| conf_dir.join(i))
-                .map(|s| glob::glob(s.to_str().expect("Path cannot be globbed over...")))
-                .flat_map(|s| s.expect("globbing failed"))
-                .partition(Result::is_ok);
-            tracing::debug!("filenames: {:?}", filenames);
-            tracing::debug!("failed to read files: {:?}", errors);
-            // File names is safe to unwrap now due to partitioning above
-            let filenames = filenames.into_iter().map(|f| f.unwrap()).collect();
-            let mut lorry_specs = read_spec_files(filenames, section.lfs)?;
-            tracing::debug!("read lorry specs: {:?}", lorry_specs);
-            lorry_specs.sort_by(|(s1, _), (s2, _)| s1.cmp(s2));
-            let to_add: Vec<(LorryConfig, LorryPath, String)> = lorry_specs
-                .into_iter()
-                .map(|(subpath, obj)| {
-                    let path =
-                        super::comms::LorryPath::new(format!("{}/{}", &section.prefix, subpath));
-                    let spec = BTreeMap::from_iter([(path.to_string(), obj.clone())]);
-                    let serialized = serde_yaml::to_string(&spec).unwrap();
-                    (section.clone(), path.clone(), serialized)
-                })
-                .collect();
-            lorries_to_add.extend(to_add);
-        }
-
-        Ok(lorries_to_add)
+    pub fn resolve(&self) -> Result<Convoy, LoadConvoyError> {
+        load_convoy(&self.path())
     }
+}
+
+#[derive(thiserror::Error, Debug)]
+pub enum ConfigSourceError {
+    #[error("DB transaction failed: {0}")]
+    DBOperationFailed(#[from] sqlx::Error),
+
+    #[error("Failed to setup configuration workspace: {0}")]
+    Workspace(#[from] workerlib::workspace::Error),
+
+    #[error("Failed to synchronize confgit: {0}")]
+    Execute(#[from] workerlib::execute::Error),
+
+    #[error("Failed to construct confgit url: {0}")]
+    UrlBuilder(#[from] crate::url_builder::Error),
+
+    #[error("Failed to load convoy: {0}")]
+    ConvoyLoadFailed(#[from] LoadConvoyError),
 }
 
 /// ConfigPoller waits for new configuration to be loaded from the remote source
@@ -292,7 +158,7 @@ pub struct DBConfigReader {
 
 impl DBConfigReader {
     /// Pull configuration from the remote configuration repository and update configuration based on it.
-    pub async fn read_config(&self) -> Result<(), ReadConfigError> {
+    pub async fn read_config(&self) -> Result<(), ConfigSourceError> {
         match &self.config {
             ConfigSource::Local(_) => {}
             ConfigSource::Remote {
@@ -314,7 +180,8 @@ impl DBConfigReader {
             }
         };
 
-        let lorries_to_add = self.config.resolve()?;
+        let convoy = self.config.resolve()?;
+        let lorries_to_add = convoy_lorries(convoy);
         tracing::info!("Resolved {} lorries", lorries_to_add.len());
         let start = std::time::SystemTime::now();
         self.db.update_lorries(lorries_to_add.as_slice()).await?;
@@ -326,7 +193,7 @@ impl DBConfigReader {
 
 #[async_trait]
 impl ConfigReader for DBConfigReader {
-    async fn read(&self) -> Result<(), ReadConfigError> {
+    async fn read(&self) -> Result<(), ConfigSourceError> {
         // TODO: When not using a remote git repository for configuration inotify
         // style file watching should be used instead of polling.
         match self.config {
@@ -351,122 +218,12 @@ impl ConfigReader for DBConfigReader {
     }
 }
 
-/// Attempt to extract configurations for many specific Lorries held in the
-/// files passed in
-///
-/// Makes use of [get_valid_lorry_specs] to load each config file
-#[allow(deprecated)]
-fn read_spec_files(
-    filenames: Vec<PathBuf>,
-    config_lfs: Option<bool>,
-) -> Result<Vec<(String, LorrySpec)>, ReadConfigError> {
-    let mut errors = vec![];
-    let specs = filenames
-        .into_iter()
-        .filter_map(|filename| {
-            tracing::debug!(
-                "Reading .lorry file: {:?}",
-                filename.canonicalize().expect("unwrap issue")
-            );
-            get_valid_lorry_specs(filename)
-                .map_err(|e| errors.push(e))
-                .ok()
-        })
-        .flat_map(|b| b.into_iter())
-        .map(|(name, mut spec)| {
-            if let LorrySpec::Git(ref mut single_lorry) = spec {
-                if let Some(refspecs) = single_lorry.refspecs.as_ref() {
-                    tracing::debug!("Deprecated refspecs field in use, use ref_patterns instead. This will be removed in a future version of Lorry");
-                    single_lorry.ref_patterns = Some(refspecs.clone());
-                }
-                if single_lorry.lfs.is_none() {
-                    single_lorry.lfs = config_lfs;
-                }
-            }
-            (name, spec)
-        })
-        .collect();
-
-    match errors.is_empty() {
-        true => Ok(specs),
-        false => Err(ReadConfigError::MultipleReadFails { errors }),
-    }
-}
-
-/// Attempt to extract the configuration for a specific Lorry from the input
-/// file path
-fn get_valid_lorry_specs(
-    filename: PathBuf,
-) -> Result<BTreeMap<String, workerlib::LorrySpec>, ReadConfigError> {
-    let s = std::fs::read_to_string(&filename)
-        .map_err(|e| ReadConfigError::IOError(filename.clone(), e))?;
-    workerlib::extract_lorry_specs(s).map_err(|e| ReadConfigError::SpecParse(filename, e))
-}
-
-/// Attempt to read the top level Lorry configuration files (not the
-/// individual configuration files)
-pub fn read_config_file(configuration_directory: &Path) -> Result<Vec<Config>, ReadConfigError> {
-    tracing::info!(
-        "Trying to read configuration from {:?}",
-        configuration_directory
-    );
-    let loaded = CONFIG_FILENAMES.iter().find_map(|name| {
-        let cfg_path = configuration_directory.join(name);
-        tracing::info!("Trying to read {:?}", cfg_path);
-        if let Ok(content) = std::fs::read_to_string(&cfg_path) {
-            Some((cfg_path, content))
-        } else {
-            None
-        }
-    });
-    if let Some((cfg_path, content)) = loaded {
-        match serde_yaml::from_str::<Vec<Config>>(&content) {
-            Ok(items) => Ok(items),
-            Err(err) => {
-                tracing::error!("Error parsing configuration: {}", err);
-                Err(ReadConfigError::SpecParse(cfg_path, err))
-            }
-        }
-    } else {
-        tracing::error!("Failed to load Lorry configuration");
-        Err(ReadConfigError::ConfigNotFound(
-            configuration_directory.to_path_buf(),
-        ))
-    }
-}
-
-/// Resolve the global configuration into all its underlying Lorry specs
-/// TODO: Deprecate this in favor of ConfigSource::Resolve
-pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigError> {
-    let config = read_config_file(configuration_directory)?;
-    let mut results: Vec<(Config, BTreeMap<String, LorrySpec>)> = Vec::with_capacity(config.len());
-    for cfg in config {
-        let Config::Lorries(lorry_cfg) = cfg;
-        let mut inner: BTreeMap<String, LorrySpec> = BTreeMap::new();
-        for pattern in lorry_cfg.globs.iter() {
-            let config_dir = configuration_directory.to_str().unwrap().to_string();
-            let target_glob = format!("{}/{}", config_dir, pattern);
-            let specs = glob::glob(&target_glob)?;
-            for path in specs {
-                let path = path?;
-                let spec = read_to_string(path.as_path())
-                    .map_err(|e| ReadConfigError::IOError(path.to_path_buf(), e))?;
-                let lorry_spec = extract_lorry_specs(spec)
-                    .map_err(|e| ReadConfigError::SpecParse(path.to_path_buf(), e))?;
-                inner.extend(lorry_spec);
-            }
-        }
-        results.push((Config::Lorries(lorry_cfg), inner));
-    }
-    Ok(results)
-}
-
 async fn update_confgit(
     workspace: &Workspace,
     git_config_path: &Path,
     authenticated_url: &Url,
     branch_name: &str,
-) -> Result<(), ReadConfigError> {
+) -> Result<(), ConfigSourceError> {
     // fetch confgit source
     execute(
         &commands::FetchConfgit {
@@ -497,173 +254,4 @@ async fn update_confgit(
     )
     .await?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use indoc::indoc;
-    use std::fs::{remove_dir_all, write};
-    use std::io::Write;
-    use tempfile::NamedTempFile;
-
-    #[test]
-    fn test_config_resolve() {
-        let test_dir = tempfile::tempdir().unwrap();
-        let test_dir_path = test_dir.path();
-
-        let git_config_path = test_dir_path.join("lorry.gitconfig");
-        let git_config = workerlib::git_config::Config(git_config_path.clone());
-        git_config
-            .setup(
-                "hello@example.org",
-                1,
-                false,
-                None,
-                Path::new("/dev/null"),
-                None,
-            )
-            .unwrap();
-
-        write(
-            Path::new(&test_dir_path).join(Path::new("lorry-controller.conf")),
-            indoc! {r#"
-                [
-                    {
-                        "type": "lorries",
-                        "interval": "PT1H",
-                        "timeout": "PT1H",
-                        "prefix": "lorry-mirrors/hello",
-                        "globs": [
-                            "hello.lorry"
-                        ]
-                    },
-                    {
-                        "type": "lorries",
-                        "interval": "PT1M",
-                        "timeout": "PT1H",
-                        "prefix": "lorry-mirrors/world",
-                        "globs": [
-                            "world.lorry"
-                        ]
-                    },
-                    {
-                        "type": "lorries",
-                        "interval": "PT1M",
-                        "timeout": "PT1H",
-                        "prefix": "lorry-mirrors/git",
-                        "globs": [
-                            "git.lorry"
-                        ],
-                        "lfs": true
-                    }
-                ]
-            "#},
-        )
-        .unwrap();
-
-        write(
-            Path::new(&test_dir_path).join(Path::new("hello.lorry")),
-            indoc! {r#"
-                raw-files1:
-                    type: raw-file
-                    urls:
-                    - destination: hello/1.0 
-                      url: https://example.org/hello-1.0.tar.xz
-            "#},
-        )
-        .unwrap();
-
-        write(
-            Path::new(&test_dir_path).join(Path::new("world.lorry")),
-            indoc! {r#"
-                raw-files2:
-                    type: raw-file
-                    urls:
-                    - destination: world/1.0 
-                      url: https://example.org/world-1.0.tar.xz
-            "#},
-        )
-        .unwrap();
-
-        write(
-            Path::new(&test_dir_path).join(Path::new("git.lorry")),
-            indoc! {r#"
-                git_mirror:
-                    type: git
-                    url: https://some.url
-                    lfs: true
-            "#},
-        )
-        .unwrap();
-
-        let resolved_config = resolve(Path::new(&test_dir_path)).unwrap();
-        assert!(resolved_config.len() == 3);
-
-        let first = resolved_config.first().unwrap();
-        let raw_files1 = first.1.get("raw-files1").unwrap();
-        match raw_files1 {
-            LorrySpec::RawFiles(files) => {
-                let file_spec = files.urls.first().unwrap();
-                assert!(file_spec.url.to_string() == "https://example.org/hello-1.0.tar.xz")
-            }
-            _ => panic!("wrong lorry spec type"),
-        }
-
-        let git_mirror = &resolved_config[2];
-        match &git_mirror.0 {
-            Config::Lorries(spec) => assert!(spec
-                .lfs
-                .expect("failed to detect that lfs was specified in lorry-controller.conf")),
-        };
-        match git_mirror.1.get("git_mirror").unwrap() {
-            LorrySpec::Git(spec) => {
-                assert!(spec
-                    .lfs
-                    .expect("failed to detect that lfs was specified in single lorry spec"));
-            }
-            _ => panic!("wrong lorry spec type"),
-        }
-
-        remove_dir_all(test_dir_path).unwrap()
-    }
-
-    /// Check that lfs option in single lorry specs takes precedence over the
-    /// global config
-    #[test]
-    fn test_lfs_resolve() {
-        let mut with_lfs = NamedTempFile::new().unwrap();
-        with_lfs
-            .write_all(indoc! {br#"
-                with_lfs:
-                    type: git
-                    url: https://some.url
-                    lfs: true
-            "#})
-            .unwrap();
-        let with_lfs = with_lfs.path().to_owned();
-
-        let mut without_lfs = NamedTempFile::new().unwrap();
-        without_lfs
-            .write_all(indoc! {br#"
-                without_lfs:
-                    type: git
-                    url: https://some.url
-            "#})
-            .unwrap();
-        let without_lfs = without_lfs.path().to_owned();
-
-        let specs = read_spec_files(vec![with_lfs, without_lfs], Some(false)).unwrap();
-        assert_eq!(specs.len(), 2);
-
-        match &specs[0].1 {
-            LorrySpec::Git(spec) => assert!(spec.lfs.unwrap()),
-            _ => panic!("Wrong lorry spec"),
-        };
-
-        match &specs[1].1 {
-            LorrySpec::Git(spec) => assert!(!spec.lfs.unwrap()),
-            _ => panic!("Wrong lorry spec"),
-        };
-    }
 }

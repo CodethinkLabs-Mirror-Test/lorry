@@ -3,7 +3,7 @@
 //!
 
 use crate::comms::{self, LorryPath};
-use crate::read_config::LorryConfig;
+use crate::convoy::LorryConfig;
 use crate::web::routes::list_jobs;
 use models::JobKind;
 use serde::Deserialize;
