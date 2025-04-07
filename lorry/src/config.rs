@@ -42,6 +42,7 @@ pub enum Downstream {
         hostname: String,
         username: Option<String>,
         #[serde(rename = "insecure-http")]
+        #[serde(default = "Downstream::insecure")]
         insecure: bool,
         #[serde(rename = "private-token")]
         gitlab_private_token: Option<String>,
@@ -50,12 +51,18 @@ pub enum Downstream {
     },
 }
 
+impl Downstream {
+    fn insecure() -> bool {
+        false
+    }
+}
+
 impl Default for Downstream {
     fn default() -> Self {
         Self::Gitlab {
             hostname: String::from("localhost"),
             username: None,
-            insecure: false,
+            insecure: Downstream::insecure(),
             gitlab_private_token: None,
             gitlab_private_token_file: None,
         }
@@ -112,7 +119,7 @@ impl Default for Clone {
 }
 
 #[derive(Default, Debug, Deserialize, Clone)]
-pub enum SmtpSecruity {
+pub enum SmtpSecurity {
     #[default]
     Starttls,
     Required,
@@ -124,7 +131,7 @@ pub enum SmtpSecruity {
 pub struct Smtp {
     pub endpoint: String,
     pub port: Option<u16>,
-    pub security: SmtpSecruity,
+    pub security: SmtpSecurity,
     pub username: Option<String>,
     pub password: Option<String>,
     /// From email address
@@ -137,13 +144,13 @@ pub struct Smtp {
 impl Smtp {
     pub fn tls_config(&self) -> Tls {
         match self.security {
-            SmtpSecruity::Required => {
+            SmtpSecurity::Required => {
                 Tls::Wrapper(TlsParameters::new(self.endpoint.clone()).unwrap())
             }
-            SmtpSecruity::Starttls => {
+            SmtpSecurity::Starttls => {
                 Tls::Required(TlsParameters::new(self.endpoint.clone()).unwrap())
             }
-            SmtpSecruity::None => Tls::None,
+            SmtpSecurity::None => Tls::None,
         }
     }
 
@@ -170,27 +177,45 @@ pub enum ConfigSource {
         path: PathBuf,
         /// Frequency at which to scan the directory for new configuration
         #[serde(rename = "update-period")]
+        #[serde(default = "ConfigSource::update_period")]
         update_period: Duration,
     },
     Repository {
         /// Remote URL to clone the remote Git repository from
         url: String,
         /// Git branch to checkout after updates
+        #[serde(default = "ConfigSource::branch")]
         branch: String,
         /// Frequency at which to poll the remote repository for changes
         #[serde(rename = "update-period")]
+        #[serde(default = "ConfigSource::update_period")]
         update_period: Duration,
         /// The timeout period Lorry will attempt to connect to a remote
         #[serde(rename = "connection-timeout")]
+        #[serde(default = "ConfigSource::connection_timeout")]
         connection_timeout: Duration,
     },
+}
+
+impl ConfigSource {
+    fn branch() -> String {
+        DEFAULT_CONFIG_REMOTE_BRANCH.to_string()
+    }
+
+    fn update_period() -> Duration {
+        duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()
+    }
+
+    fn connection_timeout() -> Duration {
+        duration(DEFAULT_CONFIG_CONNECTION_TIMEOUT).unwrap()
+    }
 }
 
 impl Default for ConfigSource {
     fn default() -> Self {
         Self::Local {
-            path: Path::new("config").to_path_buf(),
-            update_period: duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap(),
+            path: PathBuf::from("config"),
+            update_period: ConfigSource::update_period(),
         }
     }
 }

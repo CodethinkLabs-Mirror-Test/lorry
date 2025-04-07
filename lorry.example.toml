@@ -98,7 +98,6 @@ username = "oauth2"
 
 # Hostname of the downstream mirror and optional port number. NOTE that
 # scheme e.g. https:// should not be included here.
-# If this is unspecified, Lorry will default to locally storing mirrors.
 hostname = "127.0.0.1:9999"
 
 # If calls to the Gitlab API can be done over insecure HTTP. Not recommended
