@@ -33,6 +33,9 @@ pub struct RemoteRefs(pub Vec<Ref>);
 pub struct Remote<'a>(pub &'a Workspace);
 
 impl Remote<'_> {
+    // TODO: add a function which opens a connection to the remote so that
+    // these functions can be run on the same open connection instance.
+
     /// List refs as returned by the remote server
     pub async fn list(&self, remote: &Url) -> Result<RemoteRefs, git2::Error> {
         let repository_path = self.0.repository_path();
@@ -108,6 +111,8 @@ mod test {
     use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
     use crate::workspace::Workspace;
     use tempfile::tempdir;
+    use tokio::fs::File;
+    use tokio::io::AsyncWriteExt;
     use url::Url;
 
     #[tokio::test]
@@ -121,5 +126,33 @@ mod test {
         let url = Url::parse(&format!("http://lorry:insecure@{}/hello.git", addr)).unwrap();
         let refs = Remote(&workspace).list(&url).await.unwrap();
         assert!(refs.0.iter().any(|r| r.0 == "refs/heads/main"));
+    }
+
+    #[tokio::test]
+    async fn test_set_head() {
+        let test_repo = TestRepo((String::from("test-head.git"), vec![]));
+        let test_dir = tempdir().unwrap();
+        let repos_dir = test_dir.path().join("repos");
+        let addr = spawn_test_server(&repos_dir, &[test_repo]).await.unwrap();
+        let workspace = Workspace(test_dir.path().join("workspace"));
+        workspace.init_if_missing(false, true).unwrap();
+        // Mock a git push from upstream refs/heads/main
+        let mut file = File::create_new(
+            workspace
+                .repository_path()
+                .join(format!("refs/heads/{}", DEFAULT_GIT_BRANCH)),
+        )
+        .await
+        .unwrap();
+        // Write an arbitrary commit SHA so ref does not appear corrupted
+        file.write_all(b"c72c3cc226d697501377abaca6f6a41fb6762335")
+            .await
+            .unwrap();
+        file.flush().await.unwrap();
+        let url = Url::parse(&format!("http://lorry:insecure@{}/test-head.git", addr)).unwrap();
+        let remote = Remote(&workspace);
+        // Set the default branch/symbolic ref HEAD
+        remote.set_head(&url).await.unwrap();
+        assert_eq!(workspace.head().unwrap(), "refs/heads/main")
     }
 }
