@@ -84,7 +84,7 @@ updates.
 ### Step 6
 
 Stop the Lorry process and delete the mirrored repository from your downstream
-(likely Gitlab) and then delete the working directory as described in Step 5.
+and then delete the working directory as described in Step 5.
 
 Start Lorry again and monitor it's logs to confirm the subsequent clone and
 initialization was successful.
