@@ -459,6 +459,9 @@ pub async fn try_mirror(
             let target_url = url::Url::parse(single_lorry.url.as_str()).unwrap(); // FIXME
             let remote = Remote(workspace);
             let refs = remote.list(&target_url).await?;
+            tracing::info!("Ensuring local mirror default branch is consistent with upstream");
+            remote.set_head(&target_url).await?;
+
             tracing::info!("Fetching upstream repository into local mirror");
             // match upstream's remote ls response but do not error yet since
             // although the Lorry configuration may ask for refs which are
