@@ -20,6 +20,7 @@ use tracing::Level;
 const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
 const DEFAULT_CONFIG_CONNECTION_TIMEOUT: &str = "PT5S";
 const DEFAULT_CONFIG_REMOTE_BRANCH: &str = "main";
+pub const DEFAULT_INSECURE_HTTP: bool = false;
 
 /// A configuration related error
 #[derive(Error, Debug)]
@@ -32,6 +33,9 @@ pub enum Error {
 
     #[error("Required Value is Missing: {0}")]
     RequiredValue(String),
+
+    #[error("Conflicting Values: {0}")]
+    ConflictingValue(String),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -49,11 +53,15 @@ pub enum Downstream {
         #[serde(rename = "private-token-file")]
         gitlab_private_token_file: Option<PathBuf>,
     },
+    Local {
+        #[serde(rename = "base-dir")]
+        base_dir: PathBuf,
+    },
 }
 
 impl Downstream {
     fn insecure() -> bool {
-        false
+        DEFAULT_INSECURE_HTTP
     }
 }
 
@@ -432,17 +440,26 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     }
 
     if let Some(smtp_config) = cfg.smtp.as_mut() {
-        if smtp_config.username.is_some() && smtp_config.password.is_none() {
-            smtp_config.password = var("LORRY_SMTP_PASSWORD").ok();
-        }
-        if smtp_config.username.is_some() && smtp_config.password.is_none() {
-            return Err(Error::RequiredValue(
-                "SMTP password cannot be resolved".to_string(),
-            ));
-        };
-        if smtp_config.base_url.is_none() {
-            smtp_config.base_url = match &cfg.downstream {
-                Downstream::Gitlab { hostname, .. } => Some(format!("http://{}", hostname)),
+        match &cfg.downstream {
+            Downstream::Gitlab { hostname, .. } => {
+                if smtp_config.username.is_some() && smtp_config.password.is_none() {
+                    smtp_config.password = var("LORRY_SMTP_PASSWORD").ok();
+                }
+                if smtp_config.username.is_some() && smtp_config.password.is_none() {
+                    return Err(Error::RequiredValue(
+                        "SMTP password cannot be resolved".to_string(),
+                    ));
+                };
+                if smtp_config.base_url.is_none() {
+                    smtp_config.base_url = Some(format!("http://{}", hostname))
+                }
+            }
+            // TODO: Enable support for smtp on local downstream.
+            // All the functionality is available, just delegating to 2.5
+            Downstream::Local { base_dir: _ } => {
+                return Err(Error::ConflictingValue(
+                    "Smtp notifications cannot be enabled with local downstream".to_string(),
+                ))
             }
         }
     }
@@ -509,37 +526,26 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                 }
             },
         },
-    };
-
-    // downstream enum token checks
-    match &cfg.downstream {
-        Downstream::Gitlab {
-            username,
-            gitlab_private_token,
-            gitlab_private_token_file,
-            ..
-        } => {
-            if gitlab_private_token.is_none() && gitlab_private_token_file.is_none() {
-                return Err(Error::RequiredValue(
-                    "gitlab-private-token or gitlab-private-token-file".to_string(),
+        Downstream::Local { base_dir } => {
+            // deprecated local downstream checks
+            if cfg.maximum_redirects.is_some() {
+                tracing::warn!(
+                    "maximum-redirects: Raw files are not supported for local downstreams"
+                );
+            }
+            if cfg.sha256sums_required.is_some() {
+                tracing::warn!(
+                    "sha256sums-required: Raw files are not supported for local downstreams"
+                );
+            }
+            if cfg.hostname.is_some() {
+                return Err(Error::ConflictingValue(
+                    "both hostname and base-dir are set!".to_string(),
                 ));
             }
 
-            if gitlab_private_token.is_some() && gitlab_private_token_file.is_some() {
-                tracing::warn!("both token and token file are set!");
-            }
-
-            // You cannot specify a private token without a username
-            if gitlab_private_token
-                .as_ref()
-                .is_some_and(|_| username.is_none())
-                || gitlab_private_token_file
-                    .as_ref()
-                    .is_some_and(|_| username.is_none())
-            {
-                return Err(Error::RequiredValue(
-                    "missing username since private token is provided".to_string(),
-                ));
+            Downstream::Local {
+                base_dir: std::path::absolute(base_dir.as_path())?,
             }
         }
     };
@@ -572,6 +578,55 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                 .unwrap_or(duration(DEFAULT_CONFIG_CONNECTION_TIMEOUT).unwrap()),
         };
     }
+
+    // downstream enum token checks
+    match &cfg.downstream {
+        Downstream::Gitlab {
+            username,
+            gitlab_private_token,
+            gitlab_private_token_file,
+            ..
+        } => {
+            if gitlab_private_token.is_none() && gitlab_private_token_file.is_none() {
+                return Err(Error::RequiredValue(
+                    "gitlab-private-token or gitlab-private-token-file".to_string(),
+                ));
+            }
+
+            if gitlab_private_token.is_some() && gitlab_private_token_file.is_some() {
+                tracing::warn!("both token and token file are set!");
+            }
+
+            // You cannot specify a private token without a username
+            if gitlab_private_token
+                .as_ref()
+                .is_some_and(|_| username.is_none())
+                || gitlab_private_token_file
+                    .as_ref()
+                    .is_some_and(|_| username.is_none())
+            {
+                return Err(Error::RequiredValue(
+                    "missing username since private token is provided".to_string(),
+                ));
+            }
+        }
+        Downstream::Local { .. } => {
+            // if you are using a remote lorry configuration no gitlab token
+            // will be specified - confgit token is required.
+            // TODO: Add a field on config-source to allow the user to specify
+            // Insecure settings for specifically remote configuration files
+            if let ConfigSource::Repository { .. } = cfg.config_source {
+                if cfg.gitlab_private_confgit_token.is_none()
+                    && cfg.gitlab_private_confgit_token_file.is_none()
+                {
+                    return Err(Error::RequiredValue(
+            "gitlab-private-confgit-token or gitlab-private-confgit-token are not provided"
+                .to_string(),
+                    ));
+                }
+            }
+        }
+    };
 
     Ok(cfg)
 }
@@ -609,8 +664,8 @@ mod tests {
     fn config_controller_parse() {
         let config = r#"
             statedb = "/db/go/here"
-            hostname = "http://localhost:9999"
             log-level = "debug"
+            sha256sums-required = true
             port = 20
             [downstream]
             kind = "gitlab"
@@ -664,6 +719,37 @@ mod tests {
                 assert_eq!(insecure, false);
                 assert_eq!(username, Some("oauth2".to_string()))
             }
+            Downstream::Local { .. } => panic!("Wrong downstream"),
+        }
+    }
+
+    #[test]
+    fn config_controller_parse_local() {
+        let config = r#"
+            statedb = "/db/go/here"
+            log-level = "info"
+            gitlab-private-confgit-token = "the-best-token"
+            port = 20
+            [downstream]
+            kind = "local"
+            base-dir = "/foo/bar"
+
+            [config-source]
+            kind = "repository"
+            url = "/come/git/your/config"
+            branch = "hi/im/a/branch"
+            connection-timeout = "PT5S"
+            update-period = "PT30H"
+        "#;
+
+        let raw_config = toml::from_str(config).unwrap();
+        let config = verify_cfg(raw_config).unwrap();
+
+        match config.downstream {
+            Downstream::Local { base_dir } => {
+                assert_eq!(base_dir, PathBuf::from("/foo/bar"));
+            }
+            _ => panic!("Wrong downstream"),
         }
     }
 
