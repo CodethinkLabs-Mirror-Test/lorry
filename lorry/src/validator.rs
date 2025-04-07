@@ -56,6 +56,13 @@ impl Validator {
             return Err(gitlab_name_errors);
         }
 
+        if path_components.len() >= 20 {
+            gitlab_name_errors.push(GitLabNameError::Path(String::from(
+                "Path has too many components (GitLab limit is 20)",
+            )));
+            return Err(gitlab_name_errors);
+        }
+
         // Validate the Lorry2 path as a whole
         check_gitlab_path(&lorry_path.to_string(), &mut gitlab_name_errors);
 
@@ -393,6 +400,14 @@ mod tests {
         // This is the bad path mentioned in Lorry2 issue #134
         let bad_path = LorryPath::new(String::from(
             "sources/mirrors/github/Old-Man-Programmer/tree",
+        ));
+        assert!(Validator::validate_gitlab_path(&bad_path).is_err());
+    }
+
+    #[test]
+    fn test_validate_long_path() {
+        let bad_path = LorryPath::new(String::from(
+            "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z",
         ));
         assert!(Validator::validate_gitlab_path(&bad_path).is_err());
     }
