@@ -1,7 +1,7 @@
 use git2::{Direction, Repository};
 use url::Url;
 
-use crate::workspace::Workspace;
+use crate::{git_config::DEFAULT_GIT_BRANCH, workspace::Workspace};
 
 /// Refname as returned by the remote
 #[derive(Clone, PartialEq, Eq)]
@@ -68,6 +68,35 @@ impl Remote<'_> {
         .await;
         let heads = heads.unwrap()?;
         Ok(RemoteRefs(heads))
+    }
+
+    /// Set the default branch of a workspace to match upstream.
+    pub async fn set_head(&self, remote: &Url) -> Result<(), git2::Error> {
+        let repository_path = self.0.repository_path();
+        let remote = remote.to_string();
+        let _ = tokio::task::spawn_blocking(move || {
+            let repository = Repository::open_bare(repository_path.as_path())?;
+            let mut remote = repository.remote_anonymous(&remote)?;
+            remote.connect(Direction::Fetch)?;
+            match remote
+                .default_branch()
+                .and_then(|head| repository.set_head(head.as_str().unwrap_or(DEFAULT_GIT_BRANCH)))
+            {
+                Ok(_) => tracing::debug!(
+                    "Successfully set default branch on workspace: {:?}",
+                    repository_path
+                ),
+                Err(e) => tracing::warn!(
+                    "Failed to set default branch on workspace: {:?}, Err: {}",
+                    repository_path,
+                    e
+                ),
+            }
+            remote.disconnect()?;
+            Ok::<(), git2::Error>(())
+        })
+        .await;
+        Ok(())
     }
 }
 
