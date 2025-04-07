@@ -6,11 +6,11 @@ mod arguments;
 mod download;
 pub mod fetch;
 mod importer;
+pub mod local;
 mod push;
+mod raw_files;
 pub mod redact;
 mod remote;
-
-mod raw_files;
 
 #[cfg(test)]
 mod test_server;
@@ -329,22 +329,24 @@ async fn push_to_mirror_server(
     active_repo: &workspace::Workspace,
     arguments: &arguments::Arguments,
 ) -> Result<MirrorStatus, Error> {
-    if url_to_push_to.scheme() == "file" {
-        let url_to_push_to = url_to_push_to
-            .to_file_path()
-            .map_err(|_| Error::InvalidPath(url_to_push_to.to_string()))?;
-        // This repo is bieng pushed to the local filesystem make sure it
-        // exists first
-        if !url_to_push_to.exists() {
-            // TODO: Support non-gitlab
-            tracing::info!("Creating local repository: {:?}", url_to_push_to);
-            unimplemented!("cannot support local mirror pushing yet");
-        }
-    }
-
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
     let repository = Repository::open(active_repo.repository_path())?;
+    // If we are pushing to a local downstream
+    if url_to_push_to.scheme() == "file" {
+        // This repo is being pushed to the local filesystem
+        let file = url_to_push_to
+            .to_file_path()
+            .map_err(|_| Error::InvalidPath(url_to_push_to.to_string()))?;
+
+        let local_repo = Repository::open(file)?;
+        let head = repository.head()?;
+        // Set remote HEAD on local mirror to match workspace.
+        local_repo.set_head(
+            head.name()
+                .unwrap_or(&format!("refs/heads/{}", DEFAULT_GIT_BRANCH)),
+        )?;
+    }
     let ref_names = repository
         .references()?
         .try_fold(Vec::new(), |mut accm, reference| {
