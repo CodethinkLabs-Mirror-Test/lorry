@@ -1,6 +1,8 @@
 //!
 //! Build URLs of targets
 //!
+use std::path::PathBuf;
+
 use url::Url;
 use workerlib::redact;
 
@@ -12,78 +14,118 @@ pub enum Error {
     CannotConstructUrl(String),
 }
 
-/// URLBuilder constructs downstream URLs with authentication data
-#[derive(Clone, Debug)]
+/// TokenBuilder takes a private token or token file and returns a token as String.
+/// Prioritises token over token file.
+#[derive(Clone, Debug, Default)]
+pub struct TokenBuilder {
+    private_token: Option<String>,
+    token_file: Option<PathBuf>,
+}
+
+impl TokenBuilder {
+    fn build(&self) -> Result<Option<String>, Error> {
+        if let Some(private_token) = &self.private_token {
+            Ok(Some(private_token.clone()))
+        } else if let Some(private_token_path) = &self.token_file {
+            let contents = std::fs::read_to_string(private_token_path)?;
+            Ok(Some(contents.trim().to_string()))
+        } else {
+            Ok(None)
+        }
+    }
+}
+/// URLBuilder constructs URL for downstreams and remote lorry configurations
+/// with authentication data
+#[derive(Clone, Debug, Default)]
 pub struct UrlBuilder {
     pub hostname: String,
     pub username: Option<String>,
-    pub private_token: Option<String>,
-    pub token_file: Option<std::path::PathBuf>,
+    pub token_builder: TokenBuilder,
     pub port: Option<u16>,
     pub insecure: Option<bool>,
 }
 
-impl Default for UrlBuilder {
-    fn default() -> Self {
-        UrlBuilder {
-            hostname: String::from("localhost"),
-            username: None,
-            private_token: None,
-            token_file: None,
-            port: None,
-            insecure: None,
-        }
-    }
-}
-
 impl UrlBuilder {
-    /// Build a downstream URL with needed authentication
-    pub fn build(&self, repository: &str) -> Result<Url, Error> {
-        let token = if let Some(private_token) = &self.private_token {
-            Some(private_token.clone())
-        } else if let Some(private_token_path) = &self.token_file {
-            let contents = std::fs::read_to_string(private_token_path)?;
-            Some(contents.trim().to_string())
-        } else {
-            None
-        };
+    pub fn hostname(mut self, hostname: &str) -> Self {
+        self.hostname = hostname.to_string();
+        self
+    }
 
+    pub fn username(mut self, username: Option<String>) -> Self {
+        self.username = username;
+        self
+    }
+
+    pub fn private_token(mut self, private_token: Option<String>) -> Self {
+        self.token_builder.private_token = private_token;
+        self
+    }
+
+    pub fn token_file(mut self, token_file: Option<PathBuf>) -> Self {
+        self.token_builder.token_file = token_file;
+        self
+    }
+
+    pub fn port(mut self, port: Option<u16>) -> Self {
+        self.port = port;
+        self
+    }
+
+    pub fn insecure(mut self, insecure: bool) -> Self {
+        self.insecure = if insecure { Some(true) } else { None };
+        self
+    }
+
+    /// Build an HTTP Url
+    fn build_http(&self, token: &str) -> Result<Url, Error> {
+        tracing::debug!("Downstream using HTTP");
+        let mut url = Url::parse(&format!(
+            "{}://{}",
+            if self.insecure.is_some_and(|enabled| enabled) {
+                "http"
+            } else {
+                "https"
+            },
+            self.hostname
+        ))
+        .map_err(|e| Error::CannotConstructUrl(redact::redact(&e.to_string())))?;
+        let username = self.username.clone().unwrap_or(String::from("oauth2"));
+        url.set_username(&username)
+            .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+        url.set_password(Some(token))
+            .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+        if let Some(port) = self.port {
+            url.set_port(Some(port))
+                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+        };
+        Ok(url)
+    }
+
+    /// Build an SSH Url
+    fn build_ssh(&self) -> Result<Url, Error> {
+        tracing::debug!("Downstream using SSH");
+        let mut url = Url::parse(&format!("ssh://git@{}", self.hostname))
+            .map_err(|e| Error::CannotConstructUrl(redact::redact(&e)))?;
+        if let Some(ref username) = self.username {
+            url.set_username(username)
+                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+        }
+        if let Some(port) = self.port {
+            url.set_port(Some(port))
+                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+        };
+        Ok(url)
+    }
+
+    /// Build a URL with needed authentication
+    pub fn build(&self, repository: &str) -> Result<Url, Error> {
+        let token = self.token_builder.build()?;
+        // if hostname is specified, build a url for a gitlab downstream
         // having a token specified implies HTTP/HTTPS authentication
         let url = if let Some(ref token) = token {
-            tracing::debug!("Downstream using HTTP");
-            let mut url = Url::parse(&format!(
-                "{}://{}",
-                if self.insecure.is_some_and(|enabled| enabled) {
-                    "http"
-                } else {
-                    "https"
-                },
-                self.hostname
-            ))
-            .map_err(|e| Error::CannotConstructUrl(redact::redact(&e.to_string())))?;
-            let username = self.username.clone().unwrap_or(String::from("oauth2"));
-            url.set_username(&username)
-                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
-            url.set_password(Some(token))
-                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
-            if let Some(port) = self.port {
-                url.set_port(Some(port))
-                    .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
-            };
-            url
+            self.build_http(token)?
         } else {
-            tracing::debug!("Downstream using SSH");
-            let mut url = Url::parse(&format!("ssh://git@{}", self.hostname))
-                .map_err(|e| Error::CannotConstructUrl(redact::redact(&e)))?;
-            if let Some(ref username) = self.username {
-                url.set_username(username)
-                    .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
-            }
-            if let Some(port) = self.port {
-                url.set_port(Some(port))
-                    .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
-            };
-            url
+            self.build_ssh()?
         };
         let repository = if repository.ends_with(".git") {
             repository.to_string()
