@@ -25,6 +25,7 @@ pub mod workspace;
 
 use crate::execute::{execute, Error as ExecutionError};
 use git2::{Error as Libgit2Error, Repository};
+use git_config::DEFAULT_GIT_BRANCH;
 use glob::Pattern;
 use lorry_specs::SingleLorry;
 use remote::Ref;
@@ -165,6 +166,9 @@ pub enum Error {
     /// Indicates the ignore pattern was not a valid regular expression
     #[error("Invalid ignore pattern: {0}")]
     InvalidIgnorePattern(String),
+
+    #[error("Raw file mirror skipped: {0}")]
+    RawFileNotSupported(String),
 }
 
 impl Error {
@@ -495,6 +499,10 @@ pub async fn try_mirror(
             .await
         }
         LorrySpec::RawFiles(raw_files) => {
+            if matches!(downstream_url.scheme(), "file") {
+                tracing::warn!("Raw file mirrors are not supported for local downstream");
+                return Err(Error::RawFileNotSupported(lorry_name.to_string()));
+            }
             // check for missing sha256sums if configuration disallows them
             if arguments.sha256sum_required {
                 let missing_sha256sums = raw_files.missing_sha256sums();
