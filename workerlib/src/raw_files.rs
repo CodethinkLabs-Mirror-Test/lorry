@@ -153,6 +153,7 @@ impl Helper {
         //
         // NOTE: This can never be ran via libgit2 since we need git-lfs's
         // hooks which depend on the Git binary.
+        tracing::debug!("running AddAll command");
         execute(
             &AddAll {
                 worktree: self.0.lfs_data_path().as_path(),
@@ -161,6 +162,7 @@ impl Helper {
             self.0.repository_path().as_path(),
         )
         .await?;
+        tracing::debug!("running CommitAll command");
         execute(
             &CommitAll {
                 worktree: self.0.lfs_data_path().as_path(),
