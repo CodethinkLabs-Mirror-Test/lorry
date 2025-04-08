@@ -176,12 +176,10 @@ mod tests {
 
     #[test]
     fn url_builder_token() {
-        let mut builder = UrlBuilder {
-            hostname: String::from("localhost"),
-            private_token: Some(String::from("super-secret-token")),
-            port: Some(8080),
-            ..Default::default()
-        };
+        let mut builder = UrlBuilder::default()
+            .hostname("localhost")
+            .private_token(Some("super-secret-token".to_string()))
+            .port(Some(8080));
         let target = builder.build("rsc/hello").unwrap();
         assert!(
             target.to_string() == "https://oauth2:super-secret-token@localhost:8080/rsc/hello.git"
@@ -196,11 +194,7 @@ mod tests {
 
     #[test]
     fn url_builder_ssh() {
-        let builder = UrlBuilder {
-            hostname: String::from("localhost"),
-            port: Some(2222),
-            ..Default::default()
-        };
+        let builder = UrlBuilder::default().hostname("localhost").port(Some(2222));
         let target = builder.build("rsc/hello").unwrap();
         assert!(target.to_string() == "ssh://git@localhost:2222/rsc/hello.git");
     }
@@ -222,14 +216,25 @@ mod tests {
             .write_all(b"token")
             .expect("Could not write to tempfile");
 
-        let builder = UrlBuilder {
-            hostname: String::from("localhost"),
-            insecure: Some(true),
-            token_file: Some(tempfile_path),
-            port: Some(8080),
-            ..Default::default()
-        };
+        let builder = UrlBuilder::default()
+            .hostname("localhost")
+            .insecure(true)
+            .token_file(Some(tempfile_path))
+            .port(Some(8080));
         let target = builder.build("rsc/hello").unwrap();
         assert!(target.to_string() == "http://oauth2:token@localhost:8080/rsc/hello.git");
+    }
+
+    #[test]
+    fn url_builder_file() {
+        let base_dir = "/foo/bar";
+        let repo = "lorry/lorry";
+
+        let target = UrlBuilder::default()
+            .base_dir(base_dir)
+            .build(repo)
+            .unwrap();
+
+        assert!(target.to_string() == "file:///foo/bar/lorry/lorry/git-repository");
     }
 }
