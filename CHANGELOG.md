@@ -41,7 +41,7 @@
 This is the first release of Lorry 2.0 which has been mostly re-written from
 the ground up. More details can be found at [lorry.software](https://lorry.software).
 
-## Notable Features
+### Notable Features
 
 * Replaced distributed architecture with a monolithic thread based system 
 * Re-wrote the work directory to use a single on-disk copy of bare git repositories
@@ -58,3 +58,141 @@ the ground up. More details can be found at [lorry.software](https://lorry.softw
 * Added a new UI interface
 * Added various Prometheus alerting implementations
 * Various database schema/design improvements
+
+# 2.0.1 (2024-11-29)
+
+No new functionality but updates the build image to use Rust 1.82.0.
+
+# 2.1.0 (2025-02-06)
+
+New release of Lorry with several months of work. Going forward we will be
+switching to a bi-weekly release cycle as development work increases.
+
+### Notable Features
+
+Notable improvements include:
+
+Pagination for all iterable UI items
+SMTP Notifications
+Refspec parsing improvements
+Lots of code cleanup
+New Failed Lorry UI
+Validation of Lorry path names
+
+### New Contributors 
+
+New contributors (Welcome!):
+
+George @Tikooh
+Harry Hudson (@harryhudson)
+
+# 2.2.0 (2025-03-12)
+
+### Notable Features
+
+Some highlights include:
+
+Selective ref pulling
+
+	Previously Lorry would pull all sources from remotes and selectively track
+	refs into it's downstream repository. Now Lorry pulls exactly what is
+	requested of it in the configuration.
+
+Maintenance jobs
+
+	Lorry now runs git-fsck and git-gc periodically which will clean up temporary
+	files, optimize disk usage, and perform consistency checking on all mirrors.
+
+The main Lorry controller file will now load from any of the following files:
+
+lorry-controller.conf
+lorry-controller.json
+lorry-controller.yml
+lorry-controller.yaml
+
+Several new tests have been added and e2e tests have been completely
+revamped and now run considerably faster.
+
+Various SQLite query improvements making database calls much faster and less
+likely to cause locking issues.
+
+New benchmarking tools that help facilitate testing huge volumes (10k+) of
+mirrors.
+
+### Deprecation Notices
+
+Deprecation notices:
+
+The following config flags are now deprecated in Lorry and will be removed in
+a future release:
+
+	configuration-directory
+	confgit-url
+	confgit-branch
+	confgit-update-period
+
+You should update your config to use the new [config-source] field which you
+can find documentation for here: https://lorry.software/configuration.html
+
+# 2.2.1 (2025-03-14)
+
+This is a maintenance release that fixes package versions picked up by our CI after release of v2.2.0.
+
+This release contains no changes to the behaviour of lorry.
+
+# 2.3.0 (2025-04-02)
+
+### Notable Features
+
+This release contains various changes to configuration
+options that lorry uses to configure downstream (many
+of those changes are made in preparation for reenabling of local
+downstream), as well as changes to e2e tests, cleanup in the database,
+multiarch Docker images and fixes to token leaks in logs and web UI.
+
+### Deprecation Notices
+
+Config fields `hostname`, `username`, `insecure`,
+`gitlab-private-token` and `gitlab-private-token-file` are deprecated
+in favor of a `[downstream]` block of `kind = "gitlab"`. Make sure
+your config looks like this:
+
+```
+[downstream]
+kind = "gitlab"
+hostname = "localhost:9999"
+username = "Oauth2"
+gitlab-insecure-http = false
+gitlab-private-token = "super-secret"
+```
+
+You can find documentation for configuration here:
+https://lorry.software/configuration.html
+
+# 2.4.0 (2025-04-22)
+
+Two main changes to this release are:
+- Local downstream
+
+It is now possible to set a location on disk for lorry to mirror to. You
+can configure it by setting
+```
+[downstream]
+kind = "local"
+base-dir = "./mirrors"
+```
+in your configuration.
+
+- Database refactor
+
+This change also contains some tweaks to the lorry database schema to
+make it more lean and reliable
+
+# 2.4.1 (2025-04-22)
+
+2.4.0 introduced a regression in how lorry selects tokens when both
+confgit token and a regular gitlab otken are supplied. This release
+fixes that regression.
+
+b8bb375 Lorry 2.4.1 preparation
+1330da3 Fix confgit token override
