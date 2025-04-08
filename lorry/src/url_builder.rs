@@ -38,7 +38,8 @@ impl TokenBuilder {
 /// with authentication data
 #[derive(Clone, Debug, Default)]
 pub struct UrlBuilder {
-    pub hostname: String,
+    pub hostname: Option<String>,
+    pub base_dir: Option<String>,
     pub username: Option<String>,
     pub token_builder: TokenBuilder,
     pub port: Option<u16>,
@@ -47,7 +48,12 @@ pub struct UrlBuilder {
 
 impl UrlBuilder {
     pub fn hostname(mut self, hostname: &str) -> Self {
-        self.hostname = hostname.to_string();
+        self.hostname = Some(hostname.to_string());
+        self
+    }
+
+    pub fn base_dir(mut self, base_dir: &str) -> Self {
+        self.base_dir = Some(base_dir.to_string());
         self
     }
 
@@ -77,7 +83,7 @@ impl UrlBuilder {
     }
 
     /// Build an HTTP Url
-    fn build_http(&self, token: &str) -> Result<Url, Error> {
+    fn build_http(&self, token: &str, hostname: &str) -> Result<Url, Error> {
         tracing::debug!("Downstream using HTTP");
         let mut url = Url::parse(&format!(
             "{}://{}",
@@ -86,7 +92,7 @@ impl UrlBuilder {
             } else {
                 "https"
             },
-            self.hostname
+            hostname
         ))
         .map_err(|e| Error::CannotConstructUrl(redact::redact(&e.to_string())))?;
         let username = self.username.clone().unwrap_or(String::from("oauth2"));
@@ -102,9 +108,9 @@ impl UrlBuilder {
     }
 
     /// Build an SSH Url
-    fn build_ssh(&self) -> Result<Url, Error> {
+    fn build_ssh(&self, hostname: &str) -> Result<Url, Error> {
         tracing::debug!("Downstream using SSH");
-        let mut url = Url::parse(&format!("ssh://git@{}", self.hostname))
+        let mut url = Url::parse(&format!("ssh://git@{}", hostname))
             .map_err(|e| Error::CannotConstructUrl(redact::redact(&e)))?;
         if let Some(ref username) = self.username {
             url.set_username(username)
@@ -117,27 +123,47 @@ impl UrlBuilder {
         Ok(url)
     }
 
+    /// Build a file Url for local downstream
+    fn build_file(&self, base_dir: &str, repository: &str) -> Result<Url, Error> {
+        tracing::debug!("Downstream using FILE");
+        let path = PathBuf::from(format!("{}/{}/git-repository", base_dir, repository));
+        let file_url = Url::from_file_path(&path)
+            .map_err(|_| Error::CannotConstructUrl(path.display().to_string()))?;
+        Ok(file_url)
+    }
+
     /// Build a URL with needed authentication
     pub fn build(&self, repository: &str) -> Result<Url, Error> {
         let token = self.token_builder.build()?;
         // if hostname is specified, build a url for a gitlab downstream
-        // having a token specified implies HTTP/HTTPS authentication
-        let url = if let Some(ref token) = token {
-            self.build_http(token)?
+        if let Some(hostname) = &self.hostname {
+            // having a token specified implies HTTP/HTTPS authentication
+            let url = if let Some(ref token) = token {
+                self.build_http(token, hostname)?
+            } else {
+                self.build_ssh(hostname)?
+            };
+            let repository = if repository.ends_with(".git") {
+                repository.to_string()
+            } else {
+                let mut repository = repository.to_string();
+                repository.push_str(".git");
+                repository
+            };
+            let url = url
+                .join(&repository)
+                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            Ok(url)
+
+        // If base_dir is specified, build a url for a local downstream
+        } else if let Some(base_dir) = &self.base_dir {
+            let file = self.build_file(base_dir, repository)?;
+            Ok(file)
         } else {
-            self.build_ssh()?
-        };
-        let repository = if repository.ends_with(".git") {
-            repository.to_string()
-        } else {
-            let mut repository = repository.to_string();
-            repository.push_str(".git");
-            repository
-        };
-        let url = url
-            .join(&repository)
-            .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
-        Ok(url)
+            Err(Error::CannotConstructUrl(String::from(
+                "Hostname or base_dir not specified",
+            )))
+        }
     }
 }
 
