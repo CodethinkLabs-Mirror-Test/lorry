@@ -654,7 +654,6 @@ mod tests {
                 maintenance: Duration::from_secs(0),
                 lorry_timeout: Duration::from_secs(1),
                 last_run_results: JobExitStatus::Running,
-                last_run_error: None,
                 purge_from_before: TimeStamp(0),
                 priority: false,
             }))

@@ -21,7 +21,7 @@
       {
         "name": "warnings: i64",
         "ordinal": 3,
-        "type_info": "Int"
+        "type_info": "Null"
       }
     ],
     "parameters": {

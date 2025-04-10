@@ -35,7 +35,6 @@ pub struct DBRecorder(pub StateDatabase);
 impl Recorder for DBRecorder {
     /// Record the exit status (the [`JobResult`]) of a [`comms::Job`](crate::comms::Job).
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
-        let job_kind = &result.1.job_kind;
         let mut exit_code: i32 = 0;
         let mut output: Option<String> = None;
         let (status, pushrefs, warnings) = match &result.2 {
@@ -77,7 +76,6 @@ impl Recorder for DBRecorder {
                 &result.1.path.to_string(),
                 &output.unwrap_or_default(),
                 &status,
-                job_kind,
                 pushrefs.as_ref(),
                 warnings,
             )

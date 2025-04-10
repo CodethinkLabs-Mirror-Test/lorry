@@ -222,7 +222,7 @@ pub mod models {
         pub interval: i64,
         pub timeout: i64,
         pub status: Status,
-        pub last_run: i64,
+        pub last_run: Option<i64>,
         pub last_successful_run: Option<i64>,
         pub last_exit_code: Option<i64>,
         pub last_status: JobStatus,
@@ -288,7 +288,6 @@ pub(crate) struct LorryEntry {
     pub maintenance: std::time::Duration,
     pub lorry_timeout: std::time::Duration,
     pub last_run_results: comms::JobExitStatus,
-    pub last_run_error: Option<String>,
     pub purge_from_before: comms::TimeStamp,
     pub priority: bool,
 }
@@ -335,7 +334,7 @@ impl Pagination {
         let mut tx = db.0.begin().await?;
         // Get total failed lorries
         let total_lorries =
-            sqlx::query!("SELECT COUNT(*) AS count FROM lorries WHERE last_run_exit != 0")
+            sqlx::query!("SELECT COUNT(*) AS count FROM lorries INNER JOIN jobs ON lorries.last_run_job_id = jobs.id WHERE jobs.exit != 0")
                 .fetch_one(&mut *tx)
                 .await
                 .map(|r| r.count)?;
@@ -344,8 +343,21 @@ impl Pagination {
         // Get information on failed lorries
         let failed_lorries = sqlx::query!(
             r#"
-SELECT * FROM lorries 
-WHERE last_run_exit = -1
+SELECT
+  lorries.path,
+  interval,
+  lorry_timeout,
+  last_run.ended AS last_run,
+  running_job,
+  last_attempted,
+  last_successful_run.ended AS last_successful_run,
+  last_run.exit AS last_run_exit,
+  last_run.status AS last_status,
+  last_warnings
+FROM lorries
+INNER JOIN jobs AS last_run ON last_run_job_id = last_run.id
+LEFT JOIN jobs AS last_successful_run ON last_successful_job_id = last_successful_run.id
+WHERE last_run.exit = -1
 ORDER BY 
     CASE
         -- show running jobs first
@@ -353,7 +365,7 @@ ORDER BY
         ELSE 0
     END DESC,
     -- then order by last run
-    max(last_run, last_attempted)
+    max(last_run.ended, last_attempted)
 DESC LIMIT ?
 OFFSET ?
 "#,
@@ -367,7 +379,7 @@ OFFSET ?
             last_run: l.last_run,
             status: models::Status::new(
                 l.running_job.is_some_and(|running| running > 0),
-                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
+                models::UnixTime(std::cmp::max(l.last_run.unwrap_or(0), l.last_attempted)),
                 models::UnixTime(l.interval),
             ),
             last_successful_run: l.last_successful_run,
@@ -459,15 +471,28 @@ OFFSET ?
         self.set_future_page_count(total_lorries as u32, offset);
         let lorries = sqlx::query!(
             r#"
-SELECT * FROM lorries 
-ORDER BY 
+SELECT
+  lorries.path,
+  interval,
+  lorry_timeout,
+  last_run.ended AS last_run,
+  running_job,
+  last_attempted,
+  last_successful_run.ended AS last_successful_run,
+  last_run.exit AS last_run_exit,
+  last_run.status AS last_status,
+  last_warnings
+FROM lorries
+LEFT JOIN jobs AS last_run ON last_run_job_id = last_run.id
+LEFT JOIN jobs AS last_successful_run ON last_successful_job_id = last_successful_run.id
+ORDER BY
     CASE
         -- show running jobs first
         WHEN running_job IS NOT NULL THEN 10
         ELSE 0
     END DESC,
     -- then order by last run
-    max(last_run, last_attempted)
+    max(last_run.ended, last_attempted)
 DESC LIMIT ?
 OFFSET ?
 "#,
@@ -481,12 +506,12 @@ OFFSET ?
             last_run: l.last_run,
             status: models::Status::new(
                 l.running_job.is_some_and(|running| running > 0),
-                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
+                models::UnixTime(std::cmp::max(l.last_run.unwrap_or(0), l.last_attempted)),
                 models::UnixTime(l.interval),
             ),
             last_successful_run: l.last_successful_run,
             last_exit_code: l.last_run_exit,
-            last_status: l.last_status.into(),
+            last_status: l.last_status.unwrap_or("None".to_string()).into(),
             last_warnings: l.last_warnings,
         })
         .fetch_all(&mut *tx)
@@ -515,37 +540,53 @@ impl StateDatabase {
     /// Get all [`LorryEntry`]s from the DB
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
-        sqlx::query!("SELECT * FROM lorries ORDER BY (max(last_run, last_attempted) + interval)")
-            // TODO: This code is repeated with find_lorry_running_job; maybe they can be squashed together?
-            .map(|l| {
-                let (name, spec): (String, workerlib::LorrySpec) =
-                    workerlib::extract_lorry_specs(l.text)
-                        .unwrap()
-                        .into_iter()
-                        .next()
-                        .unwrap(); // Lorry entry should only ever hold ONE lorry spec
-                LorryEntry {
-                    path: comms::LorryPath::new(l.path),
-                    name,
-                    spec,
-                    running_job: l.running_job,
-                    last_run: comms::TimeStamp(l.last_run),
-                    last_attempted: comms::TimeStamp(l.last_attempted),
-                    interval: std::time::Duration::from_secs(l.interval as u64),
-                    maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
-                    lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
-                    last_run_results: l.last_run_exit.into(),
-                    last_run_error: l.last_run_error,
-                    purge_from_before: comms::TimeStamp(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
-                    priority: l.priority,
-                }
-            })
-            .fetch_all(&self.0)
-            .await
-            .map_err(|e| {
-                tracing::error!("DB operation failed:{}", e);
-                e
-            })
+        sqlx::query!(
+            "
+SELECT
+  text,
+  lorries.path,
+  running_job,
+  last_run.ended AS last_run,
+  last_attempted,
+  interval,
+  maintenance_interval,
+  lorry_timeout,
+  last_run.exit AS last_run_exit,
+  purge_from_before,
+  priority
+FROM lorries
+LEFT JOIN jobs AS last_run ON last_run_job_id = last_run.id
+ORDER BY (max(last_run.ended, last_attempted) + interval)"
+        )
+        // TODO: This code is repeated with find_lorry_running_job; maybe they can be squashed together?
+        .map(|l| {
+            let (name, spec): (String, workerlib::LorrySpec) =
+                workerlib::extract_lorry_specs(l.text)
+                    .unwrap()
+                    .into_iter()
+                    .next()
+                    .unwrap(); // Lorry entry should only ever hold ONE lorry spec
+            LorryEntry {
+                path: comms::LorryPath::new(l.path),
+                name,
+                spec,
+                running_job: l.running_job,
+                last_run: comms::TimeStamp(l.last_run.unwrap_or(0)),
+                last_attempted: comms::TimeStamp(l.last_attempted),
+                interval: std::time::Duration::from_secs(l.interval as u64),
+                maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
+                lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
+                last_run_results: l.last_run_exit.into(),
+                purge_from_before: comms::TimeStamp(l.purge_from_before), // TODO: we could use DATETIME in the DB and read this as https://docs.rs/sqlx/latest/sqlx/types/chrono/struct.DateTime.html maybe?
+                priority: l.priority,
+            }
+        })
+        .fetch_all(&self.0)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB operation failed:{}", e);
+            e
+        })
     }
 
     /// Returns the information of all failed lorries transformed to display on the user interface
@@ -555,16 +596,29 @@ impl StateDatabase {
     pub async fn get_all_failed_lorries_info(&self) -> Result<Vec<models::Lorry>, sqlx::Error> {
         sqlx::query!(
             r#"
-SELECT * FROM lorries 
-WHERE last_run_exit = -1
-ORDER BY 
+SELECT
+  lorries.path,
+  interval,
+  lorry_timeout,
+  last_run.ended AS last_run,
+  running_job,
+  last_attempted,
+  last_successful_run.ended AS last_successful_run,
+  last_run.exit AS last_run_exit,
+  last_run.status AS last_status,
+  last_warnings
+FROM lorries
+LEFT JOIN jobs AS last_run ON last_run_job_id = last_run.id
+LEFT JOIN jobs AS last_successful_run ON last_successful_job_id = last_successful_run.id
+WHERE last_run.exit = -1
+ORDER BY
     CASE
         -- show running jobs first
         WHEN running_job IS NOT NULL THEN 10
         ELSE 0
     END DESC,
     -- then order by last run
-    max(last_run, last_attempted)
+    max(last_run.ended, last_attempted)
 "#,
         )
         .map(|l| models::Lorry {
@@ -574,7 +628,7 @@ ORDER BY
             last_run: l.last_run,
             status: models::Status::new(
                 l.running_job.is_some_and(|running| running > 0),
-                models::UnixTime(std::cmp::max(l.last_run, l.last_attempted)),
+                models::UnixTime(std::cmp::max(l.last_run.unwrap_or(0), l.last_attempted)),
                 models::UnixTime(l.interval),
             ),
             last_successful_run: l.last_successful_run,
@@ -714,25 +768,39 @@ GROUP BY ordered.path
     pub(crate) async fn next(&self) -> Result<Option<LorryEntry>, sqlx::Error> {
         let row = sqlx::query!(
             r#"
-SELECT * FROM lorries 
+SELECT
+  text,
+  lorries.path,
+  running_job,
+  last_run.ended AS last_run,
+  last_attempted,
+  interval,
+  lorry_timeout,
+  maintenance_interval,
+  last_run.exit as last_run_exit,
+  purge_from_before,
+  priority
+FROM lorries
+LEFT JOIN jobs AS last_run ON last_run_job_id = last_run.id
 WHERE 
     (priority = 1 AND running_job IS NULL)
+    OR (last_run_job_id IS NULL AND running_job IS NULL)
     OR (
-        strftime('%s', 'now') - (MAX(last_run, last_attempted)) > interval 
+        strftime('%s', 'now') - (MAX(last_run.ended, last_attempted)) > interval
         AND running_job IS NULL
     )
     -- Always allocate another job after a maintenance task has ran
-    OR last_kind != 'Mirror' AND running_job IS NULL
+    OR last_run.kind != 'Mirror' AND running_job IS NULL
 ORDER BY
     CASE
         -- priority runs happen asap
         WHEN priority = 1 THEN 10
         -- followed by jobs which have never been ran
-        WHEN last_run IS NULL THEN 5
+        WHEN last_run.ended IS NULL THEN 5
         ELSE 0
     END DESC,
     -- finally jobs that are ready are ran based on order of previous runs
-    last_run ASC
+    last_run.ended ASC
 LIMIT 1
 "#
         )
@@ -750,13 +818,12 @@ LIMIT 1
                 name,
                 spec,
                 running_job: l.running_job,
-                last_run: comms::TimeStamp(l.last_run),
+                last_run: comms::TimeStamp(l.last_run.unwrap_or(0)),
                 last_attempted: comms::TimeStamp(l.last_attempted),
                 interval: std::time::Duration::from_secs(l.interval as u64),
                 lorry_timeout: std::time::Duration::from_secs(l.lorry_timeout as u64),
                 maintenance: std::time::Duration::from_secs(l.maintenance_interval as u64),
                 last_run_results: l.last_run_exit.into(),
-                last_run_error: l.last_run_error,
                 purge_from_before: comms::TimeStamp(l.purge_from_before),
                 priority: l.priority,
             };
@@ -825,15 +892,13 @@ INSERT INTO lorries
 (
     path,
     text,
-    last_run,
-    last_attempted,
     interval,
     lorry_timeout,
     running_job,
     purge_from_before,
     maintenance_interval
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 
 ON CONFLICT (path) DO UPDATE SET
     text = ?,
@@ -843,8 +908,6 @@ ON CONFLICT (path) DO UPDATE SET
 "#,
                 path,
                 text,
-                0,
-                0,
                 interval_secs,
                 timeout_secs,
                 Option::<i64>::None,
@@ -1042,7 +1105,8 @@ SELECT
         sqlx::query!(
             r#"
     UPDATE lorries SET
-        running_job = ?
+        running_job = ?,
+        last_attempted = STRFTIME('%s', 'NOW')
     WHERE
         path = ?;
             "#,
@@ -1077,6 +1141,7 @@ SELECT
         .await?;
         Ok(())
     }
+
     /// Record a job's result status within a transaction after issuing a job
     /// from the function call issue above.
     #[allow(clippy::too_many_arguments)]
@@ -1087,7 +1152,6 @@ SELECT
         path: &str,
         output: &str,
         status: &models::JobStatus,
-        kind: &models::JobKind,
         push_refs: Option<&PushRefs>,
         warnings: Option<Vec<workerlib::Warning>>,
     ) -> Result<(), sqlx::Error> {
@@ -1099,12 +1163,10 @@ SELECT
             .map(|warnings| warnings.len())
             .unwrap_or_default() as i64;
 
-        let last_kind = kind.to_string();
-
         sqlx::query!(
             r#"
     UPDATE jobs
-        SET 
+        SET
             output = ?,
             updated = STRFTIME('%s', 'NOW'),
             exit = ?,
@@ -1116,16 +1178,13 @@ SELECT
     UPDATE lorries
         SET
             running_job = NULL,
-            last_run = STRFTIME('%s', 'NOW'),
-            last_run_exit = ?,
-            last_successful_run = CASE 
-                WHEN ? = true THEN
-                    STRFTIME('%s', 'NOW') 
-                    ELSE last_successful_run
+            last_run_job_id = ?,
+            last_successful_job_id = CASE
+                WHEN ? = true
+                    THEN ?
+                    ELSE last_successful_job_id
                 END,
-            last_status = ?,
-            last_warnings = ?,
-            last_kind = ?
+            last_warnings = ?
         WHERE
             path = ?;
 "#,
@@ -1133,11 +1192,10 @@ SELECT
             exit_code,
             status_str,
             job_id,
-            exit_code,
+            job_id,
             is_successful,
-            status_str,
+            job_id,
             last_warnings,
-            last_kind,
             path,
         )
         .execute(&mut *tx)

@@ -1,0 +1,80 @@
+{
+  "db_name": "SQLite",
+  "query": "\nSELECT\n  text,\n  lorries.path,\n  running_job,\n  last_run.ended AS last_run,\n  last_attempted,\n  interval,\n  maintenance_interval,\n  lorry_timeout,\n  last_run.exit AS last_run_exit,\n  purge_from_before,\n  priority\nFROM lorries\nLEFT JOIN jobs AS last_run ON last_run_job_id = last_run.id\nORDER BY (max(last_run.ended, last_attempted) + interval)",
+  "describe": {
+    "columns": [
+      {
+        "name": "text",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "running_job",
+        "ordinal": 2,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_run",
+        "ordinal": 3,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_attempted",
+        "ordinal": 4,
+        "type_info": "Int64"
+      },
+      {
+        "name": "interval",
+        "ordinal": 5,
+        "type_info": "Int64"
+      },
+      {
+        "name": "maintenance_interval",
+        "ordinal": 6,
+        "type_info": "Int64"
+      },
+      {
+        "name": "lorry_timeout",
+        "ordinal": 7,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_run_exit",
+        "ordinal": 8,
+        "type_info": "Int64"
+      },
+      {
+        "name": "purge_from_before",
+        "ordinal": 9,
+        "type_info": "Int64"
+      },
+      {
+        "name": "priority",
+        "ordinal": 10,
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "51792ba9e6d5e2ab59b11ec7c36d9ef72e45868cb50f68ef804be91cec3f0bac"
+}

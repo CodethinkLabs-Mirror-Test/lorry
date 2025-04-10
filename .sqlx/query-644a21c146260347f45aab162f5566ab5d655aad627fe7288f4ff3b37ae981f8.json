@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS count FROM lorries WHERE last_run_exit != 0",
+  "query": "SELECT COUNT(*) AS count FROM lorries INNER JOIN jobs ON lorries.last_run_job_id = jobs.id WHERE jobs.exit != 0",
   "describe": {
     "columns": [
       {
@@ -16,5 +16,5 @@
       false
     ]
   },
-  "hash": "c88a5e572730a3ef7fa80ae30b329990cd102dad380d81cf2dc83e488ed2b104"
+  "hash": "644a21c146260347f45aab162f5566ab5d655aad627fe7288f4ff3b37ae981f8"
 }

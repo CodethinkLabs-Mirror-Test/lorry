@@ -23,7 +23,7 @@
   <td> <a href="/jobs/{{lorry.path}}">{{ lorry.path }}</a>▪️ <a href="/spec/{{lorry.path}}">spec</a> </td>
   <td> {{ lorry.interval|friendly_duration }} </td>
   <td> {{ lorry.timeout|friendly_duration }} </td>
-  <td> {{ lorry.last_run|friendly_time }} </td>
+  <td> {{ lorry.last_run.unwrap_or(0)|friendly_time }} </td>
   <td> {{ lorry.last_status|pretty_job_status|safe }} </td>
   <td> {{ lorry.last_warnings|pretty_warning_count|safe }} </td>
   <td>{{ lorry.status|pretty_status|safe }}</td>

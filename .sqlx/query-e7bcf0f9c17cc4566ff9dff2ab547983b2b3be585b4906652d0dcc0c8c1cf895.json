@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "\nSELECT\n  lorries.path,\n  interval,\n  lorry_timeout,\n  last_run.ended AS last_run,\n  running_job,\n  last_attempted,\n  last_successful_run.ended AS last_successful_run,\n  last_run.exit AS last_run_exit,\n  last_run.status AS last_status,\n  last_warnings\nFROM lorries\nLEFT JOIN jobs AS last_run ON last_run_job_id = last_run.id\nLEFT JOIN jobs AS last_successful_run ON last_successful_job_id = last_successful_run.id\nORDER BY\n    CASE\n        -- show running jobs first\n        WHEN running_job IS NOT NULL THEN 10\n        ELSE 0\n    END DESC,\n    -- then order by last run\n    max(last_run.ended, last_attempted)\nDESC LIMIT ?\nOFFSET ?\n",
+  "describe": {
+    "columns": [
+      {
+        "name": "path",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "interval",
+        "ordinal": 1,
+        "type_info": "Int64"
+      },
+      {
+        "name": "lorry_timeout",
+        "ordinal": 2,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_run",
+        "ordinal": 3,
+        "type_info": "Int64"
+      },
+      {
+        "name": "running_job",
+        "ordinal": 4,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_attempted",
+        "ordinal": 5,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_successful_run",
+        "ordinal": 6,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_run_exit",
+        "ordinal": 7,
+        "type_info": "Int64"
+      },
+      {
+        "name": "last_status",
+        "ordinal": 8,
+        "type_info": "Text"
+      },
+      {
+        "name": "last_warnings",
+        "ordinal": 9,
+        "type_info": "Int64"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "e7bcf0f9c17cc4566ff9dff2ab547983b2b3be585b4906652d0dcc0c8c1cf895"
+}
