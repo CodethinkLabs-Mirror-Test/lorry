@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 # Tag a new release of Lorry
 # Make sure you have https://github.com/tamasfe/taplo installed.
 set -e

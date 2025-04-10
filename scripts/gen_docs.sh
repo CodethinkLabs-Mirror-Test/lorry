@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 
 [[ -d "public" ]] && {
 	rm -r public

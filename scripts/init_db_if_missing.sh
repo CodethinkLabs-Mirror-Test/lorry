@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 
 DB_PATH="db/lorries.sqlite"
 DB_URL="sqlite://${DB_PATH}"
