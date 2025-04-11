@@ -87,7 +87,7 @@ impl TestBuilder {
         let path = self.dir.join("gitconfig");
         Config(path.to_path_buf())
             .setup(
-                "hello@example.org",
+                ("Lorry", "hello@example.org"),
                 1,
                 false,
                 Some("HTTP/1.1"),
