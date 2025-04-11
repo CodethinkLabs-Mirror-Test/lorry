@@ -147,6 +147,13 @@ To http://127.0.0.1:20000/repo-a
 Done
 "#;
 
+    const STDOUT_TEST_CASE_5: &str = r#"
+To file:///home/user/local-repo/
+*       refs/heads/a    [new branch]
+*       refs/heads/asdf    [new branch]
+Done
+"#;
+
     #[test]
     fn test_push_stdout_parsing_case_1() {
         let results = Push::parse_output(STDOUT_TEST_CASE_1).unwrap();
@@ -179,5 +186,13 @@ Done
         assert!(results.0.len() == 1);
         assert!(results.1.is_empty());
         assert!(results.0.first().unwrap().0 == "refs/heads/asdf");
+    }
+
+    #[test]
+    fn test_push_stdout_parsing_case_5() {
+        let results = Push::parse_output(STDOUT_TEST_CASE_5).unwrap();
+        assert!(results.0.len() == 2);
+        assert!(results.0.first().unwrap().0 == "refs/heads/a");
+        assert!(results.0.get(1).unwrap().0 == "refs/heads/asdf");
     }
 }

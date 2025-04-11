@@ -602,6 +602,7 @@ mod test {
     use tempfile::tempdir;
 
     use crate::git_config::Config;
+    use crate::local::LocalRepositoryBuilder;
     use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
     use crate::workspace::Workspace;
 
@@ -719,5 +720,59 @@ mod test {
         let last_commit = repository.find_commit(last_commit_id).unwrap();
         let last_commit_message = last_commit.message().unwrap();
         assert!(last_commit_message == "Test Commit: 1/1")
+    }
+
+    #[tokio::test]
+    async fn test_try_local_mirror() {
+        let upstream_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
+
+        let test_dir = tempdir().unwrap();
+        let downstream_repo = test_dir.path().join("mirrors");
+
+        LocalRepositoryBuilder::new(&downstream_repo)
+            .build("test")
+            .unwrap();
+
+        let mirror_workspace_dir = test_dir.path().join("workspace");
+        let git_config_path = test_dir.path().join("gitconfig");
+        let git_config = Config(git_config_path.to_path_buf());
+        git_config
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/1.1"),
+                Path::new("/dev/null"),
+                None,
+            )
+            .unwrap();
+        let repos_upstream_dir = test_dir.path().join("repos_upstream");
+        // Upstream server
+        let upstream_address =
+            spawn_test_server(repos_upstream_dir.as_path(), &[upstream_repo.clone()])
+                .await
+                .unwrap();
+        // Workspace
+        let workspace = Workspace::new(mirror_workspace_dir.as_path(), "test-repo");
+        workspace.init_if_missing(false, true).unwrap();
+
+        // Expect to mirror ref/heads/<DEFAULT_GIT_BRANCH_NAME>
+        try_mirror(
+            &LorrySpec::Git(SingleLorry {
+                url: upstream_repo.address(&upstream_address).to_string(),
+                ..Default::default()
+            }),
+            "test_lorry",
+            &Url::from_file_path(downstream_repo.join("test/git-repository")).unwrap(),
+            &workspace,
+            &Arguments {
+                working_area: test_dir.path().to_path_buf(),
+                use_git_binary: Some(true),
+                git_config_path,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
     }
 }
