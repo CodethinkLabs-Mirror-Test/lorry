@@ -20,7 +20,7 @@ use std::sync::{Arc, RwLock};
 use std::thread::available_parallelism;
 use thiserror::Error;
 use tokio::sync::mpsc::error::SendTimeoutError;
-use tokio::sync::mpsc::{channel, Receiver};
+use tokio::sync::mpsc::{channel, Receiver, Sender};
 use tokio::sync::Mutex;
 use tokio::task::{spawn, JoinHandle};
 use tokio::time::{self, Duration};
@@ -260,6 +260,7 @@ where
 {
     pub config_reader: Component<T>,
     pub interval: Duration,
+    pub shutdown: Option<Sender<bool>>,
     pub db_lock: Arc<Mutex<()>>,
 }
 
@@ -308,6 +309,7 @@ impl Default for Settings {
 pub struct SchedulerBuilder {
     settings: Settings,
     timing: Timing,
+    shutdown: Option<Sender<bool>>,
     url_builder: UrlBuilder,
 }
 
@@ -316,6 +318,11 @@ impl SchedulerBuilder {
     // Downstream server type
     pub fn url_builder(mut self, url_builder: UrlBuilder) -> Self {
         self.url_builder = url_builder;
+        self
+    }
+
+    pub fn shutdown(mut self, shutdown: Sender<bool>) -> Self {
+        self.shutdown = Some(shutdown);
         self
     }
 
@@ -424,6 +431,7 @@ impl SchedulerBuilder {
             config_reader: config_reader.map(|config_reader| IntervalConfigReader {
                 config_reader: Arc::new(Mutex::new(Box::new(config_reader))),
                 interval: self.timing.config_reader_interval,
+                shutdown: self.shutdown,
                 db_lock: lock.clone(),
             }),
             workers,

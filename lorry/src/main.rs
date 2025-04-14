@@ -61,7 +61,7 @@ use std::panic::set_hook;
 use std::sync::Arc;
 use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, Mutex};
 use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
@@ -260,6 +260,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("{}", workerlib::redact::redact(info));
         eprintln!("=================================================");
     }));
+
+    let (shutdown_tx, shutdown_rx) = mpsc::channel::<bool>(1);
 
     if FAIL_FAST {
         let default_handler = std::panic::take_hook();
@@ -566,7 +568,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let listener = TcpListener::bind(addr).await?;
 
         serve(listener, app.router)
-            .with_graceful_shutdown(shutdown::graceful_shutdown(shutdown.unwrap()))
+            .with_graceful_shutdown(shutdown::graceful_shutdown(shutdown.unwrap(), shutdown_rx))
             .await
             .expect("Failed to run server..");
 

@@ -4,6 +4,8 @@
 //! cancellation token. Cancels worker, scheduler, configReader and poller
 //! threads.
 
+use tokio::sync::mpsc::Receiver;
+
 use tokio::{
     signal::unix::{signal, SignalKind},
     task::JoinHandle,
@@ -41,7 +43,7 @@ impl ShutdownHandle {
 }
 
 /// Gracefully shutdown the axum server when a signal is received
-pub async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
+pub async fn graceful_shutdown(shutdown_func: ShutdownHandle, mut proc_shutdown: Receiver<bool>) {
     let mut interrupt_future =
         signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
     let mut terminate_future =
@@ -50,6 +52,7 @@ pub async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
     tokio::select! {
         _ = interrupt_future.recv() => {},
         _ = terminate_future.recv() => {},
+        _ = proc_shutdown.recv() => {},
     }
 
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");
