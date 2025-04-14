@@ -50,9 +50,11 @@
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
-use config::{load_raw, Downstream as DownstreamConfig};
+use config::{load_raw, Downstream as DownstreamConfig, DEFAULT_INSECURE_HTTP};
 use config::{verify_cfg, Configuration};
 use downstream::git_lab::GitLabDownstream;
+use downstream::local::LocalDownstream;
+use downstream::Downstream;
 use notify::{DbNotifier, Notifier};
 use read_config::ConfigSource;
 use scheduler::ShutdownHandle;
@@ -220,46 +222,46 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
             // TODO: Make this seperate from downstream configuration
             let parsed = Url::parse(url)?;
             let hostname = parsed.host_str().unwrap();
+            let mut confgit_username = None;
+            let mut confgit_insecure = DEFAULT_INSECURE_HTTP;
             let workspace =
                 Workspace::new(config.working_area.as_path(), read_config::CONFGIT_DIR_NAME);
             workspace.init_if_missing(false, false)?;
+            let mut private_token = &config.gitlab_private_confgit_token;
+            let mut token_file = &config.gitlab_private_confgit_token_file;
 
             match &config.downstream {
                 DownstreamConfig::Gitlab {
-                    username,
-                    insecure,
                     gitlab_private_token,
                     gitlab_private_token_file,
+                    insecure,
+                    username,
                     ..
                 } => {
-                    Ok(ConfigSource::Remote {
-                        repository_path: parsed.path().to_string(),
-                        workspace,
-                        builder: UrlBuilder {
-                            hostname: hostname.to_string(),
-                            username: username.clone(),
-                            // Port for downstream mirror server
-                            port: parsed.port(),
-                            insecure: if *insecure { Some(true) } else { None },
-                            // Look for confgit specific token then fall back to
-                            // general private token if unspecified.
-                            private_token: config
-                                .gitlab_private_confgit_token
-                                .as_ref()
-                                .or(gitlab_private_token.as_ref())
-                                .cloned(),
-                            token_file: config
-                                .gitlab_private_confgit_token_file
-                                .as_ref()
-                                .or(gitlab_private_token_file.as_ref())
-                                .cloned(),
-                        },
-                        global_git_config: config.git_config_path.clone(),
-                        branch_name: branch.to_string(),
-                        connection_timeout: (*connection_timeout).into(),
-                    })
+                    // Look for confgit specific token then fall back to
+                    // general private token if unspecified
+                    private_token = gitlab_private_token;
+                    token_file = gitlab_private_token_file;
+                    confgit_username = username.clone();
+                    confgit_insecure = *insecure;
                 }
+                DownstreamConfig::Local { base_dir: _ } => {}
             }
+
+            Ok(ConfigSource::Remote {
+                repository_path: parsed.path().to_string(),
+                workspace,
+                builder: UrlBuilder::default()
+                    .hostname(hostname)
+                    .username(confgit_username)
+                    .port(parsed.port())
+                    .insecure(confgit_insecure)
+                    .private_token(private_token.clone())
+                    .token_file(token_file.clone()),
+                global_git_config: config.git_config_path.clone(),
+                branch_name: branch.to_string(),
+                connection_timeout: (*connection_timeout).into(),
+            })
         }
     }
 }
@@ -382,26 +384,30 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let config_src = load_confgit_source(&config)?;
+
+    // Gitlab insecure is defaulted to false to be safe despite no calls being
+    // made to gitlab for a local downstream
+    let insecure = if let DownstreamConfig::Gitlab { insecure, .. } = config.downstream {
+        insecure
+    } else {
+        DEFAULT_INSECURE_HTTP
+    };
     // Initialize the global git config
-    match config.downstream {
-        DownstreamConfig::Gitlab { insecure, .. } => {
-            workerlib::git_config::Config(config.git_config_path.clone()).setup(
-                &config.email,
-                config.n_threads as i64,
-                insecure,
-                Some(&config.http_version.to_string()),
-                &config.askpass_program,
-                config.git_credentials_file.as_deref(),
-            )?;
-        }
-    }
+    workerlib::git_config::Config(config.git_config_path.clone()).setup(
+        &config.email,
+        config.n_threads as i64,
+        insecure,
+        Some(&config.http_version.to_string()),
+        &config.askpass_program,
+        config.git_credentials_file.as_deref(),
+    )?;
 
     // Setup the DB and run any migrations
     state_db::init_and_migrate(&config.state_db).await?;
     let db = StateDatabase::connect(&config.state_db, false).await?;
     tracing::info!("Database initialized");
 
-    // Fine to omit local
+    // Initialize downstream
     let downstream = match &config.downstream {
         DownstreamConfig::Gitlab {
             hostname,
@@ -415,14 +421,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 Ok(hostname) => hostname,
                 Err(err) => panic!("failed to load controller config:\n{err}"),
             };
-            GitLabDownstream::new(
+            Downstream::GitLab(GitLabDownstream::new(
                 hostname,
                 config.visibility,
                 gitlab_private_token.clone(),
                 gitlab_private_token_file.clone(),
                 *insecure,
-            )
+            ))
         }
+        DownstreamConfig::Local { base_dir } => Downstream::Local(LocalDownstream {
+            base_dir: base_dir.into(),
+        }),
     };
 
     // Lookup the hostname of this system
@@ -431,7 +440,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // Set the web UI settings
     let settings = web::ControllerSettings {
-        downstream: downstream::Downstream::GitLab(downstream),
+        downstream,
         configuration_directory: config_src.path(),
         hostname: resolved_hostname,
         current_pid: std::process::id(),
@@ -451,11 +460,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(maximum_redirects) = config.maximum_redirects {
         workerlib_args.maximum_redirects = maximum_redirects
     };
-    match &config.downstream {
-        DownstreamConfig::Gitlab { insecure, .. } => {
-            workerlib_args.check_ssl_certificates = !insecure;
-        }
-    }
+
+    workerlib_args.check_ssl_certificates = !insecure;
 
     let mut tracker: Option<scheduler::Tracker> = None;
     let mut shutdown: Option<ShutdownHandle> = None;
@@ -510,15 +516,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 insecure,
                 gitlab_private_token,
                 gitlab_private_token_file,
-            } => UrlBuilder {
-                hostname,
-                username,
-                insecure: if insecure { Some(true) } else { None },
-                private_token: gitlab_private_token,
-                token_file: gitlab_private_token_file,
-                ..Default::default()
-            },
-            // TODO: Add local here
+            } => UrlBuilder::default()
+                .hostname(&hostname)
+                .username(username)
+                .insecure(insecure)
+                .private_token(gitlab_private_token)
+                .token_file(gitlab_private_token_file),
+            DownstreamConfig::Local { base_dir } => {
+                UrlBuilder::default().base_dir(base_dir.to_str().unwrap())
+            }
         };
         // Build the scheduler
         let scheduler = scheduler::SchedulerBuilder::default()
@@ -594,15 +600,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 }
-
+#[cfg(test)]
 mod tests {
     #[test]
     fn test_parse_hostname() {
         assert!(super::parse_hostname("https://archlinux.org/", false).is_err());
         assert!(super::parse_hostname("archlinux.org/", false).is_ok());
         assert!(super::parse_hostname("archlinux.org:909", false).is_ok());
-
-        assert!(super::parse_hostname("name:secret@archlinux.org:909", false).is_ok());
-        assert!(super::parse_hostname("archlinux.org:909/hello", false).is_ok());
+        assert!(super::parse_hostname("name:secret@archlinux.org:909", false,).is_ok());
+        assert!(super::parse_hostname("somehostname.org:909/hello", false,).is_ok());
+        assert!(super::parse_hostname("mirrors/foo", false).is_ok())
     }
 }

@@ -14,6 +14,7 @@ db
 test-data
 .gitlab-container
 workd
+mirrors
 lorry.gitconfig
 .gitcredentials
 docs/book

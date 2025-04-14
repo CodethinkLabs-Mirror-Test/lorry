@@ -40,6 +40,33 @@ engine = GitBinary
 n-threads = 1
 ```
 
+## Downstream Type
+
+The table below describes features available to each Lorry Downstream type:
+
+| Downstream | Git                  | Raw Files  | Remote Confgit      | SMTP                  |
+|------------|----------------------|------------|---------------------|-----------------------|
+| Local      | ✅                   | ❌         | ✅ Secure HTTP only | ❌ Planned for 2.5    | 
+| Gitlab     | ✅ LFS unsupported   | ✅         | ✅                  | ✅                    | 
+
+Downstream settings are configurable from the lorry controller.
+
+```toml - Local
+[downstream]
+kind = "local"
+base-dir = "./mirrors"
+```
+
+```toml - Gitlab
+[downstream]
+kind = "gitlab"
+username = "oauth2"
+hostname = "127.0.0.1:9999"
+insecure-http = true
+private-token = "GPLAT..."
+private-token-file = ".token"
+```
+
 ## Annotated Example
 
 An annotated file is provided below.
@@ -73,6 +100,9 @@ askpass-program = "./contrib/lorry-askpass"
 # Optional path to a gitlab GPLAT token file, will fall back to
 # gitlab-private-token-file if not specified
 # gitlab-private-confgit-token-file = ".token"
+
+# If you are using a local downstream, one of the two confgit-token
+# configurations must be specified.
 
 # The version of HTTP Lorry uses when cloning with Git binary. Note that
 # git only accepts HTTP/1.1 and HTTP/2. If unspecified, the default http
@@ -135,28 +165,31 @@ update-period = "PT1M"
 # Branch to checkout in your working directory
 # branch = "main"
 
+# To configure lorry using a local downstream these fields are required.
+# Raw-files are currently unsupported for local downstreams.
+# [downstream]
+# kind = "local"
+# The directory that Lorry will mirror to on disk when using a local downstream.
+# This directory must exist.
+# base-dir = "./mirrors"
+
 # If you are configuring Lorry to use a Gitlab downstream you should apply these
 [downstream]
 kind = "gitlab"
-
 # An optional username that is used as part of basic authentication on the
 # downstream Git mirror.
 username = "oauth2"
-
 # Hostname of the downstream mirror and optional port number. NOTE that
 # scheme e.g. https:// should not be included here.
 hostname = "127.0.0.1:9999"
-
 # If calls to the Gitlab API can be done over insecure HTTP. Not recommended
 # for production settings.
 insecure-http = true
-
 # Gitlab private token string
 # private-token = "GPLAT..."
-
 # Optional path to a gitlab GPLAT token file
 # private-token-file = ".token"
-
+# 
 # Lorry prioritises private token sources in this order:
 # Environment Variable (LORRY_GITLAB_PRIVATE_TOKEN) -> Config (private-token)
 # -> Config (private-token-file).

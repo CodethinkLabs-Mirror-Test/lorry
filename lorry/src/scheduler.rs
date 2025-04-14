@@ -704,13 +704,16 @@ mod tests {
     async fn scheduler_run_1x_thread() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = SchedulerBuilder::default().threads(1).build(
-            &Arguments::default(),
-            NoopPoller(None),
-            NoopRecorder(Some(tx)),
-            Some(NoopConfigReader {}),
-            NoopExecutor::default(),
-        );
+        let scheduler = SchedulerBuilder::default()
+            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .threads(1)
+            .build(
+                &Arguments::default(),
+                NoopPoller(None),
+                NoopRecorder(Some(tx)),
+                Some(NoopConfigReader {}),
+                NoopExecutor::default(),
+            );
 
         let (shutdown, _) = scheduler.schedule_all().await?;
         let result = rx.recv().await.unwrap();
@@ -727,13 +730,16 @@ mod tests {
     async fn scheduler_run_3x_thread() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = SchedulerBuilder::default().threads(3).build(
-            &Arguments::default(),
-            NoopPoller(None),
-            NoopRecorder(Some(tx)),
-            Some(NoopConfigReader {}),
-            NoopExecutor::default(),
-        );
+        let scheduler = SchedulerBuilder::default()
+            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .threads(3)
+            .build(
+                &Arguments::default(),
+                NoopPoller(None),
+                NoopRecorder(Some(tx)),
+                Some(NoopConfigReader {}),
+                NoopExecutor::default(),
+            );
 
         let (shutdown, _) = scheduler.schedule_all().await?;
         let result = rx.recv().await.unwrap();
@@ -750,16 +756,19 @@ mod tests {
     async fn scheduler_run_exceeds_runtime() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = SchedulerBuilder::default().threads(3).build(
-            &Arguments::default(),
-            NoopPoller(None),
-            NoopRecorder(Some(tx)),
-            Some(NoopConfigReader {}),
-            NoopExecutor {
-                runtime: Some(Duration::from_secs(3)),
-                ..Default::default()
-            },
-        );
+        let scheduler = SchedulerBuilder::default()
+            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .threads(3)
+            .build(
+                &Arguments::default(),
+                NoopPoller(None),
+                NoopRecorder(Some(tx)),
+                Some(NoopConfigReader {}),
+                NoopExecutor {
+                    runtime: Some(Duration::from_secs(3)),
+                    ..Default::default()
+                },
+            );
 
         let (shutdown, _) = scheduler.schedule_all().await?;
         let result = rx.recv().await.unwrap();
@@ -778,16 +787,19 @@ mod tests {
     {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = SchedulerBuilder::default().threads(2).build(
-            &Arguments::default(),
-            NoopPoller(None),
-            NoopRecorder(Some(tx)),
-            Some(NoopConfigReader {}),
-            NoopExecutor {
-                runtime: Some(Duration::from_secs(3)),
-                ..Default::default()
-            },
-        );
+        let scheduler = SchedulerBuilder::default()
+            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .threads(2)
+            .build(
+                &Arguments::default(),
+                NoopPoller(None),
+                NoopRecorder(Some(tx)),
+                Some(NoopConfigReader {}),
+                NoopExecutor {
+                    runtime: Some(Duration::from_secs(3)),
+                    ..Default::default()
+                },
+            );
 
         let (shutdown, _) = scheduler.schedule_all().await?;
 
@@ -806,16 +818,19 @@ mod tests {
     async fn scheduler_run_job_fails() -> Result<(), Box<dyn std::error::Error>> {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = SchedulerBuilder::default().threads(3).build(
-            &Arguments::default(),
-            NoopPoller(None),
-            NoopRecorder(Some(tx)),
-            Some(NoopConfigReader {}),
-            NoopExecutor {
-                error: true,
-                ..Default::default()
-            },
-        );
+        let scheduler = SchedulerBuilder::default()
+            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .threads(3)
+            .build(
+                &Arguments::default(),
+                NoopPoller(None),
+                NoopRecorder(Some(tx)),
+                Some(NoopConfigReader {}),
+                NoopExecutor {
+                    error: true,
+                    ..Default::default()
+                },
+            );
 
         let (shutdown, _) = scheduler.schedule_all().await?;
         let result = rx.recv().await.unwrap();
@@ -833,16 +848,19 @@ mod tests {
     async fn scheduler_run_job_panics() {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
-        let scheduler = SchedulerBuilder::default().threads(3).build(
-            &Arguments::default(),
-            NoopPoller(None),
-            NoopRecorder(Some(tx)),
-            Some(NoopConfigReader {}),
-            NoopExecutor {
-                panic: true,
-                ..Default::default()
-            },
-        );
+        let scheduler = SchedulerBuilder::default()
+            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .threads(3)
+            .build(
+                &Arguments::default(),
+                NoopPoller(None),
+                NoopRecorder(Some(tx)),
+                Some(NoopConfigReader {}),
+                NoopExecutor {
+                    panic: true,
+                    ..Default::default()
+                },
+            );
 
         let _ = scheduler.schedule_all().await.unwrap();
         tokio::time::timeout(Duration::from_millis(500), rx.recv())

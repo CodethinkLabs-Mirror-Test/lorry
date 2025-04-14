@@ -6,11 +6,11 @@ mod arguments;
 mod download;
 pub mod fetch;
 mod importer;
+pub mod local;
 mod push;
+mod raw_files;
 pub mod redact;
 mod remote;
-
-mod raw_files;
 
 #[cfg(test)]
 mod test_server;
@@ -25,6 +25,7 @@ pub mod workspace;
 
 use crate::execute::{execute, Error as ExecutionError};
 use git2::{Error as Libgit2Error, Repository};
+use git_config::DEFAULT_GIT_BRANCH;
 use glob::Pattern;
 use lorry_specs::SingleLorry;
 use remote::Ref;
@@ -165,6 +166,9 @@ pub enum Error {
     /// Indicates the ignore pattern was not a valid regular expression
     #[error("Invalid ignore pattern: {0}")]
     InvalidIgnorePattern(String),
+
+    #[error("Raw file mirror skipped: {0}")]
+    RawFileNotSupported(String),
 }
 
 impl Error {
@@ -329,22 +333,24 @@ async fn push_to_mirror_server(
     active_repo: &workspace::Workspace,
     arguments: &arguments::Arguments,
 ) -> Result<MirrorStatus, Error> {
-    if url_to_push_to.scheme() == "file" {
-        let url_to_push_to = url_to_push_to
-            .to_file_path()
-            .map_err(|_| Error::InvalidPath(url_to_push_to.to_string()))?;
-        // This repo is bieng pushed to the local filesystem make sure it
-        // exists first
-        if !url_to_push_to.exists() {
-            // TODO: Support non-gitlab
-            tracing::info!("Creating local repository: {:?}", url_to_push_to);
-            unimplemented!("cannot support local mirror pushing yet");
-        }
-    }
-
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
     let repository = Repository::open(active_repo.repository_path())?;
+    // If we are pushing to a local downstream
+    if url_to_push_to.scheme() == "file" {
+        // This repo is being pushed to the local filesystem
+        let file = url_to_push_to
+            .to_file_path()
+            .map_err(|_| Error::InvalidPath(url_to_push_to.to_string()))?;
+
+        let local_repo = Repository::open(file)?;
+        let head = repository.head()?;
+        // Set remote HEAD on local mirror to match workspace.
+        local_repo.set_head(
+            head.name()
+                .unwrap_or(&format!("refs/heads/{}", DEFAULT_GIT_BRANCH)),
+        )?;
+    }
     let ref_names = repository
         .references()?
         .try_fold(Vec::new(), |mut accm, reference| {
@@ -493,6 +499,10 @@ pub async fn try_mirror(
             .await
         }
         LorrySpec::RawFiles(raw_files) => {
+            if matches!(downstream_url.scheme(), "file") {
+                tracing::warn!("Raw file mirrors are not supported for local downstream");
+                return Err(Error::RawFileNotSupported(lorry_name.to_string()));
+            }
             // check for missing sha256sums if configuration disallows them
             if arguments.sha256sum_required {
                 let missing_sha256sums = raw_files.missing_sha256sums();
@@ -592,6 +602,7 @@ mod test {
     use tempfile::tempdir;
 
     use crate::git_config::Config;
+    use crate::local::LocalRepositoryBuilder;
     use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
     use crate::workspace::Workspace;
 
@@ -709,5 +720,59 @@ mod test {
         let last_commit = repository.find_commit(last_commit_id).unwrap();
         let last_commit_message = last_commit.message().unwrap();
         assert!(last_commit_message == "Test Commit: 1/1")
+    }
+
+    #[tokio::test]
+    async fn test_try_local_mirror() {
+        let upstream_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
+
+        let test_dir = tempdir().unwrap();
+        let downstream_repo = test_dir.path().join("mirrors");
+
+        LocalRepositoryBuilder::new(&downstream_repo)
+            .build("test")
+            .unwrap();
+
+        let mirror_workspace_dir = test_dir.path().join("workspace");
+        let git_config_path = test_dir.path().join("gitconfig");
+        let git_config = Config(git_config_path.to_path_buf());
+        git_config
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/1.1"),
+                Path::new("/dev/null"),
+                None,
+            )
+            .unwrap();
+        let repos_upstream_dir = test_dir.path().join("repos_upstream");
+        // Upstream server
+        let upstream_address =
+            spawn_test_server(repos_upstream_dir.as_path(), &[upstream_repo.clone()])
+                .await
+                .unwrap();
+        // Workspace
+        let workspace = Workspace::new(mirror_workspace_dir.as_path(), "test-repo");
+        workspace.init_if_missing(false, true).unwrap();
+
+        // Expect to mirror ref/heads/<DEFAULT_GIT_BRANCH_NAME>
+        try_mirror(
+            &LorrySpec::Git(SingleLorry {
+                url: upstream_repo.address(&upstream_address).to_string(),
+                ..Default::default()
+            }),
+            "test_lorry",
+            &Url::from_file_path(downstream_repo.join("test/git-repository")).unwrap(),
+            &workspace,
+            &Arguments {
+                working_area: test_dir.path().to_path_buf(),
+                use_git_binary: Some(true),
+                git_config_path,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
     }
 }

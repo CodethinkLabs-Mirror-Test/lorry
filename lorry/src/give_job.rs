@@ -6,6 +6,7 @@
 use crate::comms;
 use crate::comms::Job;
 use crate::downstream;
+use crate::downstream::Downstream;
 use crate::downstream::DownstreamError;
 use crate::scheduler::JobAllocator;
 use crate::scheduler::Recorder;
@@ -122,6 +123,21 @@ impl JobAllocator for DBJobAllocator {
                 // from running immediately after it was issued.
                 self.0.toggle_priority_run(&lorry_path, false).await?;
             };
+
+            // If mirror is a raw-file and downstream is local, warn user and consider
+            // job as failed without preparing repository.
+            // TODO: Lorry currently displays Last Job: None on the UI, add a
+            // UI warning for raw file mirrors that have failed.
+            if matches!(lorry.spec, workerlib::LorrySpec::RawFiles(_))
+                && matches!(self.1.downstream, Downstream::Local(_))
+            {
+                tracing::warn!("Failed to prepare upstream repository: Raw files are unsupported for local downstreams");
+                self.0
+                    .update_last_attempted(&lorry_path.to_string())
+                    .await?;
+                return Ok(None);
+            }
+
             // TODO: Due to the desired statelessness of the Lorry controller there is
             // no way to infer the default branch of a given mirror because we would
             // have to reach out either to the mirror on disk or the remote repository.

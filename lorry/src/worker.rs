@@ -342,7 +342,7 @@ mod tests {
             thread_id: ThreadId(0),
             runner: Arc::new(Mutex::new(Box::new(NoopRunner {}))),
             polling_interval: Duration::from_millis(300),
-            url_builder: UrlBuilder::default(),
+            url_builder: UrlBuilder::default().hostname("localhost"),
             mirror_settings: workerlib::Arguments::default(),
             result_ch: result_tx,
         };

@@ -49,7 +49,7 @@ impl Downstream {
     ) -> Result<(), DownstreamError> {
         match self {
             Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata).await?,
-            Downstream::Local(l) => l.prepare_repo(repo_path, metadata).await?,
+            Downstream::Local(l) => l.prepare_repo(repo_path, metadata)?,
         }
         Ok(())
     }

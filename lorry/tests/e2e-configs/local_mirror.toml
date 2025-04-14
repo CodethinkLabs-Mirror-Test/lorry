@@ -1,0 +1,18 @@
+statedb = "./db/lorries_local.sqlite"
+working-area = "./workd_git"
+namespace_depth = 4
+log-level = "INFO"
+port = 3000
+[downstream]
+kind = "local"
+base-dir = "/tmp/mirrors"
+
+[clone]
+engine = "GitBinary"
+n-threads = 1
+maximum-redirects = 1
+
+[config-source]
+kind = "local"
+path = "./tests/e2e-configs/git_mirror"
+update-period = "PT1M"

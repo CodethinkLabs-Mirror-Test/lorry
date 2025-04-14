@@ -214,6 +214,7 @@ impl Default for LorryConfig {
 
 /// ConfigSource is either a local file system path or a remote URL from which
 /// Lorry uses git to clone remote configuration from.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 pub enum ConfigSource {
     Local(PathBuf),
