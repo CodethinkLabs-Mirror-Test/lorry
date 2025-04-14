@@ -1,4 +1,5 @@
-//! Shutdown Lorry gracefully when either SIGINT or SIGTERM is caught.
+//! Shutdown Lorry gracefully when SIGINT, SIGTERM or a function signals
+//! shutdown.
 //!
 //! ShutdownHandle takes an array of join handles and an associated
 //! cancellation token. Cancels worker, scheduler, configReader and poller
@@ -17,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 pub struct ShutdownHandle {
     pub handles: Vec<JoinHandle<()>>,
     pub cancellation_tokens: Vec<CancellationToken>,
+    pub trigger: Receiver<String>,
 }
 
 impl ShutdownHandle {
@@ -43,7 +45,7 @@ impl ShutdownHandle {
 }
 
 /// Gracefully shutdown the axum server when a signal is received
-pub async fn graceful_shutdown(shutdown_func: ShutdownHandle, mut proc_shutdown: Receiver<bool>) {
+pub async fn graceful_shutdown(mut shutdown_func: ShutdownHandle) {
     let mut interrupt_future =
         signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
     let mut terminate_future =
@@ -52,7 +54,7 @@ pub async fn graceful_shutdown(shutdown_func: ShutdownHandle, mut proc_shutdown:
     tokio::select! {
         _ = interrupt_future.recv() => {},
         _ = terminate_future.recv() => {},
-        _ = proc_shutdown.recv() => {},
+        error = shutdown_func.trigger.recv() => tracing::error!("Caught Error: {}", error.unwrap()),
     }
 
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");

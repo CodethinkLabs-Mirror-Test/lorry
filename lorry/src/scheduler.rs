@@ -20,7 +20,7 @@ use std::sync::{Arc, RwLock};
 use std::thread::available_parallelism;
 use thiserror::Error;
 use tokio::sync::mpsc::error::SendTimeoutError;
-use tokio::sync::mpsc::{channel, Receiver, Sender};
+use tokio::sync::mpsc::{self, channel, Receiver};
 use tokio::sync::Mutex;
 use tokio::task::{spawn, JoinHandle};
 use tokio::time::{self, Duration};
@@ -260,7 +260,6 @@ where
 {
     pub config_reader: Component<T>,
     pub interval: Duration,
-    pub shutdown: Option<Sender<bool>>,
     pub db_lock: Arc<Mutex<()>>,
 }
 
@@ -309,7 +308,6 @@ impl Default for Settings {
 pub struct SchedulerBuilder {
     settings: Settings,
     timing: Timing,
-    shutdown: Option<Sender<bool>>,
     url_builder: UrlBuilder,
 }
 
@@ -318,11 +316,6 @@ impl SchedulerBuilder {
     // Downstream server type
     pub fn url_builder(mut self, url_builder: UrlBuilder) -> Self {
         self.url_builder = url_builder;
-        self
-    }
-
-    pub fn shutdown(mut self, shutdown: Sender<bool>) -> Self {
-        self.shutdown = Some(shutdown);
         self
     }
 
@@ -431,7 +424,6 @@ impl SchedulerBuilder {
             config_reader: config_reader.map(|config_reader| IntervalConfigReader {
                 config_reader: Arc::new(Mutex::new(Box::new(config_reader))),
                 interval: self.timing.config_reader_interval,
-                shutdown: self.shutdown,
                 db_lock: lock.clone(),
             }),
             workers,
@@ -498,6 +490,7 @@ where
     pub async fn schedule_all(mut self) -> Result<(ShutdownHandle, Tracker), SchedulerError> {
         let mut handles: Vec<JoinHandle<()>> = Vec::new();
         let mut cancellation_tokens: Vec<CancellationToken> = Vec::new();
+        let (shutdown_tx, shutdown_rx) = mpsc::channel::<String>(1);
 
         // Spawn job poller
         let poller_cancellation_token = CancellationToken::new();
@@ -558,7 +551,7 @@ where
                 tokio::select! {
                     config_reader_error = config_reader.read() => {
                         if let Err(err) = config_reader_error {
-                            panic!("config reader shut down: {err}")
+                            shutdown_tx.send(err.to_string()).await.expect("Failed to shutdown gracefully");
                         }
                     }
                     _ = config_reader_cancellation_token.cancelled() => {
@@ -572,6 +565,7 @@ where
             ShutdownHandle {
                 handles,
                 cancellation_tokens,
+                trigger: shutdown_rx,
             },
             self.tracker.clone(),
         ))
