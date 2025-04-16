@@ -53,6 +53,7 @@ pub(crate) async fn download_file(
             (arguments.maximum_redirects + 1) as usize,
         ))
         .danger_accept_invalid_certs(arguments.check_ssl_certificates && check_certs)
+        .referer(false)
         .build()
         .map_err(|e| FileDownloadError::CouldNotSetUpDownload { source: e })?;
     // Use client for GET request
