@@ -185,39 +185,26 @@ mod test {
 
     use super::*;
 
-    use crate::git_config::Config;
-    use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
-    use crate::workspace::Workspace;
-    use tempfile::tempdir;
+    use crate::test_server::{spawn_test_server, TestBuilder, DEFAULT_WORKSPACE};
     use tokio::fs::File;
     use tokio::io::AsyncWriteExt;
     use url::Url;
 
     #[tokio::test]
     async fn remote_list() {
-        let test_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
-        let test_dir = tempdir().unwrap();
-        let repos_dir = test_dir.path().join("repos");
-        let addr = spawn_test_server(&repos_dir, &[test_repo]).await.unwrap();
-        let workspace = Workspace(test_dir.path().join("workspace"));
-        workspace.init_if_missing(false, true).unwrap();
-        let url = Url::parse(&format!("http://lorry:insecure@{}/hello.git", addr)).unwrap();
-        let git_config_path = test_dir.path().join("gitconfig");
-        let git_config = Config(git_config_path.to_path_buf());
-        git_config
-            .setup(
-                "hello@example.org",
-                1,
-                false,
-                Some("HTTP/1.1"),
-                Path::new("/dev/null"),
-                None,
-            )
+        let test = TestBuilder::default()
+            .test_repo("hello.git")
+            .workspace(DEFAULT_WORKSPACE)
+            .git_config();
+        let repos_dir = test.dir.join("repos");
+        let addr = spawn_test_server(&repos_dir, &[test.test_repo.unwrap()])
+            .await
             .unwrap();
+        let url = Url::parse(&format!("http://lorry:insecure@{}/hello.git", addr)).unwrap();
         let refs = Remote {
-            workspace: &workspace,
+            workspace: &test.workspace.unwrap(),
             use_git_binary: Some(false),
-            git_config_path: &git_config_path,
+            git_config_path: &test.git_config.unwrap(),
         }
         .list(&url)
         .await
@@ -227,24 +214,14 @@ mod test {
 
     #[tokio::test]
     async fn test_set_head() {
-        let test_repo = TestRepo((String::from("test-head.git"), vec![]));
-        let test_dir = tempdir().unwrap();
-        let repos_dir = test_dir.path().join("repos");
+        let test = TestBuilder::default()
+            .test_repo("test-head.git")
+            .workspace(DEFAULT_WORKSPACE)
+            .git_config();
+        let workspace = test.workspace.unwrap();
+        let test_repo = test.test_repo.unwrap();
+        let repos_dir = test.dir.join("repos");
         let addr = spawn_test_server(&repos_dir, &[test_repo]).await.unwrap();
-        let git_config_path = test_dir.path().join("gitconfig");
-        let git_config = Config(git_config_path.to_path_buf());
-        git_config
-            .setup(
-                "hello@example.org",
-                1,
-                false,
-                Some("HTTP/1.1"),
-                Path::new("/dev/null"),
-                None,
-            )
-            .unwrap();
-        let workspace = Workspace(test_dir.path().join("workspace"));
-        workspace.init_if_missing(false, true).unwrap();
         // Mock a git push from upstream refs/heads/main
         let mut file = File::create_new(
             workspace
@@ -262,7 +239,7 @@ mod test {
         let remote = Remote {
             workspace: &workspace,
             use_git_binary: Some(false),
-            git_config_path: &git_config_path,
+            git_config_path: &test.git_config.unwrap(),
         };
         // Set the default branch/symbolic ref HEAD
         remote.set_head(&url).await.unwrap();

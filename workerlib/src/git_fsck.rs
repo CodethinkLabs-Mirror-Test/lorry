@@ -33,22 +33,19 @@ impl CommandBuilder for Fsck<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::workspace::Workspace;
+    use crate::test_server::{TestBuilder, DEFAULT_WORKSPACE};
 
     use super::*;
-    use tempfile::tempdir;
 
     #[tokio::test]
     pub async fn run_git_fsck_bare() {
-        let workdir = tempdir().unwrap();
-        let workspace = Workspace(workdir.keep());
-        assert!(workspace.init_if_missing(false, true).unwrap());
+        let test = TestBuilder::default().workspace(DEFAULT_WORKSPACE);
         let fsck = Fsck {
             config_path: Path::new("/dev/null"),
             connectivity_only: false,
             no_dangling: false,
         };
-        fsck.build(workspace.repository_path().as_path())
+        fsck.build(test.workspace.unwrap().repository_path().as_path())
             .output()
             .await
             .unwrap();

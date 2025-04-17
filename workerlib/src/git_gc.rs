@@ -35,22 +35,19 @@ impl CommandBuilder for Gc<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::workspace::Workspace;
+    use crate::test_server::{TestBuilder, DEFAULT_WORKSPACE};
 
     use super::*;
-    use tempfile::tempdir;
 
     #[tokio::test]
     pub async fn run_git_gc_bare() {
-        let workdir = tempdir().unwrap();
-        let workspace = Workspace(workdir.keep());
-        assert!(workspace.init_if_missing(false, true).unwrap());
+        let test = TestBuilder::default().workspace(DEFAULT_WORKSPACE);
         let gc = Gc {
             config_path: Path::new("/dev/null"),
             prune_expiry_date: None,
             auto: false,
         };
-        gc.build(workspace.repository_path().as_path())
+        gc.build(test.workspace.unwrap().repository_path().as_path())
             .output()
             .await
             .unwrap();

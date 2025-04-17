@@ -214,38 +214,26 @@ impl Helper {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git_config::Config as GitConfig;
+    use crate::test_server::TestBuilder;
     use crate::workspace::Workspace;
     use git2::{Repository, Sort};
-    use tempfile::tempdir;
 
     #[tokio::test]
     pub async fn test_rawfile_helper() {
-        let test_dir = tempdir().unwrap();
-        std::fs::create_dir_all(test_dir.path()).unwrap();
-        let git_config_path = test_dir.path().join("gitconfig");
-        let git_config = GitConfig(git_config_path);
-        git_config
-            .setup(
-                "hello@example.org",
-                1,
-                false,
-                Some("HTTP/1.1"),
-                Path::new("/dev/null"),
-                None,
-            )
-            .unwrap();
-        let workspace = Workspace::new(test_dir.path(), "mirrors/fuu/bar");
+        let test = TestBuilder::default().git_config();
+        let git_config_path = test.git_config.unwrap();
+
+        let workspace = Workspace::new(&test.dir, "mirrors/fuu/bar");
         assert!(workspace.init_if_missing(true, true).unwrap());
         let helper = Helper(workspace.clone());
         helper
-            .initial_commit_if_missing(git_config.0.as_path())
+            .initial_commit_if_missing(&git_config_path)
             .await
             .unwrap();
         let test_file = workspace.lfs_data_path().join("hello.txt");
         std::fs::write(test_file.as_path(), br#"world"#).unwrap();
         helper
-            .commit_all("This is a new commit", git_config.0.as_path())
+            .commit_all("This is a new commit", &git_config_path)
             .await
             .unwrap();
         let repo = Repository::open_bare(workspace.repository_path().as_path()).unwrap();

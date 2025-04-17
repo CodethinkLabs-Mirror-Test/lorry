@@ -145,35 +145,22 @@ impl Fetch<'_> {
 mod test {
     use super::*;
     use crate::git_config::Config;
-    use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
-    use crate::workspace::Workspace;
-    use tempfile::tempdir;
+    use crate::test_server::{spawn_test_server, TestBuilder};
 
     #[tokio::test]
     async fn test_fetch_git_binary() {
-        let test_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
-        let test_dir = tempdir().unwrap();
-        let git_config_path = test_dir.path().join("gitconfig");
-        let git_config = Config(git_config_path.to_path_buf());
-        git_config
-            .setup(
-                "hello@example.org",
-                1,
-                false,
-                Some("HTTP/1.1"),
-                Path::new("/dev/null"),
-                None,
-            )
-            .unwrap();
-        let repos_dir = test_dir.path().join("repos");
-        let test_workspace =
-            Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
-        test_workspace.init_if_missing(false, true).unwrap();
+        let test = TestBuilder::default()
+            .git_config()
+            .test_repo("hello.git")
+            .workspace("test_fetch");
+        let test_repo = test.test_repo.unwrap();
+        let git_config_path = test.git_config.unwrap();
+        let repos_dir = test.dir.join("repos");
         let address = spawn_test_server(repos_dir.as_path(), &[test_repo.clone()])
             .await
             .unwrap();
         let fetch = Fetch {
-            git_repo: &test_workspace,
+            git_repo: &test.workspace.unwrap(),
             target_url: &test_repo.address(&address),
             use_git_binary: Some(true),
             git_config_path: git_config_path.as_path(),
@@ -184,9 +171,11 @@ mod test {
 
     #[tokio::test]
     async fn test_fetch_libgit2() {
-        let test_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
-        let test_dir = tempdir().unwrap();
-        let git_config_path = test_dir.path().join("gitconfig");
+        let test = TestBuilder::default()
+            .test_repo("hello.git")
+            .workspace("test_fetch");
+        let test_repo = test.test_repo.unwrap();
+        let git_config_path = test.dir.join("gitconfig");
         let git_config = Config(git_config_path.to_path_buf());
         git_config
             .setup(
@@ -198,15 +187,12 @@ mod test {
                 None,
             )
             .unwrap();
-        let repos_dir = test_dir.path().join("repos");
-        let test_workspace =
-            Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
-        test_workspace.init_if_missing(false, true).unwrap();
+        let repos_dir = test.dir.join("repos");
         let address = spawn_test_server(repos_dir.as_path(), &[test_repo.clone()])
             .await
             .unwrap();
         let fetch = Fetch {
-            git_repo: &test_workspace,
+            git_repo: &test.workspace.unwrap(),
             target_url: &test_repo.address(&address),
             use_git_binary: Some(false),
             git_config_path: git_config_path.as_path(),
@@ -217,9 +203,11 @@ mod test {
 
     #[tokio::test]
     async fn fetch_git_with_refs() {
-        let test_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
-        let test_dir = tempdir().unwrap();
-        let git_config_path = test_dir.path().join("gitconfig");
+        let test = TestBuilder::default()
+            .test_repo("hello.git")
+            .workspace("test_fetch");
+        let test_repo = test.test_repo.unwrap();
+        let git_config_path = test.dir.join("gitconfig");
         let git_config = Config(git_config_path.to_path_buf());
         git_config
             .setup(
@@ -231,16 +219,13 @@ mod test {
                 None,
             )
             .unwrap();
-        let repos_dir = test_dir.path().join("repos");
-        let test_workspace =
-            Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
-        test_workspace.init_if_missing(false, true).unwrap();
+        let repos_dir = test.dir.join("repos");
         let address = spawn_test_server(repos_dir.as_path(), &[test_repo.clone()])
             .await
             .unwrap();
         let refs = vec![Ref(String::from("refs/heads/main"))];
         let fetch = Fetch {
-            git_repo: &test_workspace,
+            git_repo: &test.workspace.unwrap(),
             target_url: &test_repo.address(&address),
             use_git_binary: Some(false),
             git_config_path: git_config_path.as_path(),

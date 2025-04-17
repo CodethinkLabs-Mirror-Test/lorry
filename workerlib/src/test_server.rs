@@ -1,14 +1,18 @@
 //! Internal server for various integration tests
 //!
 
-use std::io::Error as IoError;
 use std::path::Path;
+use std::{io::Error as IoError, path::PathBuf};
 
 use git2::{Diff, Error as GitError, Repository, RepositoryInitOptions};
 use git_server::{Configuration, Server as GitServer};
 use port_check::free_local_port;
+use tempfile::tempdir;
 use tokio::sync::mpsc::channel;
 use url::Url;
+
+use crate::git_config::Config;
+use crate::workspace::Workspace;
 
 pub const EXAMPLE_COMMIT: &str = r#"
 diff --git a/world.txt b/world.txt
@@ -20,6 +24,7 @@ index 0000000..4a881d8
 +Hello
 "#;
 
+pub const DEFAULT_WORKSPACE: &str = "workspace";
 const USERNAME: &str = "lorry";
 const PASSWORD: &str = "insecure";
 const INITIAL_COMMIT_MESSAGE: &str = "Initial Commit\n\nHello World";
@@ -31,6 +36,82 @@ pub enum Error {
 
     #[error("Failed to setup repository: {0}")]
     GitError(#[from] GitError),
+}
+
+/// Set up a default unit test environment.
+///
+/// If you have special requirements for any of the functionality in
+/// the TestBuilder you should define it separately.
+///
+/// # Example
+///
+/// The TestBuilder provides
+/// * Directory in `/tmp` that serves as Lorry's working directory
+/// * A test repository that can be pushed to Lorry's mirror server
+/// * Git configuration for git related operations e.g. Git binaries
+/// * A mock [Workspace] an intermidiary location on disk for holding git
+///   objects and raw files for mirrors
+pub struct TestBuilder {
+    pub dir: PathBuf,
+    pub test_repo: Option<TestRepo>,
+    pub git_config: Option<PathBuf>,
+    pub workspace: Option<Workspace>,
+}
+
+impl Default for TestBuilder {
+    fn default() -> Self {
+        TestBuilder {
+            // Note: Running cargo test currently adds ~2.3MB to /tmp if you
+            // do not want the directories to persist change this line to
+            // `tempdir().unwrap().path().to_pathbuf()` or similar.
+            dir: tempdir().unwrap().keep(),
+            test_repo: None,
+            git_config: None,
+            workspace: None,
+        }
+    }
+}
+
+impl TestBuilder {
+    /// Initialise a test repository
+    pub fn test_repo(mut self, test_repo: &str) -> Self {
+        self.test_repo = Some(TestRepo((
+            String::from(test_repo),
+            vec![EXAMPLE_COMMIT.to_string()],
+        )));
+        self
+    }
+
+    /// Initialise a mock git configuration
+    pub fn git_config(mut self) -> Self {
+        let path = self.dir.join("gitconfig");
+        Config(path.to_path_buf())
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/1.1"),
+                Path::new("/dev/null"),
+                None,
+            )
+            .expect("Failed to set up git config");
+        self.git_config = Some(path);
+        self
+    }
+
+    /// Initialise a mock workspace
+    pub fn workspace(mut self, workspace: &str) -> Self {
+        let workspace = if matches!(workspace, DEFAULT_WORKSPACE) {
+            Workspace(self.dir.join(DEFAULT_WORKSPACE).to_path_buf())
+        } else {
+            Workspace::new(&self.dir.join("workspace"), workspace)
+        };
+        workspace
+            .init_if_missing(false, true)
+            .expect("Failed to set up workspace");
+        self.workspace = Some(workspace);
+        self
+    }
 }
 
 // Represents a named repository with an array of commits applied within
