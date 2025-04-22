@@ -240,8 +240,12 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
                 } => {
                     // Look for confgit specific token then fall back to
                     // general private token if unspecified
-                    private_token = gitlab_private_token;
-                    token_file = gitlab_private_token_file;
+                    if private_token.is_none() {
+                        private_token = gitlab_private_token;
+                    }
+                    if token_file.is_none() {
+                        token_file = gitlab_private_token_file;
+                    }
                     confgit_username = username.clone();
                     confgit_insecure = *insecure;
                 }
