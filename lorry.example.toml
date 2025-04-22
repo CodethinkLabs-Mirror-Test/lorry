@@ -167,7 +167,7 @@ n-threads = 1
 # # Set threshold of failed runs before a notification is set. This is done to
 # # prevent notification spam of larger configs by allowing n reruns of the
 # # mirror to fail before sending notification. (Default is 3)
-# alert_threshold = 1
+# alert-threshold = 1
 # # Alert Groups allow you to specify alert recipients for particular mirrors,
 # # for example you can assign different individuals or mailing lists 
 # # notifications for certain groups of mirrors.

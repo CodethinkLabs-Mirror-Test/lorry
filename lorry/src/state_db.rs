@@ -537,6 +537,21 @@ impl StateDatabase {
         Ok(StateDatabase(pool))
     }
 
+    pub async fn write_notification_threshold(&self, threshold: i64) -> Result<(), sqlx::Error> {
+        let mut tx = self.0.begin().await?;
+        sqlx::query!(
+            r#"
+DELETE FROM notification_threshold;
+INSERT INTO notification_threshold (threshold) VALUES (?);
+"#,
+            threshold
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Get all [`LorryEntry`]s from the DB
     #[tracing::instrument(skip_all)]
     pub async fn get_all_lorries_info(&self) -> Result<Vec<LorryEntry>, sqlx::Error> {
@@ -1254,7 +1269,6 @@ INSERT INTO warnings (
     /// List all pending notifications
     pub(crate) async fn read_notifications(
         &self,
-        threshold: u32,
     ) -> Result<Vec<models::Notification>, sqlx::Error> {
         let notifications = sqlx::query_as!(
             models::Notification,
@@ -1266,9 +1280,8 @@ INSERT INTO warnings (
                 jobs.status AS "status!: String"
             FROM notifications 
             LEFT JOIN jobs on notifications.last_job = jobs.id
-            WHERE notifications.sent = 0 AND (notifications.attempt = 0 OR notifications.attempt >= ?)
+            WHERE notifications.sent = 0
             "#,
-            threshold
         )
         .fetch_all(&self.0)
         .await?;

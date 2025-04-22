@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\nDELETE FROM notification_threshold;\nINSERT INTO notification_threshold (threshold) VALUES (?);\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "a1053dab41da509b062b7b2ab17bb8d4dfb285b6dcfc900aa5f17e195f3f727f"
+}
