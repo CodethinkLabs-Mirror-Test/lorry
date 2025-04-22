@@ -49,6 +49,7 @@
 
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
+use backoff::ExponentialBackoff;
 use clap::{arg, Parser};
 use config::{
     load_raw, Downstream as DownstreamConfig, DEFAULT_ALERT_THRESHOLD, DEFAULT_INSECURE_HTTP,
@@ -70,7 +71,6 @@ use tokio::sync::Mutex;
 use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
-use workerlib::backoff::{create_backoff, run_backoff};
 use workerlib::workspace::Workspace;
 
 mod comms;
@@ -167,20 +167,22 @@ async fn init_config(config_src: &ConfigSource, db: &StateDatabase) -> Result<()
         ConfigSource::Remote {
             connection_timeout, ..
         } => {
-            // create backoff instance to record elapsed time
-            let mut backoff = create_backoff(*connection_timeout);
-            // Retry read_config for the duration of time specified by timeout
-            loop {
-                match config_reader.read_config().await {
-                    Ok(()) => break,
-                    Err(e) => {
-                        tracing::warn!("Caught Error: {:?}", e);
-                        run_backoff(&mut backoff)
-                            .await
-                            .map_err(|timeout_error| format!("{timeout_error}: {e}"))?;
-                    }
-                }
-            }
+            let backoff = ExponentialBackoff {
+                max_elapsed_time: Some(*connection_timeout),
+                ..Default::default()
+            };
+            backoff::future::retry(backoff.clone(), || async {
+                tracing::info!(
+                    "Initializing configuration for {:?} seconds",
+                    backoff.get_elapsed_time()
+                );
+                config_reader
+                    .read_config()
+                    .await
+                    .map_err(|e| format!("Timeout Error: {e}"))?;
+                Ok(())
+            })
+            .await?
         }
     }
     // Purge all jobs recorded as running since the scheduler is only now
