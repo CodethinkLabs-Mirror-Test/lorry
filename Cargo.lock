@@ -1147,7 +1147,7 @@ checksum = "07e28edb80900c19c28f1072f2e8aeca7fa06b23cd4169cefe1af5aa3260783f"
 
 [[package]]
 name = "git-server"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "axum 0.7.9",
  "axum-extra",
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "lorry"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "ansi_term",
  "anyhow",
@@ -4474,7 +4474,7 @@ dependencies = [
 
 [[package]]
 name = "workerlib"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "backoff",
  "chrono",
