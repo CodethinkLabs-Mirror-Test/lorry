@@ -1,8 +1,24 @@
-use git2::{Direction, Repository};
+use std::path::Path;
+
+use git2::{Direction, Error as GitError, Repository};
 use url::Url;
 
-use crate::{git_config::DEFAULT_GIT_BRANCH, workspace::Workspace};
+use crate::{
+    execute::{execute, Error as ExecutionError},
+    git_config::DEFAULT_GIT_BRANCH,
+    ls_remote::LsRemote,
+    workspace::Workspace,
+};
 
+/// An error occurred while fetching from the upstream repository
+#[derive(thiserror::Error, Debug)]
+pub enum Error {
+    #[error("Error fetching with the Git binary: {0}")]
+    Command(#[from] ExecutionError),
+
+    #[error("Error fetching with Libgit2: {0}")]
+    Git(#[from] GitError),
+}
 /// Refname as returned by the remote
 #[derive(Clone, PartialEq, Eq)]
 pub struct Ref(pub String);
@@ -29,16 +45,31 @@ impl From<&str> for Ref {
 /// All refs as returned by the remote server
 pub struct RemoteRefs(pub Vec<Ref>);
 
-/// Interact with a remote git repository
-pub struct Remote<'a>(pub &'a Workspace);
+/// Interact with a remote git repository using either git binary or libgit2.
+pub struct Remote<'a> {
+    pub workspace: &'a Workspace,
+    pub use_git_binary: Option<bool>,
+    pub git_config_path: &'a Path,
+}
 
 impl Remote<'_> {
     // TODO: add a function which opens a connection to the remote so that
     // these functions can be run on the same open connection instance.
 
-    /// List refs as returned by the remote server
-    pub async fn list(&self, remote: &Url) -> Result<RemoteRefs, git2::Error> {
-        let repository_path = self.0.repository_path();
+    async fn list_with_binary(&self, remote: &Url) -> Result<RemoteRefs, Error> {
+        let (stdout, _) = execute(
+            &LsRemote {
+                url: remote,
+                config_path: self.git_config_path,
+            },
+            &self.workspace.repository_path(),
+        )
+        .await?;
+        Ok(LsRemote::parse_output(&stdout))
+    }
+
+    async fn list_with_git2(&self, remote: &Url) -> Result<RemoteRefs, Error> {
+        let repository_path = self.workspace.repository_path();
         let remote = remote.to_string();
         let heads = tokio::task::spawn_blocking(move || {
             let repository = Repository::open_bare(repository_path.as_path())?;
@@ -73,11 +104,26 @@ impl Remote<'_> {
         Ok(RemoteRefs(heads))
     }
 
-    /// Set the default branch of a workspace to match upstream.
-    pub async fn set_head(&self, remote: &Url) -> Result<(), git2::Error> {
-        let repository_path = self.0.repository_path();
+    /// List refs as returned by the remote server
+    pub async fn list(&self, remote: &Url) -> Result<RemoteRefs, Error> {
+        // NOTE: Some self-hosted git servers do not support libgit2
+        // and will not connect without a git binary.
+        // Internal git failure: early EOF; class=Net (12); code=Eof (-20)
+        let refs = if self
+            .use_git_binary
+            .is_some_and(|use_git_binary| use_git_binary)
+        {
+            self.list_with_binary(remote).await?
+        } else {
+            self.list_with_git2(remote).await?
+        };
+        Ok(refs)
+    }
+
+    async fn set_head_with_git2(&self, remote: &Url) -> Result<(), Error> {
+        let repository_path = self.workspace.repository_path();
         let remote = remote.to_string();
-        let _ = tokio::task::spawn_blocking(move || {
+        let branch = tokio::task::spawn_blocking(move || {
             let repository = Repository::open_bare(repository_path.as_path())?;
             let mut remote = repository.remote_anonymous(&remote)?;
             remote.connect(Direction::Fetch)?;
@@ -99,7 +145,23 @@ impl Remote<'_> {
             Ok::<(), git2::Error>(())
         })
         .await;
+        // handle JoinError
+        branch.unwrap()?;
         Ok(())
+    }
+
+    /// Set the default branch of a workspace to match upstream.
+    pub async fn set_head(&self, remote: &Url) -> Result<(), Error> {
+        if self
+            .use_git_binary
+            .is_some_and(|use_git_binary| use_git_binary)
+        {
+            // TODO: Add a git binary implementation for setting the defualt
+            // branch of a workspace
+            Ok(())
+        } else {
+            Ok(self.set_head_with_git2(remote).await?)
+        }
     }
 }
 
@@ -108,6 +170,7 @@ mod test {
 
     use super::*;
 
+    use crate::git_config::Config;
     use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
     use crate::workspace::Workspace;
     use tempfile::tempdir;
@@ -124,7 +187,26 @@ mod test {
         let workspace = Workspace(test_dir.path().join("workspace"));
         workspace.init_if_missing(false, true).unwrap();
         let url = Url::parse(&format!("http://lorry:insecure@{}/hello.git", addr)).unwrap();
-        let refs = Remote(&workspace).list(&url).await.unwrap();
+        let git_config_path = test_dir.path().join("gitconfig");
+        let git_config = Config(git_config_path.to_path_buf());
+        git_config
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/1.1"),
+                Path::new("/dev/null"),
+                None,
+            )
+            .unwrap();
+        let refs = Remote {
+            workspace: &workspace,
+            use_git_binary: Some(false),
+            git_config_path: &git_config_path,
+        }
+        .list(&url)
+        .await
+        .unwrap();
         assert!(refs.0.iter().any(|r| r.0 == "refs/heads/main"));
     }
 
@@ -134,6 +216,18 @@ mod test {
         let test_dir = tempdir().unwrap();
         let repos_dir = test_dir.path().join("repos");
         let addr = spawn_test_server(&repos_dir, &[test_repo]).await.unwrap();
+        let git_config_path = test_dir.path().join("gitconfig");
+        let git_config = Config(git_config_path.to_path_buf());
+        git_config
+            .setup(
+                "hello@example.org",
+                1,
+                false,
+                Some("HTTP/1.1"),
+                Path::new("/dev/null"),
+                None,
+            )
+            .unwrap();
         let workspace = Workspace(test_dir.path().join("workspace"));
         workspace.init_if_missing(false, true).unwrap();
         // Mock a git push from upstream refs/heads/main
@@ -150,7 +244,11 @@ mod test {
             .unwrap();
         file.flush().await.unwrap();
         let url = Url::parse(&format!("http://lorry:insecure@{}/test-head.git", addr)).unwrap();
-        let remote = Remote(&workspace);
+        let remote = Remote {
+            workspace: &workspace,
+            use_git_binary: Some(false),
+            git_config_path: &git_config_path,
+        };
         // Set the default branch/symbolic ref HEAD
         remote.set_head(&url).await.unwrap();
         assert_eq!(workspace.head().unwrap(), "refs/heads/main")

@@ -199,10 +199,11 @@ insecure-http = true
 
 # Git clone related configuration
 [clone]
-# The engine to use for cloning (and fetching) operations. This setting can
-# either be GitBinary or Libgit2. NOTE that using the Git Binary for cloning
-# large repositories has considerably better performance than using the 
-# libgit2 bindings.
+# The engine to use for cloning, remote connections (and fetching) operations.
+# This setting can either be GitBinary or Libgit2. NOTE that using the 
+# Git Binary for cloning large repositories has considerably better performance
+# than using the libgit2 bindings. Some self-hosted git servers do not support
+# libgit2 bindings.  
 engine = "GitBinary"
 
 # The number of threads to use for cloning remote repositories. NOTE that this

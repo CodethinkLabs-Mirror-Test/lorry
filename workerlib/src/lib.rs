@@ -7,6 +7,7 @@ mod download;
 pub mod fetch;
 mod importer;
 pub mod local;
+mod ls_remote;
 mod push;
 mod raw_files;
 pub mod redact;
@@ -169,6 +170,9 @@ pub enum Error {
 
     #[error("Raw file mirror skipped: {0}")]
     RawFileNotSupported(String),
+
+    #[error("Remote failed: {0}")]
+    Remote(#[from] remote::Error),
 }
 
 impl Error {
@@ -464,8 +468,14 @@ pub async fn try_mirror(
             .fetch()
             .await?;
             let target_url = url::Url::parse(single_lorry.url.as_str()).unwrap(); // FIXME
-            let remote = Remote(workspace);
+            let remote = Remote {
+                workspace,
+                use_git_binary: arguments.use_git_binary,
+                git_config_path: arguments.git_config_path.as_path(),
+            };
+            tracing::info!("Matching ref-patterns with refs on upstream");
             let refs = remote.list(&target_url).await?;
+
             tracing::info!("Ensuring local mirror default branch is consistent with upstream");
             remote.set_head(&target_url).await?;
 
