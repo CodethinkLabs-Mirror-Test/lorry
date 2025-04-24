@@ -6,11 +6,12 @@ use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
 use crate::worker::State as WorkerState;
 use askama::Template;
+use askama_web::WebTemplate;
 use axum::extract::State;
 
 pub type Thread = (String, String, Option<(String, i64)>);
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "debug.html")]
 pub struct Index<'a> {
     title: &'a str,

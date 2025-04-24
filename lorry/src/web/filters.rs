@@ -61,7 +61,7 @@ fn get_i64<T: Display>(s: T) -> Result<i64> {
     Ok(seconds)
 }
 
-pub fn timestamp<T: Display>(s: T) -> Result<String> {
+pub fn timestamp<T: Display>(s: T, _: &dyn askama::Values) -> Result<String> {
     let seconds = get_i64(s)?;
     match DateTime::from_timestamp(seconds, 0) {
         Some(timestamp) => Ok(timestamp.to_rfc3339()),
@@ -69,7 +69,7 @@ pub fn timestamp<T: Display>(s: T) -> Result<String> {
     }
 }
 
-pub fn friendly_time<T: Display>(s: T) -> Result<String> {
+pub fn friendly_time<T: Display>(s: T, _: &dyn askama::Values) -> Result<String> {
     let seconds = get_i64(s)?;
     if seconds > 0 {
         match DateTime::from_timestamp(seconds, 0) {
@@ -84,19 +84,19 @@ pub fn friendly_time<T: Display>(s: T) -> Result<String> {
     }
 }
 
-pub fn friendly_duration<T: Display>(s: T) -> Result<String> {
+pub fn friendly_duration<T: Display>(s: T, _: &dyn askama::Values) -> Result<String> {
     let seconds = get_i64(s)?;
     Ok(friendly(seconds))
 }
 
-pub fn duration_between<T: Display>(start: T, end: T) -> Result<String> {
+pub fn duration_between<T: Display>(start: T, _: &dyn askama::Values, end: T) -> Result<String> {
     let start_time = DateTime::from_timestamp(get_i64(start)?, 0).unwrap();
     let end_time = DateTime::from_timestamp(get_i64(end)?, 0).unwrap();
     let duration = end_time.signed_duration_since(start_time);
     Ok(format!("{}s", duration.num_seconds()))
 }
 
-pub fn pretty_job_status<T: Display>(code_str: T) -> Result<String> {
+pub fn pretty_job_status<T: Display>(code_str: T, _: &dyn askama::Values) -> Result<String> {
     match code_str.to_string().as_str() {
         "None" => Ok(String::from(
             r#"<span class="badge" style="background-color: Grey">None</span>"#,
@@ -114,7 +114,7 @@ pub fn pretty_job_status<T: Display>(code_str: T) -> Result<String> {
     }
 }
 
-pub fn pretty_job_kind<T: Display>(kind_str: T) -> Result<String> {
+pub fn pretty_job_kind<T: Display>(kind_str: T, _: &dyn askama::Values) -> Result<String> {
     match kind_str.to_string().as_str() {
         "Mirror" => Ok(String::from(
             r#"<span class="badge" style="background-color: DarkBlue">Mirror</span>"#,
@@ -129,7 +129,7 @@ pub fn pretty_job_kind<T: Display>(kind_str: T) -> Result<String> {
     }
 }
 
-pub fn pretty_status<T: Display>(status: T) -> Result<String> {
+pub fn pretty_status<T: Display>(status: T, _: &dyn askama::Values) -> Result<String> {
     match status.to_string().as_str() {
         "Running" => Ok(
             r#"<span class="badge" style="background-color: DarkGreen">Running</span>"#.to_string(),
@@ -144,7 +144,7 @@ pub fn pretty_status<T: Display>(status: T) -> Result<String> {
     }
 }
 
-pub fn pretty_warning_badge<T: Display>(n_warnings: T) -> Result<String> {
+pub fn pretty_warning_badge<T: Display>(n_warnings: T, _: &dyn askama::Values) -> Result<String> {
     match get_i64(n_warnings) {
         Ok(count) => {
             if count == 0 {
@@ -160,7 +160,7 @@ pub fn pretty_warning_badge<T: Display>(n_warnings: T) -> Result<String> {
     }
 }
 
-pub fn pretty_warning_count<T: Display>(n_warnings: T) -> Result<String> {
+pub fn pretty_warning_count<T: Display>(n_warnings: T, _: &dyn askama::Values) -> Result<String> {
     match get_i64(n_warnings) {
         Ok(count) => {
             if count == 0 {
@@ -176,7 +176,7 @@ pub fn pretty_warning_count<T: Display>(n_warnings: T) -> Result<String> {
     }
 }
 
-pub fn thread_status<T: Display>(status: T) -> Result<String> {
+pub fn thread_status<T: Display>(status: T, _: &dyn askama::Values) -> Result<String> {
     match status.to_string().as_str() {
         "Busy" => {
             Ok(r#"<span class="badge" style="background-color: DarkBlue">Busy</span>"#.to_string())

@@ -6,6 +6,7 @@ use crate::state_db::models::JobStatus;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
 use askama::Template;
+use askama_web::WebTemplate;
 use axum::extract::{Path, State};
 
 /// Return a nicely formatted ref result with only the part at the end.
@@ -25,7 +26,7 @@ fn clean_message(msg: &str) -> String {
     cleaned
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "job.html")]
 pub struct Job {
     title: String,

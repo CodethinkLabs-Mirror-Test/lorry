@@ -11,6 +11,7 @@ use gitlab::api::groups::CreateGroupBuilderError;
 use gitlab::api::groups::GroupBuilderError;
 use gitlab::api::projects::repository::branches::CreateBranchBuilderError;
 use gitlab::api::projects::CreateProjectBuilderError;
+use gitlab::api::projects::FeatureAccessLevel;
 use gitlab::api::projects::EditProjectBuilderError;
 use gitlab::api::projects::ProjectBuilderError;
 use gitlab::api::ApiError;
@@ -304,7 +305,7 @@ impl GitLabDownstream {
                         .description
                         .map(|description| b.description(description));
                     b.pages_access_level(gitlab::api::projects::FeatureAccessLevelPublic::Disabled)
-                        .container_registry_enabled(false)
+                        .container_registry_access_level(FeatureAccessLevel::Disabled)
                         .autoclose_referenced_issues(false)
                         .lfs_enabled(true)
                         .auto_devops_enabled(false);

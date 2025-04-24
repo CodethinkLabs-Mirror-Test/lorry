@@ -1,6 +1,6 @@
 variables:
   SQLX_OFFLINE: "true"
-  CI_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/ci:v5-1.84.1"
+  CI_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/ci:v5-1.87.0"
 
 stages:
   - lint

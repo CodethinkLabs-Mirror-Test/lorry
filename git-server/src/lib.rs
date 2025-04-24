@@ -42,16 +42,16 @@ impl Server {
         let app = Router::new()
             // git smart http clone
             // /(HEAD|info/refs|objects/info/.*|git-upload-pack).*$
-            .route("/:name/HEAD", get(handler::handler))
-            .route("/:name/info/refs", get(handler::handler))
-            .route("/:name/objects/info/:id", get(handler::handler))
+            .route("/{name}/HEAD", get(handler::handler))
+            .route("/{name}/info/refs", get(handler::handler))
+            .route("/{name}/objects/info/{id}", get(handler::handler))
             .route(
-                "/:name/git-upload-pack",
+                "/{name}/git-upload-pack",
                 routing::on(MethodFilter::GET.or(MethodFilter::POST), handler::handler),
             )
             // Allows push access which needs to be authenticated
             .route(
-                "/:name/git-receive-pack",
+                "/{name}/git-receive-pack",
                 routing::on(MethodFilter::GET.or(MethodFilter::POST), handler::handler),
             )
             .layer(

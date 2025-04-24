@@ -43,7 +43,7 @@ mod tests {
     #[tokio::test]
     pub async fn run_git_gc_bare() {
         let workdir = tempdir().unwrap();
-        let workspace = Workspace(workdir.into_path());
+        let workspace = Workspace(workdir.keep());
         assert!(workspace.init_if_missing(false, true).unwrap());
         let gc = Gc {
             config_path: Path::new("/dev/null"),

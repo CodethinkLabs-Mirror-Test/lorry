@@ -155,7 +155,7 @@ mod tests {
     #[test]
     pub fn test_workspace_init() {
         let workdir = tempdir().unwrap();
-        let workspace = Workspace(workdir.into_path());
+        let workspace = Workspace(workdir.keep());
         assert!(workspace.init_if_missing(false, true).unwrap());
         // workspace is already setup so this returns false
         assert!(!workspace.init_if_missing(false, true).unwrap());
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     pub fn test_workspace_init_lfs() {
         let workdir = tempdir().unwrap();
-        let workspace = Workspace(workdir.into_path());
+        let workspace = Workspace(workdir.keep());
         assert!(workspace.init_if_missing(true, true).unwrap());
         // workspace is already setup so this returns false
         assert!(!workspace.init_if_missing(true, true).unwrap());

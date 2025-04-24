@@ -136,10 +136,7 @@ pub async fn handler(
     let mut stdin = child.stdin.take().unwrap();
 
     // read request body and forward to stdin
-    let mut body = StreamReader::new(
-        body.into_data_stream()
-            .map_err(|e| std::io::Error::new(ErrorKind::Other, e)),
-    );
+    let mut body = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
 
     let n_bytes = tokio::io::copy_buf(&mut body, &mut stdin)
         .await
