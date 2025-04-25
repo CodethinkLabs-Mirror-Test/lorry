@@ -1182,9 +1182,9 @@ dependencies = [
 
 [[package]]
 name = "gitlab"
-version = "0.1702.0"
+version = "0.1708.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5250a07eb70a72e25c82d6fdbe7aa7db8900572c28648b9f4d7d0e89fa7778e"
+checksum = "4d5a4a677882478a86e42227f1b593a379ed13f44f6f1bc407e4c2c67b53515f"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

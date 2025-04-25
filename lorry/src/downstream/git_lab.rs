@@ -443,12 +443,16 @@ impl GitLabDownstream {
                 tracing::debug!("Group {} was found!", &g.full_path);
                 Ok(g)
             }
-            // Used to check for ApiError::GitlabService, but that was failing in testing.
-            // TODO: "group not found" error exists for multiple enum variants, so we
-            // are behaving as if all gitlab::api::ApiError::Gitlab mean the group was not found.
             Err(e) => match e {
                 // If group does not exist create new group
-                gitlab::api::ApiError::Gitlab { msg: _ } => {
+                gitlab::api::ApiError::GitlabWithStatus {
+                    msg: _,
+                    status: axum::http::StatusCode::NOT_FOUND,
+                }
+                | gitlab::api::ApiError::GitlabService {
+                    status: axum::http::StatusCode::NOT_FOUND,
+                    data: _,
+                } => {
                     tracing::debug!("trying to create group {group_path}...");
                     let new_group: Group = {
                         let mut b = gitlab::api::groups::CreateGroup::builder();
