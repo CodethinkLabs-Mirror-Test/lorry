@@ -8,7 +8,7 @@ use crate::{
     download::download_file,
     lorry_specs::{MultipleRawFiles, RawFileURLMapping},
 };
-use relative_path::{Component, RelativePathBuf};
+use relative_path::{Component, RelativePath, RelativePathBuf};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::{Debug, Display};
@@ -107,7 +107,6 @@ impl Debug for FileTree {
 /// FileTrees is considered equal when both trees contain the same files based
 /// on name only.
 ///
-/// TODO: We need to implement SHA verification here as well
 impl PartialEq for FileTree {
     fn eq(&self, other: &Self) -> bool {
         if self.0.len() != other.0.len() {
@@ -234,6 +233,48 @@ impl FileTree {
     }
 }
 
+/// Cleans up empty directories for a raw file mirror if it is no longer
+/// described in the configuration.
+async fn delete_empty_directories(
+    relative_path: Option<&RelativePath>,
+    work_dir: &Path,
+) -> Result<(), Error> {
+    // Raw-file is in workd raw-file root directory
+    if relative_path.is_some_and(|p| p.as_str().is_empty()) {
+        return Ok(());
+    }
+    let mut path = relative_path;
+    while let Some(dir_to_remove) = path {
+        let absolute_path = dir_to_remove.to_path(work_dir);
+        if std::fs::read_dir(&absolute_path)?.next().is_none() {
+            tracing::debug!("Removing directory: {:?}", absolute_path);
+            tokio::fs::remove_dir(&absolute_path).await?
+        } else {
+            tracing::debug!("Directory is not empty: Exiting cleanup");
+            break;
+        }
+        path = dir_to_remove.parent().filter(|p| !p.as_str().is_empty());
+    }
+    Ok(())
+}
+
+/// Compare a file on disk to a remote file using SHA256 sums.
+fn file_entries_match(metadata: &FileEntry, remote: &FileEntry) -> bool {
+    match (metadata, remote) {
+        (FileEntry::Metadata((_, sha)), FileEntry::Remote((_, remote_sha))) => {
+            if remote_sha.as_ref() == Some(sha) {
+                return true;
+            }
+            tracing::debug!("File: {}, {:?} != {:?}", sha.0, sha, remote_sha);
+            false
+        }
+        _ => {
+            tracing::error!("Unimplemented cmp direction for file entries");
+            false
+        }
+    }
+}
+
 /// Importer is used to download raw files from various places on the
 /// internet and import them into a directory which is tracked with Git LFS.
 pub struct Importer(pub MultipleRawFiles);
@@ -252,7 +293,9 @@ impl Importer {
     /// FIXME: This operation is single threaded and one slow host will cause
     /// the entire operation to hang.
     ///
-    /// NOTE: Empty directories are ignored since they're ignored in Git.
+    /// NOTE: Lorry 2.5 adds empty directory deletion to importer.rs to ensure
+    /// that disk matches the exact desired state.
+    /// See: https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/188
     pub async fn ensure(self, work_dir: &Path, args: &Arguments) -> Result<bool, Error> {
         let current_tree = FileTree::from_path(work_dir)?;
         tracing::debug!("Current local file tree: {:?}", current_tree);
@@ -267,38 +310,34 @@ impl Importer {
                 tracing::debug!("Ignoring file: {:?}", relative_path);
                 continue;
             };
-            match entry {
-                FileEntry::Metadata(metadata) => {
-                    let absolute_path = relative_path.to_path(work_dir);
-                    if let Some(desired_entry) = desired_tree.0.get(&relative_path) {
-                        match desired_entry {
-                            FileEntry::Metadata(_) => unreachable!(),
-                            FileEntry::Remote(desired_remote_entry) => {
-                                if let Some(desired_sha) = &desired_remote_entry.1 {
-                                    if metadata.1 != *desired_sha {
-                                        tracing::debug!(
-                                            "Removing file {} because it has differing sha256sum values:\n{:?} != {:?}", 
-                                            metadata.1.0, metadata.1, desired_sha);
-                                        tokio::fs::remove_file(absolute_path).await?;
-                                        modified = true;
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        tracing::debug!("Removing file: {:?}", absolute_path);
+            let absolute_path = relative_path.to_path(work_dir);
+            if let Some(desired_entry) = desired_tree.0.get(&relative_path) {
+                if !file_entries_match(&entry, desired_entry) {
+                    tracing::debug!("Removing file because it has differing sha256sum values",);
+                    tokio::fs::remove_file(absolute_path).await?;
+                    delete_empty_directories(relative_path.parent(), work_dir).await?;
+                    modified = true;
+                }
+            // Path does not exist in desired state, remove from disk
+            } else {
+                tracing::debug!("Removing file: {:?}", absolute_path);
+                match entry {
+                    FileEntry::Metadata(metadata) => {
                         if metadata.0.is_file() || metadata.0.is_symlink() {
-                            tokio::fs::remove_file(absolute_path).await?;
+                            tokio::fs::remove_file(&absolute_path).await?;
                             modified = true;
                         } else if metadata.0.is_dir() {
                             // directories not considered
                         }
                     }
+                    FileEntry::Remote(_) => unreachable!(),
                 }
-                FileEntry::Remote(_) => unreachable!(),
+                // Clean up empty directory
+                delete_empty_directories(relative_path.parent(), work_dir).await?;
             }
         }
 
+        // Populate disk to match desired filesystem
         for (relative_path, entry) in &desired_tree.0 {
             match entry {
                 FileEntry::Metadata(_) => unreachable!(),
@@ -783,5 +822,73 @@ mod tests {
         println!("Desired:\n{:?}", desired_tree);
 
         assert!(fs_tree == desired_tree);
+    }
+
+    /// Edge case where the path of a raw file mirror is originally some
+    /// ".../test.tar.bz/test.tar.bz" into -> ".../test.tar.bz".
+    ///
+    /// Test for empty directory deletion.
+    #[tokio::test]
+    pub async fn test_importer_directory_becomes_file() {
+        let mut server = Server::new_async().await;
+        let _ = server
+            .mock("GET", "/content-1.txt")
+            .with_body("content-1")
+            .with_status(200)
+            .create_async()
+            .await;
+        let work_dir = tempdir().unwrap();
+        let importer_args = &Arguments {
+            working_area: work_dir.path().to_path_buf(),
+            check_ssl_certificates: false,
+            ..Default::default()
+        };
+        // Create importer to ensure the directory
+        // "test/content-1.txt/content-1.txt" is created.
+        let importer = Importer(MultipleRawFiles {
+            urls: vec![RawFileURLMapping {
+                destination: RelativePathBuf::from_path(Path::new(
+                    "test/content-1.txt/content-1.txt",
+                ))
+                .unwrap(),
+                url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
+                sha256sum: Some(
+                    "1ef0ae7bbe4ce6c99ab744fe8c27582178d69c660538ef6a4b201cf5a944e17a".to_string(),
+                ),
+            }],
+            ..Default::default()
+        });
+        importer
+            .ensure(work_dir.path(), importer_args)
+            .await
+            .unwrap();
+
+        assert!(work_dir
+            .path()
+            .join("test/content-1.txt/content-1.txt")
+            .exists());
+
+        // Create new importer with new file path "test/content-1.txt"
+        let importer = Importer(MultipleRawFiles {
+            urls: vec![RawFileURLMapping {
+                destination: RelativePathBuf::from_path(Path::new("test/content-1.txt")).unwrap(),
+                url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
+                sha256sum: Some(
+                    "1ef0ae7bbe4ce6c99ab744fe8c27582178d69c660538ef6a4b201cf5a944e17a".to_string(),
+                ),
+            }],
+            ..Default::default()
+        });
+        importer
+            .ensure(work_dir.path(), importer_args)
+            .await
+            .unwrap();
+
+        // Test that directory is removed and recreated
+        assert!(work_dir.path().join("test/content-1.txt").is_file());
+        assert!(!work_dir
+            .path()
+            .join("test/content-1.txt/content-1.txt")
+            .exists())
     }
 }
