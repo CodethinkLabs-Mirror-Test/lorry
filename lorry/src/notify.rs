@@ -97,7 +97,6 @@ pub struct Builder {
     pub from_address: String,
     pub lorry_url_base: String,
     pub alert_groups: Vec<(String, String)>,
-    pub alert_threshold: Option<u32>,
 }
 
 impl Builder {
@@ -132,11 +131,6 @@ impl Builder {
         self
     }
 
-    pub fn alert_threshold(mut self, threshold: u32) -> Self {
-        self.alert_threshold = Some(threshold);
-        self
-    }
-
     /// Domain part of the address from which Lorry sends e-mails, i.e.
     /// lorry@<domain_name>
     #[allow(clippy::wrong_self_convention)]
@@ -164,7 +158,6 @@ impl Builder {
             transport: builder.build(),
             mail_from: mail_from.into(),
             matcher,
-            alert_threshold: self.alert_threshold.unwrap_or(3),
         })
     }
 }
@@ -175,7 +168,6 @@ pub struct Notifier {
     transport: SmtpTransport,
     mail_from: Mailbox,
     matcher: RecipientMatcher,
-    alert_threshold: u32,
 }
 
 impl Notifier {
@@ -251,7 +243,7 @@ impl DbNotifier {
         let mut ticker = tokio::time::interval(Duration::from_secs(60));
         loop {
             ticker.tick().await;
-            let notifications = self.0.read_notifications(self.1.alert_threshold).await?;
+            let notifications = self.0.read_notifications().await?;
             for notification in notifications.iter() {
                 match self
                     .1

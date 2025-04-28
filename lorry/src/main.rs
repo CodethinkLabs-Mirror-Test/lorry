@@ -50,7 +50,9 @@
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use clap::{arg, Parser};
-use config::{load_raw, Downstream as DownstreamConfig, DEFAULT_INSECURE_HTTP};
+use config::{
+    load_raw, Downstream as DownstreamConfig, DEFAULT_ALERT_THRESHOLD, DEFAULT_INSECURE_HTTP,
+};
 use config::{verify_cfg, Configuration};
 use downstream::git_lab::GitLabDownstream;
 use downstream::local::LocalDownstream;
@@ -550,6 +552,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     if let Some(smtp_config) = config.smtp {
+        db.write_notification_threshold(
+            smtp_config
+                .alert_threshold
+                .unwrap_or(DEFAULT_ALERT_THRESHOLD)
+                .into(),
+        )
+        .await
+        .expect("Unable to write notification threshold");
+
         let mut notifier = Notifier::builder()
             .endpoint(&smtp_config.endpoint)
             .tls(smtp_config.tls_config())
@@ -566,9 +577,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         if let Some(username) = smtp_config.username {
             notifier = notifier.credentials(&username, &smtp_config.password.unwrap());
-        }
-        if let Some(threshold) = config.alert_threshold {
-            notifier = notifier.alert_threshold(threshold);
         }
         let notifier = notifier.build()?;
         let notifier = DbNotifier(db.clone(), notifier);

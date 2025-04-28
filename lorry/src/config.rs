@@ -21,6 +21,7 @@ const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
 const DEFAULT_CONFIG_CONNECTION_TIMEOUT: &str = "PT5S";
 const DEFAULT_CONFIG_REMOTE_BRANCH: &str = "main";
 pub const DEFAULT_INSECURE_HTTP: bool = false;
+pub const DEFAULT_ALERT_THRESHOLD: u32 = 3;
 
 /// A configuration related error
 #[derive(Error, Debug)]
@@ -147,6 +148,7 @@ pub struct Smtp {
     pub from_address: String,
     /// Url used in construction of links sent in e-mail notifications
     pub base_url: Option<String>,
+    pub alert_threshold: Option<u32>,
 }
 
 impl Smtp {
@@ -361,7 +363,6 @@ pub struct Configuration {
 
     pub smtp: Option<Smtp>,
     pub alert_groups: Option<Vec<AlertGroup>>,
-    pub alert_threshold: Option<u32>,
     pub http_version: HttpVersion,
 
     /// Source to load Lorry configuration from, either a directory or a git
@@ -405,7 +406,6 @@ impl Default for Configuration {
             confgit_connection_timeout_secs: None,
             smtp: None,
             alert_groups: None,
-            alert_threshold: None,
             http_version: HttpVersion::V1,
         }
     }
