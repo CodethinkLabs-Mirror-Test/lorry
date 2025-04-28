@@ -107,7 +107,6 @@ impl Debug for FileTree {
 /// FileTrees is considered equal when both trees contain the same files based
 /// on name only.
 ///
-/// TODO: We need to implement SHA verification here as well
 impl PartialEq for FileTree {
     fn eq(&self, other: &Self) -> bool {
         if self.0.len() != other.0.len() {
@@ -234,6 +233,23 @@ impl FileTree {
     }
 }
 
+/// Compare a file on disk to a remote file using SHA256 sums.
+fn cmp_file_entries(metadata: &FileEntry, remote: &FileEntry) -> bool {
+    match (metadata, remote) {
+        (FileEntry::Metadata((_, sha)), FileEntry::Remote((_, remote_sha))) => {
+            if remote_sha.as_ref() == Some(sha) {
+                return true;
+            }
+            tracing::debug!("File: {}, {:?} != {:?}", sha.0, sha, remote_sha);
+            false
+        }
+        _ => {
+            tracing::error!("Unimplemented cmp direction for file entries");
+            false
+        }
+    }
+}
+
 /// Importer is used to download raw files from various places on the
 /// internet and import them into a directory which is tracked with Git LFS.
 pub struct Importer(pub MultipleRawFiles);
@@ -252,7 +268,9 @@ impl Importer {
     /// FIXME: This operation is single threaded and one slow host will cause
     /// the entire operation to hang.
     ///
-    /// NOTE: Empty directories are ignored since they're ignored in Git.
+    /// NOTE: Lorry 2.5 adds empty directory deletion to importer.rs to ensure
+    /// that disk matches the exact desired state.
+    /// See: https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/188
     pub async fn ensure(self, work_dir: &Path, args: &Arguments) -> Result<bool, Error> {
         let current_tree = FileTree::from_path(work_dir)?;
         tracing::debug!("Current local file tree: {:?}", current_tree);
@@ -267,38 +285,32 @@ impl Importer {
                 tracing::debug!("Ignoring file: {:?}", relative_path);
                 continue;
             };
-            match entry {
-                FileEntry::Metadata(metadata) => {
-                    let absolute_path = relative_path.to_path(work_dir);
-                    if let Some(desired_entry) = desired_tree.0.get(&relative_path) {
-                        match desired_entry {
-                            FileEntry::Metadata(_) => unreachable!(),
-                            FileEntry::Remote(desired_remote_entry) => {
-                                if let Some(desired_sha) = &desired_remote_entry.1 {
-                                    if metadata.1 != *desired_sha {
-                                        tracing::debug!(
-                                            "Removing file {} because it has differing sha256sum values:\n{:?} != {:?}", 
-                                            metadata.1.0, metadata.1, desired_sha);
-                                        tokio::fs::remove_file(absolute_path).await?;
-                                        modified = true;
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        tracing::debug!("Removing file: {:?}", absolute_path);
+            let absolute_path = relative_path.to_path(work_dir);
+            if let Some(desired_entry) = desired_tree.0.get(&relative_path) {
+                if cmp_file_entries(&entry, desired_entry) {
+                    tracing::debug!("Removing file because it has differing sha256sum values",);
+                    tokio::fs::remove_file(absolute_path).await?;
+                    modified = true;
+                }
+            // Path does not exist in desired state, remove from disk
+            } else {
+                tracing::debug!("Removing file: {:?}", absolute_path);
+                match entry {
+                    FileEntry::Metadata(metadata) => {
                         if metadata.0.is_file() || metadata.0.is_symlink() {
-                            tokio::fs::remove_file(absolute_path).await?;
+                            tokio::fs::remove_file(&absolute_path).await?;
                             modified = true;
                         } else if metadata.0.is_dir() {
                             // directories not considered
                         }
                     }
+                    FileEntry::Remote(_) => unreachable!(),
                 }
-                FileEntry::Remote(_) => unreachable!(),
+                // Clean up empty directory
             }
         }
 
+        // Populate disk to match desired filesystem
         for (relative_path, entry) in &desired_tree.0 {
             match entry {
                 FileEntry::Metadata(_) => unreachable!(),
