@@ -204,6 +204,10 @@ pub enum ConfigSource {
         #[serde(rename = "connection-timeout")]
         #[serde(default = "ConfigSource::connection_timeout")]
         connection_timeout: Duration,
+        #[serde(rename = "confgit-token")]
+        confgit_token: Option<String>,
+        #[serde(rename = "confgit-token-file")]
+        confgit_token_file: Option<PathBuf>,
     },
 }
 
@@ -281,7 +285,6 @@ pub struct Configuration {
     // e.g. `127.0.0.1:9999`
     pub hostname: Option<String>,
 
-    /// Downstream type TODO: Add support for local downstream
     pub downstream: Downstream,
 
     pub visibility: Visibility,
@@ -300,9 +303,11 @@ pub struct Configuration {
     #[serde(rename = "gitlab-private-token-file")]
     pub gitlab_private_token_file: Option<PathBuf>,
 
+    #[deprecated]
     #[serde(rename = "gitlab-private-confgit-token")]
     pub gitlab_private_confgit_token: Option<String>,
 
+    #[deprecated]
     #[serde(rename = "gitlab-private-confgit-token-file")]
     pub gitlab_private_confgit_token_file: Option<PathBuf>,
 
@@ -414,16 +419,6 @@ impl Default for Configuration {
 // Parse the raw configuration and modify
 #[allow(deprecated)]
 pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
-    let gitlab_private_confgit_token = var("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN").ok();
-
-    if let Some(token) = gitlab_private_confgit_token {
-        cfg.gitlab_private_confgit_token = Some(token);
-    }
-
-    if let Some(token_file) = cfg.gitlab_private_confgit_token_file {
-        cfg.gitlab_private_confgit_token_file = Some(std::path::absolute(token_file.as_path())?);
-    }
-
     // Resolve the absolute path of the global git config file
     cfg.git_config_path = std::path::absolute(cfg.git_config_path.as_path())?;
 
@@ -513,7 +508,9 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             },
             gitlab_private_token_file: {
                 if let Some(gitlab_private_token_file) = &cfg.gitlab_private_token_file {
-                    tracing::warn!("gitlab-private-token is deprecated, use downstream instead");
+                    tracing::warn!(
+                        "gitlab-private-token-file is deprecated, use downstream instead"
+                    );
                     Some(std::path::absolute(gitlab_private_token_file.as_path())?)
                 } else {
                     // If token file is found, use as absolute path
@@ -550,34 +547,108 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         }
     };
 
-    // deprecated config checks
-    if let Some(configuration_directory) = &cfg.configuration_directory {
-        tracing::warn!("configuration-directory is deprecated, use source instead");
-        cfg.config_source = ConfigSource::Local {
-            path: configuration_directory.clone(),
-            update_period: cfg
-                .confgit_update_period
-                .unwrap_or(duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()),
+    cfg.config_source = match cfg.config_source {
+        ConfigSource::Local {
+            path,
+            update_period,
+        } => ConfigSource::Local {
+            path: {
+                if let Some(configuration_directory) = &cfg.configuration_directory {
+                    tracing::warn!(
+                        "configuration-directory is deprecated, use config-source instead"
+                    );
+                    configuration_directory.to_path_buf()
+                } else {
+                    path
+                }
+            },
+            update_period: {
+                if let Some(confgit_update_period) = &cfg.confgit_update_period {
+                    tracing::warn!(
+                        "confgit-update-period is deprecated, use config-source instead"
+                    );
+                    *confgit_update_period
+                } else {
+                    update_period
+                }
+            },
+        },
+        ConfigSource::Repository {
+            url,
+            branch,
+            update_period,
+            connection_timeout,
+            confgit_token,
+            confgit_token_file,
+        } => {
+            ConfigSource::Repository {
+                url: {
+                    if let Some(confgit_url) = &cfg.confgit_url {
+                        tracing::warn!("confgit-url is deprecated, use config-source instead");
+                        confgit_url.to_string()
+                    } else {
+                        url
+                    }
+                },
+                branch: {
+                    if let Some(confgit_branch) = &cfg.confgit_branch {
+                        tracing::warn!("confgit-branch is deprecated, use config-source instead");
+                        confgit_branch.to_string()
+                    } else {
+                        branch
+                    }
+                },
+                update_period: {
+                    if let Some(confgit_update_period) = cfg.confgit_update_period {
+                        tracing::warn!(
+                            "confgit-update-period is deprecated, use config-source instead"
+                        );
+                        confgit_update_period
+                    } else {
+                        update_period
+                    }
+                },
+                connection_timeout: {
+                    if let Some(confgit_connection_timeout) = cfg.confgit_connection_timeout_secs {
+                        tracing::warn!("confgit-connection-timeout-secs is deprecated, use config-source instead");
+                        confgit_connection_timeout
+                    } else {
+                        connection_timeout
+                    }
+                },
+                confgit_token: {
+                    if let Some(gitlab_private_confgit_token) = &cfg.gitlab_private_confgit_token {
+                        tracing::warn!(
+                            "gitlab-private-confgit-token is deprecated, use config-source instead"
+                        );
+                        Some(gitlab_private_confgit_token.to_string())
+                    } else {
+                        let gitlab_private_confgit_token =
+                            var("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN").ok();
+                        if gitlab_private_confgit_token.is_some() {
+                            gitlab_private_confgit_token
+                        } else {
+                            confgit_token
+                        }
+                    }
+                },
+                confgit_token_file: {
+                    if let Some(gitlab_private_confgit_token_file) =
+                        &cfg.gitlab_private_confgit_token_file
+                    {
+                        tracing::warn!("gitlab-private-confgit-token-file is deprecated, use config-source instead");
+                        Some(std::path::absolute(
+                            gitlab_private_confgit_token_file.as_path(),
+                        )?)
+                    } else if let Some(token_file) = confgit_token_file {
+                        Some(std::path::absolute(token_file.as_path())?)
+                    } else {
+                        confgit_token_file
+                    }
+                },
+            }
         }
-    }
-
-    if let Some(confgit_url) = &cfg.confgit_url {
-        tracing::warn!("confgit-url is deprecated, use source instead");
-        cfg.config_source = ConfigSource::Repository {
-            url: confgit_url.to_string(),
-            branch: cfg
-                .confgit_branch
-                .as_ref()
-                .map(|branch| branch.to_string())
-                .unwrap_or(DEFAULT_CONFIG_REMOTE_BRANCH.to_string()),
-            update_period: cfg
-                .confgit_update_period
-                .unwrap_or(duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()),
-            connection_timeout: cfg
-                .confgit_connection_timeout_secs
-                .unwrap_or(duration(DEFAULT_CONFIG_CONNECTION_TIMEOUT).unwrap()),
-        };
-    }
+    };
 
     // downstream enum token checks
     match &cfg.downstream {
@@ -615,10 +686,13 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             // will be specified - confgit token is required.
             // TODO: Add a field on config-source to allow the user to specify
             // Insecure settings for specifically remote configuration files
-            if let ConfigSource::Repository { .. } = cfg.config_source {
-                if cfg.gitlab_private_confgit_token.is_none()
-                    && cfg.gitlab_private_confgit_token_file.is_none()
-                {
+            if let ConfigSource::Repository {
+                confgit_token,
+                confgit_token_file,
+                ..
+            } = &cfg.config_source
+            {
+                if confgit_token.is_none() && confgit_token_file.is_none() {
                     return Err(Error::RequiredValue(
             "gitlab-private-confgit-token or gitlab-private-confgit-token are not provided"
                 .to_string(),
@@ -670,7 +744,6 @@ mod tests {
             [downstream]
             kind = "gitlab"
             hostname = "http://localhost:9999"
-            gitlab-private-token = "super-secret-token"
             username = "oauth2"
             insecure-http = false
             private-token = "super-secret-token"
@@ -681,6 +754,7 @@ mod tests {
             branch = "hi/im/a/branch"
             update-period = "PT30H"
             connection-timeout = "PT5S"
+            confgit-token = "yet-another-token"
         "#;
 
         let raw_config = toml::from_str(config).unwrap();
@@ -697,11 +771,15 @@ mod tests {
                 branch,
                 update_period,
                 connection_timeout,
+                confgit_token,
+                confgit_token_file,
             } => {
                 assert_eq!(url, "/come/git/your/config".to_string());
                 assert_eq!(update_period, "PT30H".parse().unwrap());
                 assert_eq!(branch, "hi/im/a/branch".to_string());
                 assert_eq!(connection_timeout, "PT5S".parse().unwrap());
+                assert_eq!(confgit_token, Some("yet-another-token".to_string()));
+                assert_eq!(confgit_token_file, None);
             }
         }
 

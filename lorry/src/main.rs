@@ -220,6 +220,8 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
             branch,
             update_period: _,
             connection_timeout,
+            confgit_token,
+            confgit_token_file,
         } => {
             // TODO: Make this seperate from downstream configuration
             let parsed = Url::parse(url)?;
@@ -229,8 +231,8 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
             let workspace =
                 Workspace::new(config.working_area.as_path(), read_config::CONFGIT_DIR_NAME);
             workspace.init_if_missing(false, false)?;
-            let mut private_token = &config.gitlab_private_confgit_token;
-            let mut token_file = &config.gitlab_private_confgit_token_file;
+            let mut private_token = confgit_token;
+            let mut token_file = confgit_token_file;
 
             match &config.downstream {
                 DownstreamConfig::Gitlab {
@@ -482,6 +484,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             branch: _,
             connection_timeout: _,
             update_period,
+            confgit_token: _,
+            confgit_token_file: _,
         } => update_period,
     };
 
