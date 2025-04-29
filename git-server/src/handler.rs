@@ -1,5 +1,5 @@
 use std::{
-    io::{self, ErrorKind},
+    io::{self},
     path::Path,
     process::Stdio,
     str::FromStr,

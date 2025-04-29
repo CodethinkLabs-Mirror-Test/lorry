@@ -426,12 +426,12 @@ async fn push_to_mirror_server(
 /// Rough outline of the order of operations is:
 ///
 /// * Attempt to fetch repository data from the downstream into the working
-///     directory of the local mirror.
+///   directory of the local mirror.
 ///
 /// * Run git remote-ls on upstream to find a list of refs in the upstream.
 ///
 /// * Fetch the upstream repository on top of the working directory of the
-///     local mirror applying new updates.
+///   local mirror applying new updates.
 ///
 /// * Push the local mirror back into the downstream updating it with new refs.
 ///

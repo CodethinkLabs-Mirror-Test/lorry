@@ -790,7 +790,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(hostname, "http://localhost:9999");
-                assert_eq!(insecure, false);
+                assert!(!insecure);
                 assert_eq!(username, Some("oauth2".to_string()))
             }
             Downstream::Local { .. } => panic!("Wrong downstream"),
