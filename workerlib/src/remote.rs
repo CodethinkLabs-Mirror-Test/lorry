@@ -5,12 +5,13 @@ use url::Url;
 
 use crate::{
     execute::{execute, Error as ExecutionError},
+    get_head::GetHead,
     git_config::DEFAULT_GIT_BRANCH,
     ls_remote::LsRemote,
     workspace::Workspace,
 };
 
-/// An error occurred while fetching from the upstream repository
+/// An error occurred during a remote connection to the upstream repository
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("Error fetching with the Git binary: {0}")]
@@ -53,9 +54,6 @@ pub struct Remote<'a> {
 }
 
 impl Remote<'_> {
-    // TODO: add a function which opens a connection to the remote so that
-    // these functions can be run on the same open connection instance.
-
     async fn list_with_binary(&self, remote: &Url) -> Result<RemoteRefs, Error> {
         let (stdout, _) = execute(
             &LsRemote {
@@ -120,6 +118,24 @@ impl Remote<'_> {
         Ok(refs)
     }
 
+    async fn set_head_with_binary(&self, remote: &Url) -> Result<(), Error> {
+        let repository_path = self.workspace.repository_path();
+        let (stdout, _) = execute(
+            &GetHead {
+                url: remote,
+                config_path: self.git_config_path,
+            },
+            &repository_path,
+        )
+        .await?;
+        // Uses git2 for opening repository on disk
+        let head = GetHead::parse_output(&stdout)
+            .await
+            .unwrap_or(DEFAULT_GIT_BRANCH.to_string());
+        Repository::open_bare(repository_path.as_path()).and_then(|repo| repo.set_head(&head))?;
+        Ok(())
+    }
+
     async fn set_head_with_git2(&self, remote: &Url) -> Result<(), Error> {
         let repository_path = self.workspace.repository_path();
         let remote = remote.to_string();
@@ -156,12 +172,11 @@ impl Remote<'_> {
             .use_git_binary
             .is_some_and(|use_git_binary| use_git_binary)
         {
-            // TODO: Add a git binary implementation for setting the defualt
-            // branch of a workspace
-            Ok(())
+            self.set_head_with_binary(remote).await?;
         } else {
-            Ok(self.set_head_with_git2(remote).await?)
+            self.set_head_with_git2(remote).await?;
         }
+        Ok(())
     }
 }
 

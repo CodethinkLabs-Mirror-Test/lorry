@@ -5,6 +5,7 @@
 mod arguments;
 mod download;
 pub mod fetch;
+mod get_head;
 mod importer;
 pub mod local;
 mod ls_remote;
