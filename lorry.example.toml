@@ -166,7 +166,9 @@ n-threads = 1
 # # Base URL used to construct links to a Lorry instance which might be runnning
 # # from behind a reverse proxy. E.g.
 # # https://lorry.production.example.com/jobs/<jobid>
-# # If not specified it will be constructed from Lorry's hostname configuration.
+# # If not specified it will default to:
+# # Local downstream: constructed from your port configuration
+# # Gitlab downstream: constructed from your hostname configuration
 # base-url = "http://127.0.0.1:3000"
 # # MAIL FROM address used when sending SMTP notifications
 # from-address = "lorry@example.org"
