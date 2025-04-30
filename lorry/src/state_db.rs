@@ -799,9 +799,9 @@ FROM lorries
 LEFT JOIN jobs AS last_run ON last_run_job_id = last_run.id
 WHERE 
     (priority = 1 AND running_job IS NULL)
-    OR (last_run_job_id IS NULL AND running_job IS NULL)
+    OR (last_run_job_id IS NULL AND last_attempted = 0 AND running_job IS NULL)
     OR (
-        strftime('%s', 'now') - (MAX(last_run.ended, last_attempted)) > interval
+        strftime('%s', 'now') - (MAX(IFNULL(last_run.ended, 0), last_attempted)) > interval
         AND running_job IS NULL
     )
     -- Always allocate another job after a maintenance task has ran
@@ -815,7 +815,7 @@ ORDER BY
         ELSE 0
     END DESC,
     -- finally jobs that are ready are ran based on order of previous runs
-    last_run.ended ASC
+    (MAX(IFNULL(last_run.ended, 0), last_attempted)) ASC
 LIMIT 1
 "#
         )
