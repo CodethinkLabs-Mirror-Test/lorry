@@ -1,3 +1,7 @@
+//!
+//! Initialize a local repository
+//!
+
 use git2::{Repository, RepositoryInitOptions};
 use std::path::{Path, PathBuf};
 
@@ -9,21 +13,25 @@ pub(crate) enum PrepareLocalRepoError {
     Libgit2(#[from] git2::Error),
 }
 
-/// Helper struct for initializing a local repository using libgit2
-/// A repository on a local downstream is structured as:
-/// base-dir/group/subgroups/project/git-repository/<bare-git-repo>
+/// Helper struct for initializing a local repository
 ///
+/// A repository on a local downstream is structured as:
+/// <base-dir>/group/subgroups/project/git-repository/<git-repo>
 ///
 /// Raw files are not supported for local downstream/
 #[derive(Clone, Debug)]
 pub struct LocalRepositoryBuilder {
+    /// Path to the root directory of all mirrors stored locally
     pub base_dir: PathBuf,
+    /// Default branch of the repository
     pub head: String,
+    /// Description of the repository
     pub description: Option<String>,
 }
 
-/// Initialize a local git repository for local downstream
+// Initialize a local git repository for local downstream
 impl LocalRepositoryBuilder {
+    /// Local repository defaults
     pub fn new(base_dir: &Path) -> Self {
         LocalRepositoryBuilder {
             base_dir: base_dir.to_path_buf(),
@@ -31,6 +39,9 @@ impl LocalRepositoryBuilder {
             description: None,
         }
     }
+
+    /// Conditionally skips initialization if the repository already exists
+    /// on disk
     pub fn git_directory_is_initialized(&self, dir: &Path) -> bool {
         let test_paths = [
             dir.join("git-repository/HEAD"),
@@ -42,6 +53,7 @@ impl LocalRepositoryBuilder {
             .all(|file_path| std::fs::metadata(file_path.as_path()).is_ok())
     }
 
+    /// Set the default branch of a local repository
     pub fn head(mut self, head: Option<String>) -> Self {
         self.head = if let Some(head) = head {
             head
@@ -51,11 +63,16 @@ impl LocalRepositoryBuilder {
         self
     }
 
+    /// Set the description of a local repository
     pub fn description(mut self, description: Option<String>) -> Self {
         self.description = description;
         self
     }
 
+    /// Build the local repository and set the working directory
+    /// to the base directory specified in the configuration
+    ///
+    /// Tag the repository as managed by Lorry.
     #[tracing::instrument(name = "local::build", skip_all)]
     pub fn build(self, repo_path: &str) -> Result<(), git2::Error> {
         let dir = PathBuf::from(format!(

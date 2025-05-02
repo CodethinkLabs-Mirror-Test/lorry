@@ -33,7 +33,8 @@ pub enum FileDownloadError {
     InvalidStatusCode(u16),
 }
 
-/// Download the file from `url` to `file_destination`
+/// Download a raw file from the specified source and write to raw
+/// file location on disk
 #[tracing::instrument(name = "download_file", skip_all, fields(url = url.to_string()))]
 pub(crate) async fn download_file(
     file_destination: &Path,
@@ -47,7 +48,7 @@ pub(crate) async fn download_file(
             target: file_destination.to_path_buf(),
         }
     })?;
-    // Build the client
+    // Build client
     let client = reqwest::Client::builder()
         .user_agent(LORRY_VERSION_HEADER)
         .redirect(reqwest::redirect::Policy::limited(
@@ -57,7 +58,6 @@ pub(crate) async fn download_file(
         .referer(false)
         .build()
         .map_err(|e| FileDownloadError::CouldNotSetUpDownload { source: e })?;
-    // Use client for GET request
     let res = client
         .get(url.clone())
         .send()
@@ -92,8 +92,8 @@ pub(crate) async fn download_file(
     }.map(chrono::DateTime::<chrono::Utc>::from);
 
     tracing::info!("Writing contents to: {:?}", file_destination_as_string);
+    // We download potentially large raw files with lorry
     let mut stream = res.bytes_stream();
-    // Read chunks from stream and write to file asynchronously
     while let Some(chunk) = stream.next().await {
         match chunk {
             Ok(s) => {
@@ -105,8 +105,6 @@ pub(crate) async fn download_file(
             Err(e) => return Err(FileDownloadError::CouldNotSetUpDownload { source: e }),
         }
     }
-    // Flush the output stream to ensure all contents are written to disk
-    // Do we need sync_all here?
     file_to_write_to
         .flush()
         .await

@@ -13,16 +13,22 @@ pub enum Error {
     /// Program failed to open a subprocess.
     #[error("Unable to run subcommand {command}")]
     IO {
+        /// Command for subprocess
         command: String,
+        /// Error from building subprocess
         source: std::io::Error,
     },
 
     /// The subprocess ran to completion but returned a failure code.
     #[error("Command {command:?} failed with STDERR: {stderr}")]
     CommandError {
+        /// Executed subprocess
         command: String,
+        /// Exit status
         status: std::process::ExitStatus,
+        /// Stderr from executed command
         stderr: String,
+        /// Stdout from executed command
         stdout: String,
     },
 }
@@ -46,6 +52,8 @@ impl Error {
 
 /// Wrapper trait to generate commands for Lorry
 pub trait CommandBuilder {
+    /// Build the command for git processes and execute from the current
+    /// directory
     fn build(&self, current_dir: &Path) -> Command;
 }
 

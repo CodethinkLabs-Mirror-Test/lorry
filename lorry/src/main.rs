@@ -47,6 +47,8 @@
 //! also allows admins to reschedule & cancel jobs.
 //!
 
+#![deny(missing_docs)]
+
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use backoff::ExponentialBackoff;
@@ -300,7 +302,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }));
     }
 
-    // Validate the command line args, and gets stats about the selected config (or any errors)
+    // Validate a lorry confgit file and record stats
     // If Lorry is run to validate, exit the process after validation
     if let Some(validate_test_dir) = args.validate {
         let linter = crate::linter::Linter::new(&validate_test_dir);

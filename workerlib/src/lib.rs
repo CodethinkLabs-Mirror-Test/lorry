@@ -2,6 +2,8 @@
 //! This is the workerlib crate
 //!
 
+#![deny(missing_docs)]
+
 mod arguments;
 mod download;
 pub mod fetch;
@@ -43,7 +45,10 @@ pub use lorry_specs::LorrySpec;
 /// push operations on downstream.
 pub const LORRY_VERSION_HEADER: &str = concat!("Lorry-Version: ", env!("CARGO_PKG_VERSION"));
 
+/// Default branch if HEAD is missing or unresolvable from the target repository.
 pub const DEFAULT_BRANCH_NAME: &str = "main";
+
+/// Default ref is missing from the target repository.
 pub const DEFAULT_REF_NAME: &str = "refs/heads/main";
 
 /// Non-fatal error encountered when running a Lorry.
@@ -85,7 +90,9 @@ pub struct PushRefs(pub Vec<(String, String)>, pub Vec<(String, String)>);
 /// Contains the status of a single mirror operation
 #[derive(Default)]
 pub struct MirrorStatus {
+    /// Refs we have attempted to push to upstream.
     pub push_refs: PushRefs,
+    /// Warnings for display on Lorry's Web UI e.g. NoMatchingRefSpecs.
     pub warnings: Vec<Warning>,
 }
 
@@ -99,7 +106,10 @@ pub enum Error {
     /// Indicates that the job exceeded the time it was allocated in the
     /// Lorry configuration
     #[error("job exceeded the allocated timeout: {seconds}")]
-    TimeoutExceeded { seconds: u64 },
+    TimeoutExceeded {
+        /// Display elapsed time
+        seconds: u64,
+    },
 
     /// An error occurred that originated in the workspace module.
     #[error("Workspace Error: {0}")]
@@ -115,7 +125,10 @@ pub enum Error {
 
     /// Generic IO error
     #[error("IO Error")]
-    Io { command: String },
+    Io {
+        /// Display command
+        command: String,
+    },
     /// Tried to access a repository on the local filesystem as the downstream,
     /// but the given path is not a valid one.
     #[error(
@@ -134,16 +147,31 @@ pub enum Error {
     /// Indicates that 100% of the desired refs failed to push to the
     /// downstream.
     #[error("All ({n_attempted}) refspecs failed")]
-    AllRefspecsFailed { refs: PushRefs, n_attempted: i64 },
+    AllRefspecsFailed {
+        /// Display refs
+        refs: PushRefs,
+        /// Number of attempted refs
+        n_attempted: i64,
+    },
 
     /// Indicates some but not all of the desired refspecs were not able to
     /// be pushed downstream for some reason.
     #[error("{n_failed} refspecs failed")]
-    SomeRefspecsFailed { refs: PushRefs, n_failed: i64 },
+    SomeRefspecsFailed {
+        /// Refs pushed to upstream
+        refs: PushRefs,
+        /// Number of failed refs
+        n_failed: i64,
+    },
 
     /// Indicates a refspec was malformed
     #[error("Invalid Glob: {pattern} - {error}")]
-    InvalidGlobPattern { pattern: String, error: String },
+    InvalidGlobPattern {
+        /// Invalid pattern
+        pattern: String,
+        /// Reason for refspec malformity
+        error: String,
+    },
 
     /// An error related to raw-file management occurred.
     #[error("Raw File Related Error: {0}")]
@@ -159,7 +187,7 @@ pub enum Error {
     #[error("Cannot parse push output: {0}")]
     CannotParsePushOutput(String),
 
-    /// Indicates that the server requires Sha256sum values for all raw-files
+    /// Indicates that the server requires Sha256sum values for all aw-files
     /// but the file did not have one specified.
     #[error("Sha256sums are missing: \n{0}")]
     Sha256sumsNotSpecified(String),
@@ -168,9 +196,11 @@ pub enum Error {
     #[error("Invalid ignore pattern: {0}")]
     InvalidIgnorePattern(String),
 
+    /// Raw file mirrors are not supported
     #[error("Raw file mirror skipped: {0}")]
     RawFileNotSupported(String),
 
+    /// An operation has failed on a remote
     #[error("Remote failed: {0}")]
     Remote(#[from] remote::Error),
 }
@@ -202,6 +232,10 @@ impl Error {
     }
 }
 
+/// Fetch [PushRefs] from the result of a git push operation
+///
+/// If there are any failed refs, an error is recorded - otherwise return
+/// the push refs from the result of parsing stdout.
 fn get_refs(n_refs: usize, stdout: &str) -> Result<PushRefs, Error> {
     match crate::push::Push::parse_output(stdout) {
         Ok(results) => {
@@ -243,6 +277,20 @@ fn match_ref(pattern: &Pattern, input: &str) -> bool {
 
 /// Given all of the refs return a vec of those with some matches and a vec of
 /// any patterns that didn't result in any matches at all.
+///
+/// # Example
+/// ```yaml
+///
+/// ref-patterns:
+/// - 'ma*'
+/// - 'refs/tags/*'
+/// ignore-patterns:
+/// - 'refs/tags/*rc*
+/// ```
+///
+/// -> Parses the ignore-patterns and ref-patterns into globs
+/// * Matches refs against ignore patterns, removing all matching refs
+/// * Matches valid against ref-patterns and returns a vector of matching refs.
 fn parse_refs(
     refs: &[Ref],
     ref_patterns: Option<&[String]>,
@@ -328,6 +376,12 @@ fn parse_refs(
 
 /// Push a git based mirror to the downstream server
 ///
+/// * If the downstream host is local, the default branch is set to match the
+///   HEAD of the associated workspace.
+///
+/// * refs on `repository` are parsed against the Lorry spec - valid refs are
+///   then pushed to the Lorry mirror server.
+///
 /// TODO: Add option to use libgit2 for push in addition to pull on git mirrors.
 #[allow(deprecated)]
 async fn push_to_mirror_server(
@@ -339,6 +393,7 @@ async fn push_to_mirror_server(
 ) -> Result<MirrorStatus, Error> {
     tracing::debug!("Pushing {} to mirror at {:?}", lorry_name, &url_to_push_to);
 
+    // The workspace on disk that Lorry stores the result of fetch operation to
     let repository = Repository::open(active_repo.repository_path())?;
     // If we are pushing to a local downstream
     if url_to_push_to.scheme() == "file" {
@@ -419,8 +474,6 @@ async fn push_to_mirror_server(
 
 /// Attempt to mirror a repository from an upstream host into the configured
 /// downstream server.
-///
-/// NOTE: The only supported downstream configuration is currently Gitlab.
 ///
 /// Rough outline of the order of operations is:
 ///

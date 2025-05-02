@@ -25,9 +25,11 @@ pub const GITLAB_OAUTH_USER: &str = "oauth2";
 /// An error that occurred while access the global git configuration.
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
+    /// Could not serialize git configuration
     #[error("Git Configuration Invalid: {0}")]
     Git(#[from] GitError),
 
+    /// IO error
     #[error("IO Failure: {0}")]
     Io(#[from] IoError),
 }
@@ -85,6 +87,7 @@ impl Config {
         // Program responsible for reading the downstream oauth password
         cfg.set_str("core.askPass", &ask_pass_program.to_string_lossy())?;
 
+        // Workerlib access to git credentials
         if let Some(gitcredentials_path) = git_credentials_file {
             cfg.set_str(
                 "credential.helper",

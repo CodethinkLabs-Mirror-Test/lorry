@@ -1,3 +1,7 @@
+//!
+//! Interact with a remote git repository
+//!
+
 use std::path::Path;
 
 use git2::{Direction, Error as GitError, Repository};
@@ -54,6 +58,7 @@ pub struct Remote<'a> {
 }
 
 impl Remote<'_> {
+    /// List refs on a remote using git binary
     async fn list_with_binary(&self, remote: &Url) -> Result<RemoteRefs, Error> {
         let (stdout, _) = execute(
             &LsRemote {
@@ -66,6 +71,7 @@ impl Remote<'_> {
         Ok(LsRemote::parse_output(&stdout))
     }
 
+    /// List refs on a remote using libgit2
     async fn list_with_git2(&self, remote: &Url) -> Result<RemoteRefs, Error> {
         let repository_path = self.workspace.repository_path();
         let remote = remote.to_string();
@@ -118,6 +124,7 @@ impl Remote<'_> {
         Ok(refs)
     }
 
+    /// Set the default branch of a git repository using git binary
     async fn set_head_with_binary(&self, remote: &Url) -> Result<(), Error> {
         let repository_path = self.workspace.repository_path();
         let (stdout, _) = execute(
@@ -136,6 +143,7 @@ impl Remote<'_> {
         Ok(())
     }
 
+    /// Set the default branch of a git repository using libgit2
     async fn set_head_with_git2(&self, remote: &Url) -> Result<(), Error> {
         let repository_path = self.workspace.repository_path();
         let remote = remote.to_string();

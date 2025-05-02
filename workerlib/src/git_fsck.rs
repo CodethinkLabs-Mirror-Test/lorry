@@ -1,13 +1,18 @@
+//!
+//! Git Fsck
+//!
+
 use std::path::Path;
 
 use crate::execute::{Command, CommandBuilder};
 
 /// Git Fsck Validity Checking
 pub struct Fsck<'a> {
+    /// Path to Lorry's git config
     pub config_path: &'a Path,
-    // Enable the --connectivity-only flag for git-fsck
+    /// Enable the --connectivity-only flag for git-fsck
     pub connectivity_only: bool,
-    // Enable the --no-danglging flag for git-fsck
+    /// Enable the --no-danglging flag for git-fsck
     pub no_dangling: bool,
 }
 

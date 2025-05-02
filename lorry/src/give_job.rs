@@ -19,6 +19,7 @@ use crate::worker::JobResult;
 use async_trait::async_trait;
 use std::error::Error as StdError;
 
+/// Error occured during allocation of a job
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum JobGivingError {
     #[error("Database error occured for lorry {1} while issuing a job: {0}")]
@@ -33,7 +34,8 @@ pub struct DBRecorder(pub StateDatabase);
 
 #[async_trait]
 impl Recorder for DBRecorder {
-    /// Record the exit status (the [`JobResult`]) of a [`comms::Job`](crate::comms::Job).
+    /// Record the exit status (the [`JobResult`]) and warnings of a
+    /// [`comms::Job`](crate::comms::Job).
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>> {
         let mut exit_code: i32 = 0;
         let mut output: Option<String> = None;

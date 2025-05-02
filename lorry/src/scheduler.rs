@@ -57,6 +57,7 @@ pub enum SchedulerError {
     Timeout(#[from] Box<SendTimeoutError<Job>>),
 }
 
+/// Timing configuration for the Scheduler
 struct Timing {
     allocator_interval: Duration,
     config_reader_interval: Duration,
@@ -73,8 +74,19 @@ impl Default for Timing {
     }
 }
 
-// TODO: This can be reworked so that a CancellationToken is referenced to a
-// respective JoinHandle but for now I see no reason to add this
+/// Handles the shutdown of all running threads
+///  
+/// All components and workers have an associated cancellation token used to
+/// signal shutdown. Currently, components cannot be targetted for shutdown -
+/// all components must be shutdown simultaneously.
+///
+/// Components shutdown:
+///
+/// * Job Poller
+/// * Workers
+/// * DB recorder
+/// * Config reader
+/// * Scheduler
 pub struct ShutdownHandle {
     handles: Vec<JoinHandle<()>>,
     cancellation_tokens: Vec<CancellationToken>,
@@ -124,6 +136,7 @@ pub trait JobAllocator: Send + 'static {
     /// Create a new [`comms::Job`](crate::comms::Job) for the given lorry ([`LorryEntry`])
     async fn issue(&self, entry: &LorryEntry) -> Result<Job, Box<dyn StdError>>;
 
+    /// Remove all Lorry runs stored on DB
     async fn cleanup_db(&self) -> Result<(), Box<dyn StdError>>;
 }
 
@@ -138,12 +151,16 @@ where
     /// (amongst others)
     pub poller: Component<T>,
 
+    /// Polling interval
     pub interval: Duration,
 
     /// `tracker` is a [`Tracker`]
     pub tracker: Tracker,
 
+    /// Queue of jobs that are ready to be taken by workers
     pub queue: Queue<JobReady>,
+
+    /// Ensure that only one job allocation occurs at any given time
     pub db_lock: Arc<Mutex<()>>,
 }
 
@@ -229,6 +246,7 @@ where
 /// Responsible for saving job results into a persistent store like a database
 #[async_trait]
 pub trait Recorder: Send + 'static {
+    /// Record the result of a Lorry job run on a Worker
     async fn record(&self, result: &JobResult) -> Result<(), Box<dyn StdError>>;
 }
 
@@ -286,13 +304,17 @@ pub trait ConfigReader: Send + 'static {
     async fn read(&self) -> Result<(), ReadConfigError>;
 }
 
-/// Read the configuration at a specified interval
+/// Standalone component used to read the configuration at a specified interval
 pub struct IntervalConfigReader<T>
 where
     T: ConfigReader + Send + 'static,
 {
+    /// Component with trait to read configuration from source
     pub config_reader: Component<T>,
+    /// Interval between consecutive reads of configuration
     pub interval: Duration,
+    /// Ensure that reading the configuration does not happen at the same time
+    /// as another operation on the Worker
     pub db_lock: Arc<Mutex<()>>,
 }
 
@@ -300,6 +322,10 @@ impl<T> IntervalConfigReader<T>
 where
     T: ConfigReader + Send + 'static,
 {
+    /// Read the configuration and record any changes.
+    ///
+    /// This is launched as a standalone component rather than running on a
+    /// worker.
     #[tracing::instrument(name = "config", skip_all)]
     pub async fn read(&self) -> Result<(), SchedulerError> {
         let config_reader = self.config_reader.lock().await;
@@ -317,6 +343,7 @@ where
     }
 }
 
+/// Settings for threads
 struct Settings {
     threads: usize,
     local_queue_size: u16,
@@ -347,7 +374,7 @@ pub struct SchedulerBuilder {
 
 #[allow(dead_code)]
 impl SchedulerBuilder {
-    // Downstream server type
+    /// Downstream server type
     pub fn url_builder(mut self, url_builder: UrlBuilder) -> Self {
         self.url_builder = url_builder;
         self

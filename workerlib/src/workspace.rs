@@ -12,15 +12,17 @@ use git2::{Error as GitError, Repository, RepositoryInitOptions};
 /// Error encountered when initilizing a workspace
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
+    /// Error while setting up the workspace on disk
     #[error("Workspace Error (IO): {0}")]
     IOError(#[from] IOError),
 
+    /// Libgit2 error
     #[error("Workspace Error: Could not initialize repository: {0}")]
     GitError(#[from] GitError),
 }
 
 /// Initialize the internal Lorry workspace reponsible for holding mirror and
-/// other relavent data. Workspace also contains a few lightweight methods that
+/// other relevant data. Workspace also contains a few lightweight methods that
 /// can return data about an existing mirror.
 ///
 /// Directory structure:

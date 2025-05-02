@@ -50,9 +50,11 @@ impl CommandBuilder for FetchCommand<'_> {
 /// An error occurred while fetching from the upstream repository
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
+    /// Error fetching with git binary
     #[error("Error fetching with the Git binary: {0}")]
     Command(#[from] ExecutionError),
 
+    /// Error fetching with libgit2
     #[error("Error fetching with Libgit2: {0}")]
     Git(#[from] GitError),
 }
@@ -60,14 +62,14 @@ pub enum Error {
 /// Mirrors a git repo by pulling down the upstream. Depending on the
 /// configuration it will use libgit2 or the git binary
 pub struct Fetch<'a> {
+    /// The repository on disk to fetch into
     pub git_repo: &'a crate::workspace::Workspace,
-
-    // URL of the server being fetched from, must be a git compliant URL
+    /// URL of the server being fetched from, must be a git compliant URL
     pub target_url: &'a url::Url,
-
+    /// Whether to use git binary or libgit2 as the engine for fetch operations
     pub use_git_binary: Option<bool>,
+    /// The path to Lorry's git configuration
     pub git_config_path: &'a Path,
-
     /// Refs to pull from
     pub refs: Option<&'a [Ref]>,
 }
@@ -119,6 +121,10 @@ impl Fetch<'_> {
         Ok(())
     }
 
+    /// Fetch refs and git objects from a target repository
+    ///
+    /// Switches the engine used for fetch operations depending on arguments.
+    /// Git binary | Libgit2
     pub async fn fetch(&self) -> Result<(), Error> {
         if self
             .use_git_binary

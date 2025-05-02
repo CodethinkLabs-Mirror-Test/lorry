@@ -10,9 +10,13 @@ use workerlib::MirrorStatus;
 
 /// Params passed into the runner
 pub struct Params<'a> {
+    /// Path to create Lorry workspace on disk
     pub working_area: &'a Path,
+    /// Lorry to run
     pub job: &'a Job,
+    /// The target repository to mirror
     pub target_url: &'a Url,
+    /// Settings for mirroring operations
     pub mirror_settings: &'a workerlib::Arguments,
 }
 

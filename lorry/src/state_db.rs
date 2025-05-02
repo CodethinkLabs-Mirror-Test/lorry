@@ -18,6 +18,7 @@ use std::ops::Deref;
 use std::str::FromStr;
 use workerlib::{PushRefs, Warning}; // FIXME: these abstractions leak
 
+/// SQLite database
 #[derive(Debug, Clone)]
 pub struct StateDatabase(SqlitePool);
 
@@ -42,6 +43,7 @@ pub mod models {
     use std::time::{SystemTime, UNIX_EPOCH};
     use workerlib::PushRefs;
 
+    /// Wrapper for time since unix epoch
     pub struct UnixTime(pub i64);
 
     /// Status of the lorry as seen by the scheduler
@@ -104,6 +106,7 @@ pub mod models {
     }
 
     impl JobStatus {
+        /// Determine job status for display from push refs
         pub fn from_push_refs(refs: &PushRefs) -> Self {
             if !refs.0.is_empty() && refs.1.is_empty() {
                 JobStatus::Successful

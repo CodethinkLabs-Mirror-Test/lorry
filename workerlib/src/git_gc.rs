@@ -1,3 +1,7 @@
+//!
+//! Git binary for git cleanup operations
+//!
+
 use std::path::Path;
 
 use crate::execute::{Command, CommandBuilder};
@@ -6,6 +10,7 @@ const DEFAULT_GC_EXPIRY: &str = "1d";
 
 /// Git Garbage Collection
 pub struct Gc<'a> {
+    /// Path to Lorry's git config
     pub config_path: &'a Path,
     /// Earliest date to prune temporary objects from
     pub prune_expiry_date: Option<&'a str>,
