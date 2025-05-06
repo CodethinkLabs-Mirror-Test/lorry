@@ -164,6 +164,12 @@ update-period = "PT1M"
 # connection-timeout = "PT5S"
 # Branch to checkout in your working directory
 # branch = "main"
+# A separate token that is used to access the remote configuration, will fall back
+# to the downstream token if not defined
+# confgit-token = "glpat-..."
+# or, alternatively, a file that contains a gitlab token, will fall back to the
+# token file in the downstream config
+# confgit-token-file = ".confgit-token"
 
 # To configure lorry using a local downstream these fields are required.
 # Raw-files are currently unsupported for local downstreams.
