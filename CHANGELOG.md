@@ -196,3 +196,17 @@ fixes that regression.
 
 b8bb375 Lorry 2.4.1 preparation
 1330da3 Fix confgit token override
+
+## 2.5.0 (2025-05-06)
+
+The notable changes in v2.5.0 are:
+- Empty directories are now cleaned up correctly when working with raw files.
+Previously, if was possible to "trick" lorry into considering a mirror successful
+if the last part of the path matches the filename. This has been fixed now.
+- Notification threshold fix. Notifications now work correctly.
+Keep in mind, that deploying this change will wipe all the current (likely broken)
+notification failure counts, which means that there will be issued a one-time notification
+for all broken mirrors after startup.
+- ls-remote and set-head git operation now can be performed via the git binary.
+- The confgit token (if set through confgit) should now be set via the `[config-source]`
+configuration block. The old `gitlab-private-confgit-token{-file}` works, but is deprecated.
