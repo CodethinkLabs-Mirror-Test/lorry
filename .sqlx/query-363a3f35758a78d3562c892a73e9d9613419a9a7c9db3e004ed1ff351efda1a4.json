@@ -13,7 +13,7 @@
       "Right": 4
     },
     "nullable": [
-      null
+      false
     ]
   },
   "hash": "363a3f35758a78d3562c892a73e9d9613419a9a7c9db3e004ed1ff351efda1a4"

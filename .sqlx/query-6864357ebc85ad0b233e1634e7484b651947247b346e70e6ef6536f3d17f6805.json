@@ -1,12 +1,12 @@
 {
   "db_name": "SQLite",
-  "query": "\nSELECT \n    jobs.id AS \"id!: i64\", \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    jobs.output,\n    jobs.kind,\n    COUNT(warnings.id) as warnings\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE path = ? \nGROUP BY jobs.id\nORDER BY jobs.id \nDESC LIMIT 1\n",
+  "query": "\nSELECT \n    jobs.id AS \"id!: i64\", \n    jobs.path, \n    jobs.started, \n    jobs.ended, \n    jobs.exit, \n    jobs.status,\n    jobs.output,\n    jobs.kind,\n    COUNT(warnings.id) as \"warnings: i64\"\nFROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id\nWHERE path = ? \nGROUP BY jobs.id\nORDER BY jobs.id \nDESC LIMIT 1\n",
   "describe": {
     "columns": [
       {
         "name": "id!: i64",
         "ordinal": 0,
-        "type_info": "Int64"
+        "type_info": "Integer"
       },
       {
         "name": "path",
@@ -16,17 +16,17 @@
       {
         "name": "started",
         "ordinal": 2,
-        "type_info": "Int64"
+        "type_info": "Integer"
       },
       {
         "name": "ended",
         "ordinal": 3,
-        "type_info": "Int64"
+        "type_info": "Integer"
       },
       {
         "name": "exit",
         "ordinal": 4,
-        "type_info": "Int64"
+        "type_info": "Integer"
       },
       {
         "name": "status",
@@ -44,9 +44,9 @@
         "type_info": "Text"
       },
       {
-        "name": "warnings",
+        "name": "warnings: i64",
         "ordinal": 8,
-        "type_info": "Int64"
+        "type_info": "Null"
       }
     ],
     "parameters": {
@@ -61,8 +61,8 @@
       false,
       true,
       false,
-      false
+      null
     ]
   },
-  "hash": "183d5b814d929bf5dcf50927a002b29a467a784400bc519f3af87cbcd76f5c8e"
+  "hash": "6864357ebc85ad0b233e1634e7484b651947247b346e70e6ef6536f3d17f6805"
 }
