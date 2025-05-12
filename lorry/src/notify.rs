@@ -54,7 +54,7 @@ pub enum Error {
     #[error("Cannot parse recipient address: {0}")]
     Address(#[from] lettre::address::AddressError),
     #[error("Bad regular expression: {0}")]
-    Regexp(#[from] fancy_regex::Error),
+    Regexp(#[from] Box<fancy_regex::Error>),
 }
 
 struct RecipientMatcher {
@@ -66,7 +66,7 @@ impl RecipientMatcher {
         Ok(RecipientMatcher {
             groups: groups.iter().try_fold(Vec::new(), |mut accm, group| {
                 let address = Address::from_str(&group.0)?;
-                let regex = Regex::new(&group.1)?;
+                let regex = Regex::new(&group.1).map_err(Box::new)?;
                 accm.push((regex, address));
                 Ok::<Vec<(Regex, Address)>, Error>(accm)
             })?,
