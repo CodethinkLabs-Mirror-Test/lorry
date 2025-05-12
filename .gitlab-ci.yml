@@ -44,7 +44,7 @@ cargo-clippy:
   stage: test
   image: $CI_IMAGE
   script:
-    - cargo clippy -- -Dwarnings
+    - cargo clippy --all-targets -- -Dwarnings
   needs: ["cargo-lint"]
   <<: *rules-all
 
