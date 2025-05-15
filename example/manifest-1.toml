@@ -1,0 +1,13 @@
+namespace = "gitlab.com/codethinklabs/lorry"
+
+[[entities]]
+kind = "GitRepository"
+name = "lorry2"
+url = "https://gitlab.com/CodethinkLabs/lorry/lorry2.git"
+ref_patterns = [
+    "ma*",
+    "refs/tags/*"
+]
+ignore_patterns = [
+    "refs/heads/ks/*"
+]

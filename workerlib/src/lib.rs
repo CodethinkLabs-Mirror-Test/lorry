@@ -2,8 +2,6 @@
 //! This is the workerlib crate
 //!
 
-#![deny(missing_docs)]
-
 mod arguments;
 mod download;
 pub mod fetch;
@@ -14,7 +12,7 @@ mod ls_remote;
 mod push;
 mod raw_files;
 pub mod redact;
-mod remote;
+pub mod remote;
 
 #[cfg(test)]
 mod test_server;
@@ -24,6 +22,7 @@ pub mod git_config;
 pub mod git_fsck;
 pub mod git_gc;
 pub mod lorry_specs;
+pub mod read_file;
 pub mod workspace;
 
 use crate::execute::{execute, Error as ExecutionError};
@@ -234,6 +233,7 @@ impl Error {
                     stderr: _,
                     stdout: _,
                 } => Some(status.code().unwrap_or(-1)),
+                ExecutionError::Libgit2(_) => None,
             },
             _ => None,
         }
@@ -466,6 +466,10 @@ async fn push_to_mirror_server(
                 stderr: _,
                 stdout,
             } => get_refs(refs.len(), &stdout),
+            ExecutionError::Libgit2(error) => {
+                tracing::warn!("Libgit2 operation failed: {:?}", error);
+                Err(Error::Libgit2Error(error))
+            }
         },
     }?;
 

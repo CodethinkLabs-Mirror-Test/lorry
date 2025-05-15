@@ -2,7 +2,7 @@
 //! Fetch git sources into a workspace
 //!
 
-use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError};
+use crate::execute::{execute, Command, CommandBuilder, Error as ExecutionError, GitOperation};
 use crate::redact::redact;
 use crate::remote::Ref;
 use git2::{Error as GitError, FetchOptions, FetchPrune, Repository};
@@ -44,6 +44,55 @@ impl CommandBuilder for FetchCommand<'_> {
 
         cmd.args(args);
         cmd
+    }
+}
+
+/// Fetch a remote with libgit2
+pub struct FetchOperation<'a> {
+    pub workspace: &'a crate::workspace::Workspace,
+    pub target_url: &'a url::Url,
+    pub ref_names: Option<&'a [Ref]>,
+}
+
+impl GitOperation for FetchOperation<'_> {
+    async fn execute(&self) -> Result<(), ExecutionError> {
+        let git_repository_path = self
+            .workspace
+            .repository_path()
+            .to_string_lossy()
+            .to_string();
+        let is_bare = self.workspace.is_bare();
+        let ref_names = if let Some(ref_names) = self.ref_names {
+            ref_names
+                .iter()
+                .map(|ref_name| ref_name.git_ref_spec())
+                .collect()
+        } else {
+            vec![String::from(ALL_HEADS), String::from(ALL_TAGS)]
+        };
+
+        let upstream_url = self.target_url.clone();
+
+        let handle = tokio::task::spawn_blocking(move || {
+            let repository = if is_bare {
+                Repository::open_bare(git_repository_path)?
+            } else {
+                Repository::open(git_repository_path)?
+            };
+            let mut remote = repository.remote_anonymous(upstream_url.as_str())?;
+            remote.fetch(
+                ref_names.as_slice(),
+                Some(
+                    FetchOptions::new()
+                        .prune(FetchPrune::On)
+                        .custom_headers(&[crate::LORRY_VERSION_HEADER]),
+                ),
+                None,
+            )?;
+            Ok::<(), ExecutionError>(())
+        });
+        handle.await.unwrap()?;
+        Ok(())
     }
 }
 
@@ -90,6 +139,7 @@ impl Fetch<'_> {
     }
 
     async fn fetch_with_libgit2(&self) -> Result<(), Error> {
+        // FIXME: Replace with GitOp executor above
         let git_repo_thread = self
             .git_repo
             .repository_path()

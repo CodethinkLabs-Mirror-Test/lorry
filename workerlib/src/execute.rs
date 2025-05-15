@@ -31,6 +31,10 @@ pub enum Error {
         /// Stdout from executed command
         stdout: String,
     },
+
+    /// Libgit2 Failure
+    #[error("Libgit2 Failure: {0}")]
+    Libgit2(#[from] git2::Error),
 }
 
 impl Error {
@@ -96,4 +100,10 @@ where
     } else {
         Ok((out.to_string(), err.to_string()))
     }
+}
+
+/// Wrapper around a Git operation similiar to CommandBuilder but using libgit2
+/// rather than depending on the Git binary. Note that this is not async.
+pub trait GitOperation {
+    fn execute(&self) -> impl std::future::Future<Output = Result<(), Error>> + Send;
 }

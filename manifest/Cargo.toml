@@ -1,0 +1,14 @@
+[package]
+name = "manifest"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = {workspace = true}
+url = {workspace = true}
+relative-path = {workspace = true}
+thiserror = {workspace = true}
+regex = "1.11.1"
+
+[features]
+default = []

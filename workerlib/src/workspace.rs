@@ -53,6 +53,11 @@ impl Workspace {
         self.0.join("raw-files")
     }
 
+    /// Check if the repository is initialized and if it is bare
+    pub fn is_bare(&self) -> bool {
+        self.git_directory_is_initialized(true)
+    }
+
     /// Configure LFS in the underlying Git repo. NOTE: The repository must
     /// already be initialized before running this.
     fn enable_lfs(&self) -> Result<(), Error> {

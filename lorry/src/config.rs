@@ -5,6 +5,8 @@
 use crate::downstream::Visibility;
 use iso8601::{duration, Duration};
 use lettre::transport::smtp::client::{Tls, TlsParameters};
+use manifest::namespace::Namespace;
+use manifest::Manifest;
 use serde::Deserialize;
 use serde_with::{serde_as, DisplayFromStr};
 use std::env::var;
@@ -16,6 +18,7 @@ use std::thread::available_parallelism;
 use thiserror::Error;
 use toml::de::Error as SerializationError;
 use tracing::Level;
+use url::Url;
 
 const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
 const DEFAULT_CONFIG_CONNECTION_TIMEOUT: &str = "PT5S";
@@ -421,7 +424,147 @@ impl Default for GitConfig {
     }
 }
 
+/// TokenSource is used to load a sensitive token value which can either come
+/// from an environment variable or from a file on disk.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind")]
+#[serde(rename_all = "kebab-case")]
+pub enum TokenSource {
+    Environment {
+        /// Name of the environment variable containing a secret token
+        name: String,
+    },
+    File {
+        /// Path to a file containing a secret token
+        path: PathBuf,
+    },
+}
+
+/// Authentication mechanism used when constructing HTTP URLs when cloning
+/// remote manifests.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind")]
+#[serde(rename_all = "kebab-case")]
+pub enum Authentication {
+    /// Basic authentication constructs a URL based on a username/password.
+    /// When using a Gitlab downstream this looks like
+    /// https://oauth2:$SECRET@gitlab.example.org
+    Basic {
+        username: String,
+        source: TokenSource,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind")]
+#[serde(rename_all = "kebab-case")]
+pub enum UrlSource {
+    /// Authenticate over HTTP possibly with basic authentication.
+    Http {
+        url: String,
+        authentication: Option<Authentication>,
+    },
+    /// Authenticate with the remote source over SSH, private key files are
+    /// expected to be generated and present on the server.s
+    #[allow(dead_code)] // TODO
+    Ssh {
+        hostname: String,
+        username: Option<String>,
+        port: Option<u16>,
+    },
+}
+
+impl UrlSource {
+    // FIXME move to helper lib / url_builder.rs
+    // FIXME errors
+    pub fn authenticated(&self) -> Url {
+        match self {
+            UrlSource::Http {
+                url,
+                authentication,
+            } => {
+                let mut parsed = Url::parse(url).unwrap();
+                match authentication {
+                    Some(Authentication::Basic { username, source }) => {
+                        parsed.set_username(username).unwrap();
+                        match source {
+                            TokenSource::Environment { name } => {
+                                let env_value = std::env::var_os(name).unwrap();
+                                parsed
+                                    .set_password(Some(
+                                        env_value.to_string_lossy().to_string().as_str(),
+                                    ))
+                                    .unwrap();
+                            }
+                            TokenSource::File { path } => {
+                                let password = std::fs::read_to_string(path.as_path()).unwrap();
+                                parsed.set_username(username).unwrap();
+                                parsed.set_password(Some(&password)).unwrap();
+                            }
+                        };
+                        parsed
+                    }
+                    None => parsed,
+                }
+            }
+            UrlSource::Ssh {
+                hostname: _,
+                username: _,
+                port: _,
+            } => unimplemented!(),
+        }
+    }
+}
+
 /// Root of Configuration for Lorry
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind")]
+#[serde(rename_all = "kebab-case")]
+pub enum ManifestSource {
+    /// Static configuration defined in the main Lorry config file
+    Static {
+        #[serde(default = "Namespace::default")]
+        namespace: Namespace,
+        manifest: Manifest,
+    },
+    /// Load a manifest configuration from a file
+    Local {
+        #[serde(default = "Namespace::default")]
+        namespace: Namespace,
+        /// Path to load configuration files from
+        path: PathBuf,
+    },
+    /// Load a manifest configuration from a remote repository
+    #[allow(dead_code)]
+    Repository {
+        #[serde(default = "Namespace::default")]
+        namespace: Namespace,
+        /// Remote URL to clone the remote Git repository from
+        url: UrlSource,
+        /// Git branch to checkout after updates
+        #[serde(default = "ConfigSource::branch")]
+        branch: String,
+        /// Path within the repository to load the manifest from
+        #[serde(default = "ManifestSource::default_file_path")]
+        file_path: String,
+        /// Frequency at which to poll the remote repository for changes
+        #[serde(rename = "update-period")]
+        #[serde(default = "ConfigSource::update_period")]
+        update_period: Duration,
+        /// The timeout period Lorry will attempt to connect to a remote
+        #[serde(rename = "connection-timeout")]
+        #[serde(default = "ConfigSource::connection_timeout")]
+        connection_timeout: Duration,
+    },
+}
+
+impl ManifestSource {
+    pub fn default_file_path() -> String {
+        "manifest.toml".to_string()
+    }
+}
+
+/// Settings for the creating the lorry controller server.
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -581,6 +724,9 @@ pub struct Configuration {
     /// Source to load Lorry configuration from, either a directory or a git
     /// repository.
     pub config_source: ConfigSource,
+
+    #[serde(rename = "manifests")]
+    pub manifests: Option<Vec<ManifestSource>>,
 }
 
 impl Default for Configuration {
@@ -620,6 +766,7 @@ impl Default for Configuration {
             smtp: None,
             alert_groups: None,
             http_version: HttpVersion::V1,
+            manifests: None,
         }
     }
 }

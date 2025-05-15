@@ -47,8 +47,6 @@
 //! also allows admins to reschedule & cancel jobs.
 //!
 
-#![deny(missing_docs)]
-
 use ansi_term::Colour::{Green, Red, Yellow};
 use axum::serve;
 use backoff::ExponentialBackoff;
@@ -82,6 +80,7 @@ mod executor;
 mod give_job;
 mod linter;
 mod logging;
+mod manifest;
 mod notify;
 mod read_config;
 mod scheduler;
@@ -126,6 +125,10 @@ struct ControllerCommandLineArguments {
     /// Validate a Lorry configuration file
     #[arg(long = "validate")]
     validate: Option<PathBuf>,
+
+    /// Enable experimental loading and verification of Lorry entity manifests
+    #[arg(long = "experimental-manifest-v1")]
+    manifest: Option<bool>,
 
     /// Allow duplicate mirrors and raw files in config validation
     #[arg(long = "allow-duplicates", default_value = "false")]
@@ -396,6 +399,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Err(err) => {
             panic!("failed to load controller config:\n{}", err);
         }
+    };
+
+    if args.manifest.is_some_and(|enabled| enabled) {
+        tracing::info!("Experimental manifest support enabled, loading configuration");
+        let manifests = config.manifests.unwrap_or(Vec::default());
+        let wrapper = crate::manifest::Wrapper {
+            sources: manifests.as_slice(),
+            working_dir: config.working_area.as_path(),
+        };
+        wrapper.dump().await?;
+        return Ok(());
     };
 
     let config_src = load_confgit_source(&config)?;

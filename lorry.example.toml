@@ -106,6 +106,18 @@ update-period = "PT1M"
 # This directory must exist.
 # base-dir = "./mirrors"
 
+# EntitySource(s) describe remote descriptors of blob "entities" used for
+# building software.
+[[entity-source]]
+name = "demo-local-source"
+# Schema refers to the manifest schema, v1 is the only known schema.
+schema = "v1"
+
+# kind = "directory"
+# Optional branch name
+# branch = "main"
+
+
 # If you are configuring Lorry to use a Gitlab downstream you should apply these
 [downstream]
 kind = "gitlab"
@@ -184,3 +196,47 @@ n-threads = 1
 # # Send notifications for all mirrors to fuu@example.org
 # recipient = "fuu@example.org"
 # pattern = ".*"
+
+# Manifests define remote configuration sources which describe entities needed
+# to build a peice of software. Lorry supports three flavours of configuration:
+#
+# Static - Manifest definition defined in this configuration file
+# Local - Manifest definitions loaded from local manifest files
+# Repository - Manifest definitions loaded from remote Git repositories
+
+[[manifests]]
+kind = "static"
+
+[manifests.manifest]
+namespace = "demo"
+
+[[manifests.manifest.entities]]
+kind = "RawFile"
+url = "https://lorry.software/images/lorry-tiny.png"
+digest = { kind = "Sha256Sum", value = "3a1a7d59eb62f8710a46d86faea9ab9600f948660aed33acd4846658def0ef83" }
+
+[[manifests.manifest.entities]]
+kind = "GitRepository"
+name = "lorry2"
+url = "https://gitlab.com/CodethinkLabs/lorry/lorry2.git"
+ref-patterns = ["ma*", "refs/tags/*"]
+ignore-patterns = ["refs/heads/ks/*"]
+
+# Local manifests, see ./example
+# [[manifests]]
+# kind = "local"
+# # name = "lorry-manifest-1"
+# path = "./example/manifest-1.toml"
+# 
+# [[manifests]]
+# kind = "local"
+# # name = "lorry-manifest-1"
+# path = "./example/manifest-2.toml"
+
+# remote - Manifests defined in remote Git repositories
+# [[manifests]]
+# kind = "repository"
+# 
+# [manifests.url]
+# kind = "http"
+# url = "https://gitlab.com/CodethinkLabs/lorry/manifest-example.git"

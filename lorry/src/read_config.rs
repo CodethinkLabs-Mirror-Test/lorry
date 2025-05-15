@@ -68,7 +68,7 @@ pub enum ReadConfigError {
 // TODO: A future optimization should replace git commands here with libgit2
 // since it has better security properties and cloning operations are cheap
 // for a confgit repository given it's limited size.
-mod commands {
+pub mod commands {
     use super::*;
 
     /// Fetch remote confgit
