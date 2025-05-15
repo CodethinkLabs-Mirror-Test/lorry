@@ -435,26 +435,22 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     }
 
     if let Some(smtp_config) = cfg.smtp.as_mut() {
-        match &cfg.downstream {
-            Downstream::Gitlab { hostname, .. } => {
-                if smtp_config.username.is_some() && smtp_config.password.is_none() {
-                    smtp_config.password = var("LORRY_SMTP_PASSWORD").ok();
-                }
-                if smtp_config.username.is_some() && smtp_config.password.is_none() {
-                    return Err(Error::RequiredValue(
-                        "SMTP password cannot be resolved".to_string(),
-                    ));
-                };
-                if smtp_config.base_url.is_none() {
+        if smtp_config.username.is_some() && smtp_config.password.is_none() {
+            smtp_config.password = var("LORRY_SMTP_PASSWORD").ok();
+        }
+        if smtp_config.username.is_some() && smtp_config.password.is_none() {
+            return Err(Error::RequiredValue(
+                "SMTP password cannot be resolved".to_string(),
+            ));
+        };
+        if smtp_config.base_url.is_none() {
+            match &cfg.downstream {
+                Downstream::Gitlab { hostname, .. } => {
                     smtp_config.base_url = Some(format!("http://{}", hostname))
                 }
-            }
-            // TODO: Enable support for smtp on local downstream.
-            // All the functionality is available, just delegating to 2.5
-            Downstream::Local { base_dir: _ } => {
-                return Err(Error::ConflictingValue(
-                    "Smtp notifications cannot be enabled with local downstream".to_string(),
-                ))
+                Downstream::Local { base_dir: _ } => {
+                    smtp_config.base_url = Some(format!("http://127.0.0.1:{}", cfg.port))
+                }
             }
         }
     }

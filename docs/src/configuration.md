@@ -46,7 +46,7 @@ The table below describes features available to each Lorry Downstream type:
 
 | Downstream | Git                  | Raw Files  | Remote Confgit      | SMTP                  |
 |------------|----------------------|------------|---------------------|-----------------------|
-| Local      | ✅                   | ❌         | ✅ Secure HTTP only | ❌ Planned for 2.5    | 
+| Local      | ✅                   | ❌         | ✅ Secure HTTP only | ✅                    | 
 | Gitlab     | ✅ LFS unsupported   | ✅         | ✅                  | ✅                    | 
 
 Downstream settings are configurable from the lorry controller.
@@ -240,7 +240,9 @@ n-threads = 1
 # # Base URL used to construct links to a Lorry instance which might be runnning
 # # from behind a reverse proxy. E.g.
 # # https://lorry.production.example.com/jobs/<jobid>
-# # If not specified it will be constructed from Lorry's hostname configuration.
+# # If not specified it will default to:
+# # Local downstream: constructed from your port configuration
+# # Gitlab downstream: constructed from your hostname configuration
 # base-url = "http://127.0.0.1:3000"
 # # MAIL FROM address used when sending SMTP notifications
 # from-address = "lorry@example.org"
