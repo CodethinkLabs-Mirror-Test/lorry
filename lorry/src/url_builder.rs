@@ -1,8 +1,7 @@
 //!
 //! Build URLs of targets
 //!
-
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use url::Url;
 use workerlib::redact;
@@ -36,6 +35,54 @@ impl TokenBuilder {
         }
     }
 }
+/// Url is ready to be built
+///
+/// Trait that provides a function to build the desired Url. Implemented for
+/// ConstructUrl so that it can be used dynamically in the Scheduler
+pub trait BuildUrl: Send + Sync + 'static {
+    fn build(&self, repository: &str) -> Result<Url, Error>;
+}
+
+/// Construct a Url for your chosen downstream
+///
+/// State can be one of Hostname and BaseDir depending on your desired Url
+/// scheme:
+/// - Hostname: HTTP/SSH
+/// - BaseDir: File
+///
+/// A build function is provided to consume configuration and construct
+/// a [`Url`].
+#[derive(Clone, Debug)]
+pub struct ConstructUrl<S> {
+    pub _inner: UrlInner,
+    pub state: S,
+}
+
+/// Configure [`ConstructUrl`] to build a Url using the HTTP/SSH scheme
+///
+/// Field takes a hostname.
+#[derive(Clone, Debug)]
+pub struct Hostname(pub String);
+
+/// Configure [`ConstructUrl`] to build a Url using the file scheme.
+///
+/// Field takes a base directory.
+#[derive(Clone, Debug)]
+pub struct BaseDir(PathBuf);
+
+/// Additional fields to configure the desired Url
+///
+/// The setters for this struct become available once ConstructUrl is
+/// configured for HTTP/SSH.
+#[derive(Default, Debug, Clone)]
+pub struct UrlInner {
+    pub username: Option<String>,
+    pub token_builder: TokenBuilder,
+    pub port: Option<u16>,
+    pub insecure: Option<bool>,
+}
+/// Entry point for constructing a [`ConstructUrl`]
+///
 /// URLBuilder constructs URLs for downstreams and remote lorry configurations
 /// with authentication data
 ///
@@ -54,78 +101,67 @@ impl TokenBuilder {
 /// ```
 ///
 /// -> `http://127.0.0.1:9999/oauth2:GPLAT.../`
-#[derive(Clone, Debug, Default)]
+/// Consumed to construct a [`ConstructUrl`]
+#[derive(Default, Debug, Clone)]
 pub struct UrlBuilder {
-    pub hostname: Option<String>,
-    pub base_dir: Option<String>,
-    pub username: Option<String>,
-    pub token_builder: TokenBuilder,
-    pub port: Option<u16>,
-    pub insecure: Option<bool>,
+    hostname: Option<String>,
+    base_dir: Option<PathBuf>,
 }
 
 impl UrlBuilder {
-    /// Hostname implies HTTP/SSH
-    pub fn hostname(mut self, hostname: &str) -> Self {
-        self.hostname = Some(hostname.to_string());
-        self
+    /// Create a new UrlBuilder
+    pub fn new() -> Self {
+        UrlBuilder::default()
+    }
+    /// Provide a hostname and configure [`ConstructUrl`] for HTTP/SSH
+    pub fn hostname(self, hostname: &str) -> ConstructUrl<Hostname> {
+        ConstructUrl {
+            _inner: UrlInner::default(),
+            state: Hostname(self.hostname.unwrap_or(hostname.to_string())),
+        }
     }
 
-    /// File url root directory
-    pub fn base_dir(mut self, base_dir: &str) -> Self {
-        self.base_dir = Some(base_dir.to_string());
-        self
+    /// Provide a base directory and configure [`ConstructUrl`] for File
+    pub fn base_dir(self, base_dir: &Path) -> ConstructUrl<BaseDir> {
+        ConstructUrl {
+            _inner: UrlInner::default(),
+            state: BaseDir(self.base_dir.unwrap_or(base_dir.to_path_buf())),
+        }
     }
+}
 
-    /// Username for basic authentication
-    pub fn username(mut self, username: Option<String>) -> Self {
-        self.username = username;
-        self
-    }
-
-    /// Gitlab private token
-    pub fn private_token(mut self, private_token: Option<String>) -> Self {
-        self.token_builder.private_token = private_token;
-        self
-    }
-
-    /// Gitlab token from a token file
-    pub fn token_file(mut self, token_file: Option<PathBuf>) -> Self {
-        self.token_builder.token_file = token_file;
-        self
-    }
-
-    /// Set the url port
-    pub fn port(mut self, port: Option<u16>) -> Self {
-        self.port = port;
-        self
-    }
-
-    /// HTTP/HTTPS
-    pub fn insecure(mut self, insecure: bool) -> Self {
-        self.insecure = if insecure { Some(true) } else { None };
-        self
-    }
-
+/// ConstructUrl has been configured for HTTP/SSH
+///
+/// [`UrlInner`] is configurable from functions in this impl.
+/// ConstructUrl<Hostname> infers `HTTP/SSH` from the specification of a token:
+/// - Token provided: HTTP
+/// - No token: SSH
+///
+/// This is to handle our use case in [`crate::load_confgit_source`] where a
+/// UrlBuilder is created from parsing a confgit.
+impl ConstructUrl<Hostname> {
     /// Build an HTTP Url
-    fn build_http(&self, token: &str, hostname: &str) -> Result<Url, Error> {
-        tracing::debug!("UrlBuilder is using HTTP");
+    fn build_http(&self, token: &str) -> Result<Url, Error> {
         let mut url = Url::parse(&format!(
             "{}://{}",
-            if self.insecure.is_some_and(|enabled| enabled) {
+            if self._inner.insecure.is_some_and(|enabled| enabled) {
                 "http"
             } else {
                 "https"
             },
-            hostname
+            self.state.0
         ))
         .map_err(|e| Error::CannotConstructUrl(redact::redact(&e.to_string())))?;
-        let username = self.username.clone().unwrap_or(String::from("oauth2"));
+        let username = self
+            ._inner
+            .username
+            .clone()
+            .unwrap_or(String::from("oauth2"));
         url.set_username(&username)
             .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
         url.set_password(Some(token))
             .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
-        if let Some(port) = self.port {
+        if let Some(port) = self._inner.port {
             url.set_port(Some(port))
                 .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
         };
@@ -133,66 +169,92 @@ impl UrlBuilder {
     }
 
     /// Build an SSH Url
-    fn build_ssh(&self, hostname: &str) -> Result<Url, Error> {
-        tracing::debug!("UrlBuilder is using SSH");
-        let mut url = Url::parse(&format!("ssh://git@{}", hostname))
-            .map_err(|e| Error::CannotConstructUrl(redact::redact(&e)))?;
-        if let Some(ref username) = self.username {
+    fn build_ssh(&self) -> Result<Url, Error> {
+        let mut url = Url::parse(&format!("ssh://git@{}", self.state.0))
+            .map_err(|e| Error::CannotConstructUrl(redact::redact(&e.to_string())))?;
+        if let Some(ref username) = self._inner.username {
             url.set_username(username)
                 .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
         }
-        if let Some(port) = self.port {
+        if let Some(port) = self._inner.port {
             url.set_port(Some(port))
                 .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
         };
         Ok(url)
     }
 
-    /// Build a file Url for local downstream
-    fn build_file(&self, base_dir: &str, repository: &str) -> Result<Url, Error> {
-        tracing::debug!("UrlBuilder is using FILE");
-        let path = PathBuf::from(format!("{}/{}/git-repository", base_dir, repository));
+    /// Set authority username
+    pub fn username(mut self, username: Option<String>) -> Self {
+        self._inner.username = username;
+        self
+    }
+
+    /// Set authority private token and set scheme to HTTP
+    pub fn private_token(mut self, private_token: Option<String>) -> Self {
+        self._inner.token_builder.private_token = private_token;
+        self
+    }
+
+    /// Read a file to obtain private token for authority and set scheme to HTTP
+    pub fn token_file(mut self, token_file: Option<PathBuf>) -> Self {
+        self._inner.token_builder.token_file = token_file;
+        self
+    }
+
+    /// Optional port
+    pub fn port(mut self, port: Option<u16>) -> Self {
+        self._inner.port = port;
+        self
+    }
+
+    /// Configure HTTP/HTTPS
+    pub fn insecure(mut self, insecure: bool) -> Self {
+        self._inner.insecure = if insecure { Some(true) } else { None };
+        self
+    }
+}
+
+/// Implement BuildUrl for both ConstructUrl configurations so that they can be
+/// dynamically used in the Scheduler.
+///
+/// HTTP/SSH
+impl BuildUrl for ConstructUrl<Hostname> {
+    fn build(&self, repository: &str) -> Result<Url, Error> {
+        tracing::info!("Building URL for {:?}", repository);
+        let token = self._inner.token_builder.build()?;
+        // if hostname is specified, build a url for a gitlab downstream
+        // having a token specified implies HTTP/HTTPS authentication
+        let url = if let Some(ref token) = token {
+            self.build_http(token)?
+        } else {
+            self.build_ssh()?
+        };
+        let repository = if repository.ends_with(".git") {
+            repository.to_string()
+        } else {
+            let mut repository = repository.to_string();
+            repository.push_str(".git");
+            repository
+        };
+        let url = url
+            .join(&repository)
+            .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+        Ok(url)
+    }
+}
+
+/// Build a url for a target file
+impl BuildUrl for ConstructUrl<BaseDir> {
+    fn build(&self, repository: &str) -> Result<Url, Error> {
+        tracing::info!("Building URL for {:?}", repository);
+        let path = PathBuf::from(format!(
+            "{}/{}/git-repository",
+            self.state.0.display(),
+            repository
+        ));
         let file_url = Url::from_file_path(&path)
             .map_err(|_| Error::CannotConstructUrl(path.display().to_string()))?;
         Ok(file_url)
-    }
-
-    /// Build a URL with needed authentication
-    #[tracing::instrument(name = "url", skip_all, fields(lorry = repository))]
-    pub fn build(&self, repository: &str) -> Result<Url, Error> {
-        tracing::info!("Building url for: {:?}", repository);
-        let token = self.token_builder.build()?;
-        // if hostname is specified, build a url for a gitlab downstream
-        if let Some(hostname) = &self.hostname {
-            // having a token specified implies HTTP/HTTPS authentication
-            let url = if let Some(ref token) = token {
-                self.build_http(token, hostname)?
-            } else {
-                self.build_ssh(hostname)?
-            };
-            let repository = if repository.ends_with(".git") {
-                repository.to_string()
-            } else {
-                let mut repository = repository.to_string();
-                repository.push_str(".git");
-                repository
-            };
-            let url = url
-                .join(&repository)
-                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
-            tracing::debug!(url = redact::redact(&url));
-            Ok(url)
-
-        // If base_dir is specified, build a url for a local downstream
-        } else if let Some(base_dir) = &self.base_dir {
-            let file = self.build_file(base_dir, repository)?;
-            tracing::debug!(file = file.to_string());
-            Ok(file)
-        } else {
-            Err(Error::CannotConstructUrl(String::from(
-                "Hostname or base_dir not specified",
-            )))
-        }
     }
 }
 
@@ -205,7 +267,7 @@ mod tests {
 
     #[test]
     fn url_builder_token() {
-        let mut builder = UrlBuilder::default()
+        let builder = UrlBuilder::new()
             .hostname("localhost")
             .private_token(Some("super-secret-token".to_string()))
             .port(Some(8080));
@@ -213,8 +275,12 @@ mod tests {
         assert!(
             target.to_string() == "https://oauth2:super-secret-token@localhost:8080/rsc/hello.git"
         );
+        let builder = UrlBuilder::new()
+            .hostname("localhost")
+            .private_token(Some("super-secret-token".to_string()))
+            .port(Some(8080))
+            .insecure(true);
         // disable https
-        builder.insecure = Some(true);
         let target = builder.build("rsc/hello").unwrap();
         assert!(
             target.to_string() == "http://oauth2:super-secret-token@localhost:8080/rsc/hello.git"
@@ -223,7 +289,7 @@ mod tests {
 
     #[test]
     fn url_builder_ssh() {
-        let builder = UrlBuilder::default().hostname("localhost").port(Some(2222));
+        let builder = UrlBuilder::new().hostname("localhost").port(Some(2222));
         let target = builder.build("rsc/hello").unwrap();
         assert!(target.to_string() == "ssh://git@localhost:2222/rsc/hello.git");
     }
@@ -245,7 +311,7 @@ mod tests {
             .write_all(b"token")
             .expect("Could not write to tempfile");
 
-        let builder = UrlBuilder::default()
+        let builder = UrlBuilder::new()
             .hostname("localhost")
             .insecure(true)
             .token_file(Some(tempfile_path))
@@ -256,13 +322,10 @@ mod tests {
 
     #[test]
     fn url_builder_file() {
-        let base_dir = "/foo/bar";
+        let base_dir = Path::new("/foo/bar");
         let repo = "lorry/lorry";
 
-        let target = UrlBuilder::default()
-            .base_dir(base_dir)
-            .build(repo)
-            .unwrap();
+        let target = UrlBuilder::new().base_dir(base_dir).build(repo).unwrap();
 
         assert!(target.to_string() == "file:///foo/bar/lorry/lorry/git-repository");
     }

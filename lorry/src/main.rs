@@ -72,7 +72,7 @@ use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Mutex;
 use tracing::Level;
 use url::Url;
-use url_builder::UrlBuilder;
+use url_builder::{BuildUrl, UrlBuilder};
 use workerlib::workspace::Workspace;
 
 mod comms;
@@ -266,13 +266,15 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
             Ok(ConfigSource::Remote {
                 repository_path: parsed.path().to_string(),
                 workspace,
-                builder: UrlBuilder::default()
-                    .hostname(hostname)
-                    .username(confgit_username)
-                    .port(parsed.port())
-                    .insecure(confgit_insecure)
-                    .private_token(private_token.clone())
-                    .token_file(token_file.clone()),
+                builder: Arc::new(
+                    UrlBuilder::new()
+                        .hostname(hostname)
+                        .username(confgit_username)
+                        .port(parsed.port())
+                        .insecure(confgit_insecure)
+                        .private_token(private_token.clone())
+                        .token_file(token_file.clone()),
+                ),
                 global_git_config: config.git_config.path.clone(),
                 branch_name: branch.to_string(),
                 connection_timeout: (*connection_timeout).into(),
@@ -509,22 +511,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
             tracing::info!("Launching standalone multi-threaded worker");
         };
 
-        let url_builder = match config.downstream {
+        let url_builder: Box<dyn BuildUrl> = match config.downstream {
             DownstreamConfig::Gitlab {
                 hostname,
                 username,
                 insecure,
                 gitlab_private_token,
                 gitlab_private_token_file,
-            } => UrlBuilder::default()
-                .hostname(&hostname)
-                .username(username)
-                .insecure(insecure)
-                .private_token(gitlab_private_token)
-                .token_file(gitlab_private_token_file),
-            DownstreamConfig::Local { base_dir } => {
-                UrlBuilder::default().base_dir(base_dir.to_str().unwrap())
-            }
+            } => Box::new(
+                UrlBuilder::new()
+                    .hostname(&hostname)
+                    .username(username)
+                    .insecure(insecure)
+                    .private_token(gitlab_private_token)
+                    .token_file(gitlab_private_token_file),
+            ),
+            DownstreamConfig::Local { base_dir } => Box::new(UrlBuilder::new().base_dir(&base_dir)),
         };
         // Build the scheduler
         let scheduler = scheduler::SchedulerBuilder::default()

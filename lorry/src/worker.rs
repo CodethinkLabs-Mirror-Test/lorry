@@ -13,7 +13,7 @@ use crate::comms::{Job, JobId};
 use crate::executor::{Executor, Params as ExecutorParams};
 use crate::scheduler::CHANNEL_TIMEOUT_MS;
 use crate::state_db::LorryEntry;
-use crate::url_builder::UrlBuilder;
+use crate::url_builder::BuildUrl;
 use std::error::Error as StdError;
 use std::sync::Arc;
 use std::time::Duration;
@@ -135,7 +135,7 @@ where
     pub mirror_settings: workerlib::Arguments,
 
     /// Used to construct URLs that pass into workerlib
-    pub url_builder: UrlBuilder,
+    pub url_builder: Arc<dyn BuildUrl>,
 
     /// Interval used to poll for jobs from the queue within the worker thread
     pub polling_interval: Duration,
@@ -314,6 +314,7 @@ mod tests {
     use crate::{
         comms::{JobExitStatus, LorryPath, TimeStamp},
         state_db::models::JobKind,
+        url_builder::UrlBuilder,
     };
     use async_trait::async_trait;
     use tokio::sync::mpsc::channel;
@@ -341,7 +342,7 @@ mod tests {
             thread_id: ThreadId(0),
             runner: Arc::new(Mutex::new(Box::new(NoopRunner {}))),
             polling_interval: Duration::from_millis(300),
-            url_builder: UrlBuilder::default().hostname("localhost"),
+            url_builder: Arc::new(UrlBuilder::new().hostname("localhost")),
             mirror_settings: workerlib::Arguments::default(),
             result_ch: result_tx,
         };

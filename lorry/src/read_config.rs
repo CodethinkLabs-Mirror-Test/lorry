@@ -5,7 +5,7 @@
 use crate::comms::{self, LorryPath};
 use crate::scheduler::ConfigReader;
 use crate::state_db::StateDatabase;
-use crate::url_builder::UrlBuilder;
+use crate::url_builder::BuildUrl;
 use async_trait::async_trait;
 use backoff::ExponentialBackoff;
 use serde::{Deserialize, Serialize};
@@ -238,9 +238,8 @@ pub enum ConfigSource {
         repository_path: String,
         /// Lorry working area
         workspace: Workspace,
-        /// Build url pointing to remote configuration
-        builder: UrlBuilder,
-        /// Path to git config
+        /// Build Url to remote configuration
+        builder: std::sync::Arc<dyn BuildUrl>,
         global_git_config: PathBuf,
         /// Branch on remote to pull configuration from
         branch_name: String,

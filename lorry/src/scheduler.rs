@@ -10,7 +10,7 @@ use crate::comms::Job;
 use crate::executor::Executor;
 use crate::read_config::ReadConfigError;
 use crate::state_db::LorryEntry;
-use crate::url_builder::UrlBuilder;
+use crate::url_builder::{BuildUrl, UrlBuilder};
 use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -365,18 +365,27 @@ impl Default for Settings {
 }
 
 /// Builder for [`Scheduler`]
-#[derive(Default)]
 pub struct SchedulerBuilder {
     settings: Settings,
     timing: Timing,
-    url_builder: UrlBuilder,
+    url_builder: Arc<dyn BuildUrl>,
+}
+
+impl Default for SchedulerBuilder {
+    fn default() -> Self {
+        Self {
+            settings: Settings::default(),
+            timing: Timing::default(),
+            url_builder: Arc::new(UrlBuilder::new().hostname("")),
+        }
+    }
 }
 
 #[allow(dead_code)]
 impl SchedulerBuilder {
-    /// Downstream server type
-    pub fn url_builder(mut self, url_builder: UrlBuilder) -> Self {
-        self.url_builder = url_builder;
+    // Downstream server type
+    pub fn url_builder(mut self, url_builder: Box<dyn BuildUrl>) -> Self {
+        self.url_builder = url_builder.into();
         self
     }
 
@@ -452,7 +461,7 @@ impl SchedulerBuilder {
                         thread_id: ThreadId(i),
                         runner: component(executor.clone()),
                         mirror_settings: arguments.clone(),
-                        url_builder: self.url_builder.clone(),
+                        url_builder: Arc::clone(&self.url_builder),
                         polling_interval: self.timing.worker_interval,
                         result_ch: result_tx.clone(),
                     },
@@ -736,7 +745,7 @@ mod tests {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
         let scheduler = SchedulerBuilder::default()
-            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .url_builder(Box::new(UrlBuilder::new().hostname("localhost")))
             .threads(1)
             .build(
                 &Arguments::default(),
@@ -762,7 +771,7 @@ mod tests {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
         let scheduler = SchedulerBuilder::default()
-            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .url_builder(Box::new(UrlBuilder::new().hostname("localhost")))
             .threads(3)
             .build(
                 &Arguments::default(),
@@ -788,7 +797,7 @@ mod tests {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
         let scheduler = SchedulerBuilder::default()
-            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .url_builder(Box::new(UrlBuilder::new().hostname("localhost")))
             .threads(3)
             .build(
                 &Arguments::default(),
@@ -819,7 +828,7 @@ mod tests {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
         let scheduler = SchedulerBuilder::default()
-            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .url_builder(Box::new(UrlBuilder::new().hostname("localhost")))
             .threads(2)
             .build(
                 &Arguments::default(),
@@ -850,7 +859,7 @@ mod tests {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
         let scheduler = SchedulerBuilder::default()
-            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .url_builder(Box::new(UrlBuilder::new().hostname("localhost")))
             .threads(3)
             .build(
                 &Arguments::default(),
@@ -880,7 +889,7 @@ mod tests {
         let (tx, mut rx) = channel::<(ThreadId, bool)>(1);
 
         let scheduler = SchedulerBuilder::default()
-            .url_builder(UrlBuilder::default().hostname("localhost"))
+            .url_builder(Box::new(UrlBuilder::new().hostname("localhost")))
             .threads(3)
             .build(
                 &Arguments::default(),
