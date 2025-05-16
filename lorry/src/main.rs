@@ -79,6 +79,7 @@ mod downstream;
 mod executor;
 mod give_job;
 mod linter;
+mod logging;
 mod notify;
 mod read_config;
 mod scheduler;
@@ -157,6 +158,7 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
 /// Initialize the configuration at start, if the configuration is not
 /// available it will crash the server immediately. Subsequent updates are
 /// handled by the ConfigPoller.
+#[tracing::instrument(name = "init_config", skip_all)]
 async fn init_config(config_src: &ConfigSource, db: &StateDatabase) -> Result<(), Box<dyn Error>> {
     let config_reader = DBConfigReader {
         db: db.clone(),
@@ -208,6 +210,7 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
 
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");
     shutdown_func.shutdown().await;
+    // Tracing guard dropped and flushed
 }
 
 /// Load Lorry's configuration either from a remote or local source
@@ -355,33 +358,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let config_path = args.config_file.unwrap_or("controller.conf".into());
 
     // Load up the TOML config
-    let raw_config = match load_raw(config_path.as_path()) {
+    let mut raw_config = match load_raw(config_path.as_path()) {
         Ok(raw_config) => raw_config,
         Err(err) => {
             panic!("Failed to deserialize config:\n{}", err);
         }
     };
+    // Initialize tracing
+    raw_config = config::validate_logging(raw_config)?;
 
-    // Setup tracing
-    let formatter = tracing_subscriber::fmt::format::debug_fn(|writer, field, value| {
-        let field_str = format!("{:?}", value);
-        write!(
-            writer,
-            "{}: {}",
-            field,
-            workerlib::redact::redact(&field_str)
-        )
-    });
-
-    tracing_subscriber::fmt()
-        .compact()
-        .with_line_number(true)
-        .with_level(true)
-        .with_thread_ids(true)
-        .fmt_fields(formatter)
-        .with_max_level(args.log_level.unwrap_or(raw_config.log_level))
-        .init();
-    tracing::info!("Logger initialized");
+    logging::init_logger(args.log_level.unwrap_or(raw_config.logging.level))?;
 
     // Parse and verify the configuration is valid
     //

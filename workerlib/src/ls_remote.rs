@@ -15,6 +15,7 @@ pub struct LsRemote<'a> {
 
 impl LsRemote<'_> {
     /// Parse the output of the git binary for `ls-remote`.
+    #[tracing::instrument(name = "ls_remote::parse_output", skip_all)]
     pub fn parse_output(output: &str) -> RemoteRefs {
         tracing::debug!("Parsing output {}", output);
         output.lines().fold(RemoteRefs(vec![]), |mut accm, line| {

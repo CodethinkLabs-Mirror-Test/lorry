@@ -86,8 +86,6 @@ working-area = "./workd"
 maximum-redirects = 1
 # Interval at which the remote confgit source will be updated
 # confgit-update-period = "PT2M"
-# Logging level 
-log-level = "INFO"
 
 # An optional path to a program which will return authentication credentials
 # for Git push operations.
@@ -143,6 +141,12 @@ namespace_depth = 4
 
 # The port that Lorry should listen to for incoming network connections on.
 port = 3000
+
+# Logging provides event-based diagnostics for Lorry.
+[logging]
+# Logging level
+# ERROR | WARN | INFO | DEBUG | TRACE
+level = "INFO"
 
 # ConfigSource is the location that Lorry loads configuration files from. It can
 # either be a remote git repository or a directory on your file system

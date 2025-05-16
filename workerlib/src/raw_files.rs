@@ -175,6 +175,7 @@ impl Helper {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, fields(workspace = self.0.repository_path().to_str()))]
     pub async fn initial_commit_if_missing(&self, git_config_path: &Path) -> Result<(), Error> {
         // if an LFS repository has no HEAD we assume it's because it has no
         // commits yet and we will initialize it with an LFS configuration that

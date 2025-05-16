@@ -33,6 +33,7 @@ pub struct DefaultExecutor;
 impl Executor for DefaultExecutor {
     /// Used by [`DefaultWorker`](crate::worker::DefaultWorker)
     /// to actaully run a [`comms::Job`](crate::comms::Job)
+    #[tracing::instrument(name = "job", skip_all, fields(lorry = &params.job.lorry_name))]
     async fn run(&self, params: &Params) -> Result<MirrorStatus, workerlib::Error> {
         // Working area needs to always be an absolute path
         std::fs::create_dir_all(params.working_area).unwrap();
@@ -45,7 +46,6 @@ impl Executor for DefaultExecutor {
             matches!(params.job.lorry_spec, workerlib::LorrySpec::RawFiles(_)),
             true,
         )?;
-        tracing::info!("workspace initialized: {:?}", workspace);
         let lorry_name = &params.job.lorry_name;
         match params.job.job_kind {
             crate::state_db::models::JobKind::Mirror => {

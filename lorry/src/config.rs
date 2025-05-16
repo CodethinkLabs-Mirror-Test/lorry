@@ -176,6 +176,39 @@ pub struct AlertGroup {
     pub pattern: String,
 }
 
+/// Use Tracing to provide event-based diagnostics for Lorry
+///
+/// Levels are from Error | Warn | Info | Debug
+///
+/// # Example
+///
+/// ```yaml
+/// [logging]
+/// level: "INFO"
+/// ```
+#[serde_as]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Logging {
+    /// Logging level
+    #[serde_as(as = "DisplayFromStr")]
+    #[serde(default = "Logging::default_level")]
+    pub level: Level,
+}
+
+impl Logging {
+    fn default_level() -> Level {
+        Level::INFO
+    }
+}
+
+impl Default for Logging {
+    fn default() -> Self {
+        Logging {
+            level: Logging::default_level(),
+        }
+    }
+}
 /// Configuration source which can either be a directory on disk or a remote
 /// git repository.
 #[derive(Clone, Debug, Deserialize)]
@@ -274,9 +307,12 @@ pub struct Configuration {
     #[serde(rename = "statedb")]
     pub state_db: String,
 
-    #[serde_as(as = "DisplayFromStr")]
-    pub log_level: Level,
+    #[deprecated]
+    #[serde_as(as = "Option<DisplayFromStr>")]
+    pub log_level: Option<Level>,
 
+    /// Settings for Lorry diagnostics
+    pub logging: Logging,
     /// Port to listen on for incoming HTTP connections
     pub port: u16,
 
@@ -386,7 +422,8 @@ impl Default for Configuration {
             confgit_branch: None,
             confgit_update_period: None,
             state_db: String::from("db"),
-            log_level: Level::INFO,
+            log_level: None,
+            logging: Logging::default(),
             downstream: Downstream::default(),
             hostname: None,
             username: None,
@@ -416,6 +453,19 @@ impl Default for Configuration {
     }
 }
 
+/// Validate logging
+///
+/// Logging is required before the raw_config is validated so it is
+/// handled separately.
+#[allow(deprecated)]
+pub fn validate_logging(mut cfg: Configuration) -> Result<Configuration, Error> {
+    if let Some(level) = cfg.log_level {
+        eprintln!("level is deprecated, use logging instead");
+        cfg.logging.level = level;
+    }
+
+    Ok(cfg)
+}
 // Parse the raw configuration and modify
 #[allow(deprecated)]
 pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
@@ -454,6 +504,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             }
         }
     }
+
     // Populate downstream enum with deprecated fields
     cfg.downstream = match cfg.downstream {
         Downstream::Gitlab {
@@ -753,7 +804,8 @@ mod tests {
             confgit-token = "yet-another-token"
         "#;
 
-        let raw_config = toml::from_str(config).unwrap();
+        let mut raw_config = toml::from_str(config).unwrap();
+        raw_config = validate_logging(raw_config).unwrap();
         let config = verify_cfg(raw_config).unwrap();
 
         assert_eq!(config.state_db, "/db/go/here".to_string());
@@ -780,7 +832,7 @@ mod tests {
         }
 
         assert_eq!(config.port, 20);
-        assert_eq!(config.log_level, Level::DEBUG);
+        assert_eq!(config.logging.level, Level::DEBUG);
         assert_eq!(config.http_version, HttpVersion::V1);
         match config.downstream {
             Downstream::Gitlab {

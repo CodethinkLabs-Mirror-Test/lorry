@@ -346,7 +346,7 @@ impl GitLabDownstream {
 
     /// Setup up downstream GitLab repos into which upstream Git repos and raw
     /// files can be mirrored
-    #[tracing::instrument(skip_all)]
+    #[tracing::instrument(parent = None, skip_all)]
     pub(crate) async fn prepare_repo(
         &self,
         repo_path: &comms::LorryPath,

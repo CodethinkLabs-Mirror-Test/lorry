@@ -296,6 +296,7 @@ impl Importer {
     /// NOTE: Lorry 2.5 adds empty directory deletion to importer.rs to ensure
     /// that disk matches the exact desired state.
     /// See: https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/188
+    #[tracing::instrument(name = "importer", skip_all)]
     pub async fn ensure(self, work_dir: &Path, args: &Arguments) -> Result<bool, Error> {
         let current_tree = FileTree::from_path(work_dir)?;
         tracing::debug!("Current local file tree: {:?}", current_tree);
@@ -352,7 +353,7 @@ impl Importer {
                     if let Some(parent_dir) = relative_path.parent() {
                         tokio::fs::create_dir_all(parent_dir.to_path(work_dir)).await?;
                     }
-                    tracing::info!("Downloading remote file: {:?}", resolved_path);
+                    tracing::info!("Downloading file: {:?}", url.0.to_string());
                     download_file(&resolved_path, &url.0, false, args).await?;
                     if let Some(desired_hash) = &url.1 {
                         let path = resolved_path.as_path();
