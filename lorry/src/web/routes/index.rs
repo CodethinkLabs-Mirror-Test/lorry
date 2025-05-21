@@ -7,9 +7,10 @@ use crate::state_db::Pagination;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
 use askama::Template;
+use askama_web::WebTemplate;
 use axum::extract::{Query, State};
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "index.html")]
 pub struct Index<'a> {
     title: &'a str,

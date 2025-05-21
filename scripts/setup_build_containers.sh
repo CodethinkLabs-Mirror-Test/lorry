@@ -8,7 +8,7 @@
 set -ex
 
 # Change this value to update the version of Rust used in builds.
-RUST_TOOLCHAIN_VERSION="1.84.1"
+RUST_TOOLCHAIN_VERSION="1.87.0"
 
 REGISTRY="registry.gitlab.com"
 NAMESPACE="codethinklabs/lorry/lorry2"
@@ -17,7 +17,7 @@ MIRRORS=(
   "docker://docker.io/library/alpine:3 docker://$REGISTRY/$NAMESPACE/alpine:3"
   "docker://docker.io/library/debian:bookworm docker://$REGISTRY/$NAMESPACE/debian:bookworm"
   "docker://quay.io/podman/stable:v5 docker://$REGISTRY/$NAMESPACE/podman:v5"
-  "docker://docker.io/gitlab/gitlab-ce:17.8.0-ce.0 docker://$REGISTRY/$NAMESPACE/gitlab-ce:17.8.0-ce.0"
+  "docker://docker.io/gitlab/gitlab-ce:17.11.2-ce.0 docker://$REGISTRY/$NAMESPACE/gitlab-ce:17.11.2-ce.0"
 )
 
 BASE_BUILD_IMAGE="quay.io/podman/stable:v5"

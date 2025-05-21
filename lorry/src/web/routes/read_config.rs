@@ -6,10 +6,11 @@ use crate::read_config::resolve;
 use crate::web::error::WebError;
 use crate::web::ControllerState;
 use askama::Template;
+use askama_web::WebTemplate;
 use axum::extract::State;
 use serde_yaml::to_string;
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "config.html")]
 pub struct Spec<'a> {
     title: &'a str,

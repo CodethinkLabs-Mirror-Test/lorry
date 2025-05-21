@@ -6,7 +6,7 @@
       {
         "name": "job_id!: i64",
         "ordinal": 0,
-        "type_info": "Int64"
+        "type_info": "Integer"
       },
       {
         "name": "path",
@@ -21,17 +21,17 @@
       {
         "name": "warnings: i64",
         "ordinal": 3,
-        "type_info": "Null"
+        "type_info": "Integer"
       }
     ],
     "parameters": {
       "Right": 0
     },
     "nullable": [
-      true,
       false,
       false,
-      null
+      false,
+      false
     ]
   },
   "hash": "f4322af5966f90123cfeceb3b16b6110eb47cd2cdb0a07944284f687ba2ec8ec"

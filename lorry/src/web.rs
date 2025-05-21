@@ -164,18 +164,18 @@ pub async fn app(
             post(routes::read_failed::handle_post_schedule_failed),
         )
         .route(
-            "/spec/*name",
+            "/spec/{*name}",
             get(routes::read_spec::handle_get_spec_by_name),
         )
         .route(
-            "/jobs/*name",
+            "/jobs/{*name}",
             get(routes::read_jobs::handle_get_job_by_name),
         )
         .route(
-            "/jobs/*name",
+            "/jobs/{*name}",
             post(routes::read_jobs::handle_post_schedule_job_re_run_by_path),
         )
-        .route("/job/:job_id", get(routes::read_job::handle_get_job_by_id))
+        .route("/job/{job_id}", get(routes::read_job::handle_get_job_by_id))
         .route(
             routes::list_lorries::PATH,
             get(routes::list_lorries::handle_get_list_all_lorries),

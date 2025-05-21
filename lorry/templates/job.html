@@ -45,15 +45,15 @@
         <th>Status</th>
         <th>Message</th>
     </tr>
-    {% for ref in refs %}
+    {% for refer in refs %}
     <tr>
-        <td>{{ ref.0 }}</td>
-        {% if ref.1 %}
+        <td>{{ refer.0 }}</td>
+        {% if refer.1 %}
         <td><span class="badge" style="background-color: DarkGreen">Success</span></td>
         {% else %}
         <td><span class="badge" style="background-color: Indigo">Failed</span></td>
         {% endif %}
-        <td><code>{{ ref.2 }}</code></td>
+        <td><code>{{ refer.2 }}</code></td>
     </tr>
     {% endfor %}
 </table>

@@ -426,7 +426,7 @@ SELECT
     jobs.exit, 
     jobs.status,
     jobs.kind,
-    COUNT(warnings.id) as warnings
+    COUNT(warnings.id) as "warnings: i64"
 FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
 WHERE path = ?
 GROUP BY jobs.id
@@ -446,7 +446,7 @@ OFFSET ?
             exit_code: r.exit,
             output: None,
             status: r.status.into(),
-            warnings: r.warnings,
+            warnings: r.warnings.unwrap_or(0),
             kind: r.kind.into(),
         })
         .fetch_all(&mut *tx)
@@ -674,7 +674,7 @@ SELECT
     jobs.status,
     jobs.output,
     jobs.kind,
-    COUNT(warnings.id) as warnings
+    COUNT(warnings.id) as "warnings: i64"
 FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
 WHERE path = ? 
 GROUP BY jobs.id
@@ -692,7 +692,7 @@ DESC LIMIT 1
             exit_code: r.exit,
             ended: r.ended,
             output: r.output.clone(),
-            warnings: r.warnings,
+            warnings: r.warnings.unwrap_or(0),
             status: models::JobStatus::from(r.status),
             kind: models::JobKind::from(r.kind),
         })
@@ -772,7 +772,7 @@ GROUP BY ordered.path
             last_job_id: r.job_id,
             path: r.path.clone(),
             status: models::JobStatus::from(r.status.clone()),
-            warnings: r.warnings.unwrap_or(0),
+            warnings: r.warnings,
         })
         .collect();
         Ok(statuses)
@@ -1087,10 +1087,7 @@ SELECT
         )
         .fetch_one(&mut *tx)
         .await?;
-        let job_kind = rec
-            .kind
-            .map(models::JobKind::from)
-            .expect("invalid database value for job kind");
+        let job_kind: models::JobKind = rec.kind.into();
         let job_kind_str = job_kind.to_string();
         let result = sqlx::query!(
             r#"

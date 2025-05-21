@@ -1,6 +1,6 @@
 use futures::future::join_all;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::fs::{self, File};
@@ -21,7 +21,7 @@ struct Repository {
 pub fn start_lorry(config_file: PathBuf, cwd: PathBuf) -> Arc<Mutex<Child>> {
     Arc::new(Mutex::new(
         Command::new(BINARY_PATH)
-            .args(&["--config", config_file.to_str().unwrap()])
+            .args(["--config", config_file.to_str().unwrap()])
             .current_dir(cwd)
             .spawn()
             .expect("Failed to start binary"),
@@ -31,7 +31,7 @@ pub fn start_lorry(config_file: PathBuf, cwd: PathBuf) -> Arc<Mutex<Child>> {
 async fn project_exists(gitlab_url: &str, repo: &Repository, token: &str) -> bool {
     let client = reqwest::Client::new();
     let response = client
-        .get(&format!(
+        .get(format!(
             "{}/projects/{}%2F{}",
             gitlab_url, repo.group_path, repo.project
         ))
@@ -43,21 +43,17 @@ async fn project_exists(gitlab_url: &str, repo: &Repository, token: &str) -> boo
     response.status().is_success()
 }
 
-async fn projects_exist(gitlab_url: &str, repos: &Vec<Repository>, token: &str) -> bool {
-    join_all(
-        repos
-            .into_iter()
-            .map(|r| project_exists(gitlab_url, r, token)),
-    )
-    .await
-    .into_iter()
-    .all(|x| x)
+async fn projects_exist(gitlab_url: &str, repos: &[Repository], token: &str) -> bool {
+    join_all(repos.iter().map(|r| project_exists(gitlab_url, r, token)))
+        .await
+        .into_iter()
+        .all(|x| x)
 }
 
 async fn delete_project_if_exists(gitlab_url: &str, repo: &Repository, token: &str) {
     let client = reqwest::Client::new();
     let _ = client
-        .delete(&format!(
+        .delete(format!(
             "{}/projects/{}%2F{}",
             gitlab_url, repo.group_path, repo.project
         ))
@@ -66,17 +62,17 @@ async fn delete_project_if_exists(gitlab_url: &str, repo: &Repository, token: &s
         .await;
 }
 
-async fn delete_projects_if_exist(gitlab_url: &str, repos: &Vec<Repository>, token: &str) {
+async fn delete_projects_if_exist(gitlab_url: &str, repos: &[Repository], token: &str) {
     join_all(
         repos
-            .into_iter()
+            .iter()
             .map(|r| delete_project_if_exists(gitlab_url, r, token)),
     )
     .await;
 }
 // Local repository utility functions
 //
-async fn local_repository_exists(base_dir: &PathBuf, repo: &Repository) -> bool {
+async fn local_repository_exists(base_dir: &Path, repo: &Repository) -> bool {
     let path = PathBuf::from(format!(
         "{}/{}/{}/git-repository",
         base_dir.display(),
@@ -86,7 +82,7 @@ async fn local_repository_exists(base_dir: &PathBuf, repo: &Repository) -> bool 
     path.exists()
 }
 
-async fn delete_local_project_if_exists(base_dir: &PathBuf, repo: &Repository) {
+async fn delete_local_project_if_exists(base_dir: &Path, repo: &Repository) {
     let path = PathBuf::from(format!(
         "{}/{}/{}",
         base_dir.display(),
@@ -252,7 +248,7 @@ pub async fn commit_exists(
 ) -> bool {
     let client = reqwest::Client::new();
     let response = client
-        .get(&format!(
+        .get(format!(
             "{}/projects/{}%2F{}/repository/commits/{}",
             gitlab_url, group, project, commit_id
         ))
@@ -273,7 +269,7 @@ pub async fn file_exists(
 ) -> bool {
     let client = reqwest::Client::new();
     let response = client
-        .get(&format!(
+        .get(format!(
             "{}/projects/{}%2F{}/repository/files/{}?ref=main",
             gitlab_url, group, project, filename
         ))

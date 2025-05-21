@@ -6,12 +6,13 @@ use crate::state_db::Pagination;
 use crate::web::ControllerState;
 use crate::web::{error::WebError, filters};
 use askama::Template;
+use askama_web::WebTemplate;
 use axum::{
     extract::{Path, Query, Request, State},
     response::Redirect,
 };
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "jobs.html")]
 pub struct Jobs<'a> {
     title: &'a str,
