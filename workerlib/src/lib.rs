@@ -607,15 +607,11 @@ pub async fn try_mirror(
 #[cfg(test)]
 mod test {
     use super::*;
-    use std::path::Path;
 
     use git2::Repository;
-    use tempfile::tempdir;
 
-    use crate::git_config::Config;
     use crate::local::LocalRepositoryBuilder;
-    use crate::test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT};
-    use crate::workspace::Workspace;
+    use crate::test_server::{spawn_test_server, TestBuilder, TestRepo};
 
     #[test]
     fn test_parse_refs() {
@@ -670,27 +666,13 @@ mod test {
 
     #[tokio::test]
     async fn test_try_mirror() {
-        let upstream_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
+        let upstream = TestBuilder::default().test_repo("hello.git");
+        let upstream_repo = upstream.test_repo.unwrap();
+
+        let downstream = TestBuilder::default().git_config().workspace("test-repo");
         let downstream_repo = TestRepo((String::from("hello.git"), vec![]));
-        let test_dir = tempdir().unwrap();
-        let mirror_workspace_dir = test_dir.path().join("workspace");
-        let git_config_path = test_dir.path().join("gitconfig");
-        let git_config = Config(git_config_path.to_path_buf());
-        git_config
-            .setup(
-                "hello@example.org",
-                1,
-                false,
-                Some("HTTP/1.1"),
-                Path::new("/dev/null"),
-                None,
-            )
-            .unwrap();
-        let repos_upstream_dir = test_dir.path().join("repos_upstream");
-        let repos_downstream_dir = test_dir.path().join("repos_downstream");
-        let test_workspace =
-            Workspace::new(test_dir.path().join("workspace").as_path(), "test_fetch");
-        test_workspace.init_if_missing(false, true).unwrap();
+        let repos_upstream_dir = upstream.dir.join("repos_upstream");
+        let repos_downstream_dir = downstream.dir.join("repos_downstream");
         // Upstream server
         let upstream_address =
             spawn_test_server(repos_upstream_dir.as_path(), &[upstream_repo.clone()])
@@ -702,9 +684,6 @@ mod test {
                 .await
                 .unwrap();
 
-        let workspace = Workspace::new(mirror_workspace_dir.as_path(), "test-repo");
-        workspace.init_if_missing(false, true).unwrap();
-
         try_mirror(
             &LorrySpec::Git(SingleLorry {
                 url: upstream_repo.address(&upstream_address).to_string(),
@@ -712,11 +691,11 @@ mod test {
             }),
             "test_lorry",
             &downstream_repo.address(&downstream_address),
-            &workspace,
+            &downstream.workspace.unwrap(),
             &Arguments {
-                working_area: test_dir.path().to_path_buf(),
+                working_area: downstream.dir,
                 use_git_binary: Some(true),
-                git_config_path,
+                git_config_path: downstream.git_config.unwrap(),
                 ..Default::default()
             },
         )
@@ -735,37 +714,22 @@ mod test {
 
     #[tokio::test]
     async fn test_try_local_mirror() {
-        let upstream_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
+        let upstream = TestBuilder::default().test_repo("hello.git");
+        let upstream_repo = upstream.test_repo.unwrap();
 
-        let test_dir = tempdir().unwrap();
-        let downstream_repo = test_dir.path().join("mirrors");
+        let downstream = TestBuilder::default().git_config().workspace("test-repo");
+        let downstream_repo = downstream.dir.join("mirrors");
 
         LocalRepositoryBuilder::new(&downstream_repo)
             .build("test")
             .unwrap();
 
-        let mirror_workspace_dir = test_dir.path().join("workspace");
-        let git_config_path = test_dir.path().join("gitconfig");
-        let git_config = Config(git_config_path.to_path_buf());
-        git_config
-            .setup(
-                "hello@example.org",
-                1,
-                false,
-                Some("HTTP/1.1"),
-                Path::new("/dev/null"),
-                None,
-            )
-            .unwrap();
-        let repos_upstream_dir = test_dir.path().join("repos_upstream");
+        let repos_upstream_dir = upstream.dir.join("repos_upstream");
         // Upstream server
         let upstream_address =
             spawn_test_server(repos_upstream_dir.as_path(), &[upstream_repo.clone()])
                 .await
                 .unwrap();
-        // Workspace
-        let workspace = Workspace::new(mirror_workspace_dir.as_path(), "test-repo");
-        workspace.init_if_missing(false, true).unwrap();
 
         // Expect to mirror ref/heads/<DEFAULT_GIT_BRANCH_NAME>
         try_mirror(
@@ -775,11 +739,11 @@ mod test {
             }),
             "test_lorry",
             &Url::from_file_path(downstream_repo.join("test/git-repository")).unwrap(),
-            &workspace,
+            &downstream.workspace.unwrap(),
             &Arguments {
-                working_area: test_dir.path().to_path_buf(),
+                working_area: downstream.dir,
                 use_git_binary: Some(true),
-                git_config_path,
+                git_config_path: downstream.git_config.unwrap(),
                 ..Default::default()
             },
         )

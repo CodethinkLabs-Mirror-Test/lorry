@@ -41,43 +41,28 @@ impl CommandBuilder for GetHead<'_> {
 
 #[cfg(test)]
 mod test {
-    use std::path::Path;
-
-    use tempfile::tempdir;
     use url::Url;
 
     use crate::{
-        git_config::Config,
         remote::Remote,
-        test_server::{spawn_test_server, TestRepo, EXAMPLE_COMMIT},
-        workspace::Workspace,
+        test_server::{spawn_test_server, TestBuilder, DEFAULT_WORKSPACE},
     };
 
     #[tokio::test]
     async fn test_get_head_binary() {
-        let test_repo = TestRepo((String::from("hello.git"), vec![EXAMPLE_COMMIT.to_string()]));
-        let test_dir = tempdir().unwrap();
-        let repos_dir = test_dir.path().join("repos");
-        let addr = spawn_test_server(&repos_dir, &[test_repo]).await.unwrap();
-        let workspace = Workspace(test_dir.path().join("workspace"));
-        workspace.init_if_missing(false, true).unwrap();
-        let url = Url::parse(&format!("http://lorry:insecure@{}/hello.git", addr)).unwrap();
-        let git_config_path = test_dir.path().join("gitconfig");
-        let git_config = Config(git_config_path.to_path_buf());
-        git_config
-            .setup(
-                "hello@example.org",
-                1,
-                false,
-                Some("HTTP/1.1"),
-                Path::new("/dev/null"),
-                None,
-            )
+        let test = TestBuilder::default()
+            .test_repo("hello.git")
+            .workspace(DEFAULT_WORKSPACE)
+            .git_config();
+        let repos_dir = test.dir.join("repos");
+        let addr = spawn_test_server(&repos_dir, &[test.test_repo.unwrap()])
+            .await
             .unwrap();
+        let url = Url::parse(&format!("http://lorry:insecure@{}/hello.git", addr)).unwrap();
         Remote {
-            workspace: &workspace,
+            workspace: &test.workspace.unwrap(),
             use_git_binary: Some(true),
-            git_config_path: &git_config_path,
+            git_config_path: &test.git_config.unwrap(),
         }
         .set_head(&url)
         .await
