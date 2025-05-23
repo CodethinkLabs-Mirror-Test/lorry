@@ -84,7 +84,7 @@ impl UrlBuilder {
 
     /// Build an HTTP Url
     fn build_http(&self, token: &str, hostname: &str) -> Result<Url, Error> {
-        tracing::debug!("Downstream using HTTP");
+        tracing::debug!("UrlBuilder is using HTTP");
         let mut url = Url::parse(&format!(
             "{}://{}",
             if self.insecure.is_some_and(|enabled| enabled) {
@@ -109,7 +109,7 @@ impl UrlBuilder {
 
     /// Build an SSH Url
     fn build_ssh(&self, hostname: &str) -> Result<Url, Error> {
-        tracing::debug!("Downstream using SSH");
+        tracing::debug!("UrlBuilder is using SSH");
         let mut url = Url::parse(&format!("ssh://git@{}", hostname))
             .map_err(|e| Error::CannotConstructUrl(redact::redact(&e)))?;
         if let Some(ref username) = self.username {
@@ -125,7 +125,7 @@ impl UrlBuilder {
 
     /// Build a file Url for local downstream
     fn build_file(&self, base_dir: &str, repository: &str) -> Result<Url, Error> {
-        tracing::debug!("Downstream using FILE");
+        tracing::debug!("UrlBuilder is using FILE");
         let path = PathBuf::from(format!("{}/{}/git-repository", base_dir, repository));
         let file_url = Url::from_file_path(&path)
             .map_err(|_| Error::CannotConstructUrl(path.display().to_string()))?;
@@ -133,7 +133,9 @@ impl UrlBuilder {
     }
 
     /// Build a URL with needed authentication
+    #[tracing::instrument(name = "url", skip_all, fields(lorry = repository))]
     pub fn build(&self, repository: &str) -> Result<Url, Error> {
+        tracing::info!("Building url for: {:?}", repository);
         let token = self.token_builder.build()?;
         // if hostname is specified, build a url for a gitlab downstream
         if let Some(hostname) = &self.hostname {
@@ -153,11 +155,13 @@ impl UrlBuilder {
             let url = url
                 .join(&repository)
                 .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            tracing::debug!(url = redact::redact(&url));
             Ok(url)
 
         // If base_dir is specified, build a url for a local downstream
         } else if let Some(base_dir) = &self.base_dir {
             let file = self.build_file(base_dir, repository)?;
+            tracing::debug!(file = file.to_string());
             Ok(file)
         } else {
             Err(Error::CannotConstructUrl(String::from(

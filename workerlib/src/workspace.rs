@@ -112,6 +112,7 @@ impl Workspace {
     /// already. If bare is specified the repository will be managed as "bare"
     /// otherwise it will checkout repository contents of the main branch in
     /// the repo path.
+    #[tracing::instrument(name = "workspace", skip_all)]
     pub fn init_if_missing(&self, enable_lfs: bool, bare: bool) -> Result<bool, Error> {
         [
             self.0.clone(),
@@ -143,6 +144,7 @@ impl Workspace {
                 self.enable_lfs()?;
             }
         };
+        tracing::info!("workspace initialized: {:?}", self.repository_path());
         Ok(initialized)
     }
 }

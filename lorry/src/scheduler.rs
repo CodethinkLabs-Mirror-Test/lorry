@@ -86,15 +86,17 @@ impl ShutdownHandle {
     /// 1. Log the number of running tokio tasks
     /// 2. Call [`CancellationToken::cancel()`] on each [`CancellationToken`]
     /// 3. Wait for all tasks to end
+    #[tracing::instrument(name = "shutdown", skip_all, fields(num_threads))]
     pub async fn shutdown(self) {
+        let num_threads = self
+            .handles
+            .iter()
+            .filter(|handle| !handle.is_finished())
+            .count();
+        tracing::Span::current().record("num_threads", num_threads);
         tracing::warn!("shutting down scheduler threads");
-        tracing::trace!(
-            "running threads: {}",
-            self.handles
-                .iter()
-                .filter(|handle| !handle.is_finished())
-                .count()
-        );
+
+        tracing::trace!("running threads: {}", num_threads);
         tracing::trace!("cancelling {} tokens", self.cancellation_tokens.len());
         self.cancellation_tokens
             .iter()
@@ -155,6 +157,7 @@ where
     /// wait for a worker to tell us it will do the work the lorry specifies.
     /// Once the lorry has been accepted by a worker, create a new [`comms::Job`](crate::comms::Job) and
     /// send it to the worker to run.
+    #[tracing::instrument(name = "poller", skip_all)]
     async fn poll(&self) -> Result<(), SchedulerError> {
         let mut interval = time::interval(self.interval);
         let poller = self.poller.lock().await;
@@ -250,6 +253,7 @@ where
     /// A worker calls `.run()` on its runner, which returns once the
     /// [`comms::Job`](crate::comms::Job) has completed or failed.  That
     /// success/failed info is immediately sent here to be recorded.
+    #[tracing::instrument(name = "recorder", skip_all)]
     async fn record(&mut self) -> Result<(), SchedulerError> {
         let recorder = self.recorder.lock().await;
         tracing::info!("Initializing job recorder");
@@ -296,6 +300,7 @@ impl<T> IntervalConfigReader<T>
 where
     T: ConfigReader + Send + 'static,
 {
+    #[tracing::instrument(name = "config", skip_all)]
     pub async fn read(&self) -> Result<(), SchedulerError> {
         let config_reader = self.config_reader.lock().await;
         let mut interval = time::interval(self.interval);

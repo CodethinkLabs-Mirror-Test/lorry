@@ -49,6 +49,7 @@ pub trait CommandBuilder {
     fn build(&self, current_dir: &Path) -> Command;
 }
 
+#[tracing::instrument(name = "execute", skip_all)]
 /// Build the command and execute it returning its stdout/stderr or an error
 pub async fn execute<T>(builder: &T, current_dir: &Path) -> Result<(String, String), Error>
 where

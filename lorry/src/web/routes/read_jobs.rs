@@ -47,6 +47,7 @@ pub(crate) async fn handle_get_job_by_name(
 
 /// Handle a POST request to `/jobs/{job-path}` which schedules a re-run of
 /// that job
+#[tracing::instrument(name = "handle_post_schedule_job_re_run_by_path", skip_all)]
 pub(crate) async fn handle_post_schedule_job_re_run_by_path(
     State(state): State<ControllerState>,
     Path(name): Path<String>,

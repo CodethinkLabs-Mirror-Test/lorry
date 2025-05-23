@@ -56,6 +56,7 @@ impl LocalRepositoryBuilder {
         self
     }
 
+    #[tracing::instrument(name = "local::build", skip_all)]
     pub fn build(self, repo_path: &str) -> Result<(), git2::Error> {
         let dir = PathBuf::from(format!(
             "{}/{}/git-repository",

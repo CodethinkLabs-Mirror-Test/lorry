@@ -34,6 +34,7 @@ pub enum FileDownloadError {
 }
 
 /// Download the file from `url` to `file_destination`
+#[tracing::instrument(name = "download_file", skip_all, fields(url = url.to_string()))]
 pub(crate) async fn download_file(
     file_destination: &Path,
     url: &url::Url,
@@ -90,6 +91,7 @@ pub(crate) async fn download_file(
         None => None,
     }.map(chrono::DateTime::<chrono::Utc>::from);
 
+    tracing::info!("Writing contents to: {:?}", file_destination_as_string);
     let mut stream = res.bytes_stream();
     // Read chunks from stream and write to file asynchronously
     while let Some(chunk) = stream.next().await {

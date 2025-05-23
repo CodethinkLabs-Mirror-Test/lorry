@@ -41,6 +41,7 @@ impl Config {
     /// Setup the Lorry specific git configuration, admin_contact should be a
     /// valid e-mail address and will be used in automated commits made by
     /// Lorry.
+    #[tracing::instrument(skip_all, fields(git_cfg_path = self.0.to_str()))]
     pub fn setup(
         &self,
         admin_email: &str,
@@ -91,6 +92,7 @@ impl Config {
             )?;
         }
 
+        tracing::debug!("Initialized git config");
         Ok(())
     }
 }

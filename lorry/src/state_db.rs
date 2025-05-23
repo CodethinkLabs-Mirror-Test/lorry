@@ -248,6 +248,7 @@ pub mod models {
     }
 }
 
+#[tracing::instrument(name = "state_db::init_and_migrate", skip_all, fields(db_url = db_url))]
 /// Initialize the database and run migrations
 pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
     let connect_opts = SqliteConnectOptions::from_str(db_url)?;
@@ -875,6 +876,7 @@ WHERE running_job IS NOT NULL;
         Ok(result.rows_affected())
     }
 
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn update_lorries(
         &self,
         config: &[(LorryConfig, LorryPath, String)],
