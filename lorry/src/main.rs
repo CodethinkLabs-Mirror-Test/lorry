@@ -273,7 +273,7 @@ fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn E
                     .insecure(confgit_insecure)
                     .private_token(private_token.clone())
                     .token_file(token_file.clone()),
-                global_git_config: config.git_config_path.clone(),
+                global_git_config: config.git_config.path.clone(),
                 branch_name: branch.to_string(),
                 connection_timeout: (*connection_timeout).into(),
             })
@@ -391,13 +391,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
         DEFAULT_INSECURE_HTTP
     };
     // Initialize the global git config
-    workerlib::git_config::Config(config.git_config_path.clone()).setup(
-        &config.email,
+    workerlib::git_config::Config(config.git_config.path.clone()).setup(
+        (&config.git_config.username, &config.git_config.email),
         config.n_threads as i64,
         insecure,
         Some(&config.http_version.to_string()),
-        &config.askpass_program,
-        config.git_credentials_file.as_deref(),
+        &config.git_config.askpass_program,
+        config.git_config.credentials_file.as_deref(),
     )?;
 
     // Setup the DB and run any migrations
@@ -450,7 +450,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut workerlib_args = workerlib::Arguments {
         pack_threads: Some(config.clone.n_threads),
         use_git_binary: matches!(config.clone.engine, config::CloneEngine::GitBinary).into(),
-        git_config_path: config.git_config_path,
+        git_config_path: config.git_config.path,
         sha256sum_required: config.sha256sums_required.is_some_and(|required| required),
         ..Default::default()
     };

@@ -606,7 +606,7 @@ mod tests {
         let git_config = workerlib::git_config::Config(git_config_path.clone());
         git_config
             .setup(
-                "hello@example.org",
+                ("Lorry", "Lorry@example.org"),
                 1,
                 false,
                 None,

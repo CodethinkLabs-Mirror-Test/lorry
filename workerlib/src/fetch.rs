@@ -185,7 +185,7 @@ mod test {
         let git_config = Config(git_config_path.to_path_buf());
         git_config
             .setup(
-                "hello@example.org",
+                ("Lorry", "hello@example.org"),
                 1,
                 false,
                 Some("HTTP/2"),
@@ -217,7 +217,7 @@ mod test {
         let git_config = Config(git_config_path.to_path_buf());
         git_config
             .setup(
-                "hello@example.org",
+                ("Lorry", "hello@example.org"),
                 1,
                 false,
                 Some("HTTP/2"),

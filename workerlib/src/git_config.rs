@@ -46,7 +46,7 @@ impl Config {
     #[tracing::instrument(skip_all, fields(git_cfg_path = self.0.to_str()))]
     pub fn setup(
         &self,
-        admin_email: &str,
+        git_identity: (&str, &str),
         n_threads: i64,
         no_ssl_verify: bool,
         http_version: Option<&str>,
@@ -57,8 +57,8 @@ impl Config {
             write(&self.0, [])?;
         }
         let mut cfg = GitConfig::open(&self.0)?;
-        cfg.set_str("user.name", "Lorry")?;
-        cfg.set_str("user.email", admin_email)?;
+        cfg.set_str("user.name", git_identity.0)?;
+        cfg.set_str("user.email", git_identity.1)?;
 
         // Do not fork a background process for doing garbage collection
         cfg.set_bool("gc.autodetach", false)?;
@@ -113,7 +113,7 @@ mod tests {
         let git_config = GitConfig(git_config_path);
         git_config
             .setup(
-                "hello@example.org",
+                ("Lorry", "hello@example.org"),
                 1,
                 false,
                 Some("HTTP/1.1"),

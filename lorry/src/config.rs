@@ -360,6 +360,67 @@ impl Default for ConfigSource {
     }
 }
 
+/// Settings for Lorry's Git config
+///
+/// # Configuration
+///
+/// ```
+// [git-config]
+/// username = "Lorry"
+/// email = "lorry@example.org"
+/// askpass-program = "./contrib/lorry-askpass"
+/// config-path = "/etc/lorry/.gitconfig"
+/// credentials-file = "./.gitcredentials"
+/// ```
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "kebab-case")]
+pub struct GitConfig {
+    /// Username displayed on Lorry Commits
+    #[serde(default = "GitConfig::username")]
+    pub username: String,
+    /// Email displayed on Lorry Commits
+    #[serde(default = "GitConfig::email")]
+    pub email: String,
+    /// Authentication credentials for push operations
+    #[serde(default = "GitConfig::askpass_program")]
+    pub askpass_program: PathBuf,
+    /// Path to gitconfig
+    #[serde(default = "GitConfig::path")]
+    pub path: PathBuf,
+    /// Path to git credentials file
+    pub credentials_file: Option<PathBuf>,
+}
+
+impl GitConfig {
+    fn username() -> String {
+        String::from("Lorry")
+    }
+
+    fn email() -> String {
+        String::default()
+    }
+
+    fn askpass_program() -> PathBuf {
+        PathBuf::from("lorry-askpass")
+    }
+
+    fn path() -> PathBuf {
+        PathBuf::from(workerlib::git_config::DEFAULT_GIT_CONFIG_PATH)
+    }
+}
+
+impl Default for GitConfig {
+    fn default() -> Self {
+        Self {
+            username: GitConfig::username(),
+            email: GitConfig::email(),
+            askpass_program: GitConfig::askpass_program(),
+            path: GitConfig::path(),
+            credentials_file: None,
+        }
+    }
+}
+
 /// Root of Configuration for Lorry
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
@@ -472,16 +533,21 @@ pub struct Configuration {
     /// Clone/fetch/remote related options.
     pub clone: Clone,
 
-    /// Email address used as the administrator contact as well as part of
-    /// the global git configuration.
-    pub email: String,
+    /// Configure the user in automated commit messages
+    pub git_config: GitConfig,
 
+    /// Configure the git commit email
+    #[deprecated]
+    pub email: Option<String>,
+
+    #[deprecated]
     /// Path to the managed git configuration file
-    pub git_config_path: PathBuf,
+    pub git_config_path: Option<PathBuf>,
 
+    #[deprecated]
     /// Path to the program that returns the basic authentication password
     /// when pushing updates via LFS
-    pub askpass_program: PathBuf,
+    pub askpass_program: Option<PathBuf>,
 
     /// When enabled any raw-file mirror without a sha256sum will cause the
     /// mirror operation to fail with a Sha256sumNotSpecified error.
@@ -495,6 +561,7 @@ pub struct Configuration {
     /// occur in mirrors that they are responsible for.
     pub namespace_depth: usize,
 
+    #[deprecated]
     /// The path to a credentials store that only works with the git binary.
     /// More on the credentials store in the
     /// [git documentation](https://git-scm.com/docs/git-credential-store)
@@ -528,6 +595,8 @@ impl Default for Configuration {
             state_db: String::from("db"),
             log_level: None,
             logging: Logging::default(),
+            git_config: GitConfig::default(),
+            email: None,
             downstream: Downstream::default(),
             hostname: None,
             username: None,
@@ -542,11 +611,9 @@ impl Default for Configuration {
             maximum_redirects: None,
             working_area: PathBuf::from("workd"),
             clone: Clone::default(),
-            email: String::default(), // was "lorry@example.org"
-            git_config_path: Path::new(workerlib::git_config::DEFAULT_GIT_CONFIG_PATH)
-                .to_path_buf(),
+            git_config_path: None,
             git_credentials_file: None,
-            askpass_program: Path::new("lorry-askpass").to_path_buf(),
+            askpass_program: None,
             sha256sums_required: None,
             namespace_depth: 4,
             confgit_connection_timeout_secs: None,
@@ -577,16 +644,6 @@ pub fn validate_logging(mut cfg: Configuration) -> Result<Configuration, Error> 
 /// specified in the configuration.
 #[allow(deprecated)]
 pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
-    // Resolve the absolute path of the global git config file
-    cfg.git_config_path = std::path::absolute(cfg.git_config_path.as_path())?;
-
-    // Read from path first, otherwise take it from the working directory
-    if let Some(program) = get_program(cfg.askpass_program.as_path()) {
-        cfg.askpass_program = program
-    } else {
-        cfg.askpass_program = std::path::absolute(cfg.askpass_program.as_path())?;
-    }
-
     // Set the absolute path to the credentials file
     if let Some(credential_configuration) = cfg.git_credentials_file {
         cfg.git_credentials_file = Some(std::path::absolute(credential_configuration.as_path())?);
@@ -802,6 +859,49 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                     }
                 },
             }
+        }
+    };
+
+    // deprecated GitConfig checks
+    if let Some(askpass_program) = &cfg.askpass_program {
+        tracing::warn!("askpass-program is deprecated, use git-config instead");
+        cfg.git_config.askpass_program = askpass_program.to_path_buf();
+    }
+
+    // Read from path first, otherwise take it from the working directory
+    if let Some(program) = get_program(cfg.git_config.askpass_program.as_path()) {
+        cfg.git_config.askpass_program = program
+    } else {
+        cfg.git_config.askpass_program =
+            std::path::absolute(cfg.git_config.askpass_program.as_path())?;
+    }
+
+    if let Some(git_config_path) = &cfg.git_config_path {
+        tracing::warn!("git-config-path is deprecated, use git-config instead");
+        cfg.git_config.path = git_config_path.to_path_buf();
+    }
+
+    // Resolve the absolute path of the global git config file
+    cfg.git_config.path = std::path::absolute(cfg.git_config.path.as_path())?;
+
+    if let Some(git_credentials_file) = &cfg.git_credentials_file {
+        tracing::warn!("git-credentials-file is deprecated, use git-config instead");
+        cfg.git_config.credentials_file = Some(git_credentials_file.to_path_buf());
+    }
+
+    if let Some(email) = &cfg.email {
+        tracing::warn!("gitconfig email is deprecated, use git-config instead");
+        cfg.git_config.email = email.to_string();
+    }
+
+    // deprecated config checks
+    if let Some(configuration_directory) = &cfg.configuration_directory {
+        tracing::warn!("configuration-directory is deprecated, use source instead");
+        cfg.config_source = ConfigSource::Local {
+            path: configuration_directory.clone(),
+            update_period: cfg
+                .confgit_update_period
+                .unwrap_or(duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()),
         }
     };
 
