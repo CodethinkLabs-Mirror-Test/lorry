@@ -1890,6 +1890,7 @@ dependencies = [
  "axum",
  "axum-macros",
  "axum-test",
+ "backoff",
  "chrono",
  "clap",
  "fancy-regex",
@@ -4306,7 +4307,6 @@ dependencies = [
 name = "workerlib"
 version = "2.5.0"
 dependencies = [
- "backoff",
  "chrono",
  "clap",
  "fancy-regex",

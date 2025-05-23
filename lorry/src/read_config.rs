@@ -2,10 +2,10 @@
 //! Configuration for Lorries (not the Lorry programme)
 //!
 use crate::comms::{self, LorryPath};
-use crate::run_backoff;
 use crate::scheduler::ConfigReader;
 use crate::state_db::StateDatabase;
 use crate::url_builder::UrlBuilder;
+use ::backoff::ExponentialBackoff;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,7 +18,6 @@ use std::{
 use tokio::process::Command;
 use tracing::error;
 use url::Url;
-use workerlib::backoff::create_backoff;
 use workerlib::execute::{execute, CommandBuilder};
 use workerlib::lorry_specs::{extract_lorry_specs, LorrySpec};
 use workerlib::workspace::Workspace;
@@ -335,17 +334,19 @@ impl ConfigReader for DBConfigReader {
             ConfigSource::Remote {
                 connection_timeout, ..
             } => {
-                let mut backoff = create_backoff(connection_timeout);
-                // retry read_config for the time specified by timeout
-                loop {
-                    match self.read_config().await {
-                        Ok(()) => break,
-                        Err(e) => {
-                            tracing::warn!("Caught Error: {:?}", e);
-                            run_backoff(&mut backoff).await.map_err(|_| e)?;
-                        }
-                    }
-                }
+                let backoff = ExponentialBackoff {
+                    max_elapsed_time: Some(connection_timeout),
+                    ..Default::default()
+                };
+                backoff::future::retry(backoff.clone(), || async {
+                    tracing::info!(
+                        "Read configuration for {:?} seconds",
+                        backoff.get_elapsed_time()
+                    );
+                    self.read_config().await?;
+                    Ok(())
+                })
+                .await?
             }
         }
         Ok(())
