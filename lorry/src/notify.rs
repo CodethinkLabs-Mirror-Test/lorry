@@ -1,3 +1,8 @@
+//!
+//! Notify alert recipients on Failures and Ref errors with Lorry
+//! SMTP notifcations.
+//!
+
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -20,6 +25,9 @@ use crate::state_db::{models::JobStatus, StateDatabase};
 const DEFAULT_SMTP_PORT: u16 = 25;
 const DEFAULT_SMTP_TIMEOUT_SECS: u64 = 20;
 
+/// Email template for a resolved mirror
+///
+/// Displays the job spec for a failed lorry that has now mirrored successfully
 #[derive(Template)]
 #[template(path = "resolved.txt")]
 pub struct Resolved {
@@ -27,7 +35,7 @@ pub struct Resolved {
     path: String,
     timestamp: String,
 }
-
+/// Email template for a mirror that has failed refs
 #[derive(Template)]
 #[template(path = "refs_failed.txt")]
 pub struct RefsFailed {
@@ -36,6 +44,7 @@ pub struct RefsFailed {
     timestamp: String,
 }
 
+/// Email template for a Lorry that has exceeded the failure alert threshold
 #[derive(Template)]
 #[template(path = "failed.txt")]
 pub struct Failed {
@@ -45,23 +54,36 @@ pub struct Failed {
     timestamp: String,
 }
 
+/// Error sending a notification
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
+    /// Error setting up SMTP
     #[error("Smtp Error: {0}")]
     Smtp(#[from] LettreError),
+
+    /// Error sending email
     #[error("Failed to send message: {0}")]
     Transport(#[from] lettre::transport::smtp::Error),
+
+    /// Parse error
     #[error("Cannot parse recipient address: {0}")]
     Address(#[from] lettre::address::AddressError),
+
+    /// Recipient pattern invalid
     #[error("Bad regular expression: {0}")]
     Regexp(#[from] Box<fancy_regex::Error>),
 }
 
+/// Sort alert recipients by group
+///
+/// groups determine which recipients receive notifications for a given mirror.
 struct RecipientMatcher {
     groups: Vec<(Regex, Address)>,
 }
 
 impl RecipientMatcher {
+    /// Create new RecipientMatcher consuming groups: (address, pattern)
+    /// into a [`Regex`] and [`Address`]
     pub fn new(groups: &[(String, String)]) -> Result<Self, Error> {
         Ok(RecipientMatcher {
             groups: groups.iter().try_fold(Vec::new(), |mut accm, group| {
@@ -73,6 +95,7 @@ impl RecipientMatcher {
         })
     }
 
+    /// Return registered recipients of a mirror
     pub fn recipients(&self, lorry_path: &str) -> Vec<Address> {
         self.groups.iter().fold(Vec::new(), |mut accm, group| {
             if group
@@ -88,6 +111,7 @@ impl RecipientMatcher {
     }
 }
 
+/// SMTP notifier builder
 #[derive(Default)]
 pub struct Builder {
     pub endpoint: String,
@@ -100,21 +124,25 @@ pub struct Builder {
 }
 
 impl Builder {
+    /// STARTTLS enabled SMTP endpoint.
     pub fn endpoint(mut self, endpoint: &str) -> Self {
         self.endpoint = endpoint.to_string();
         self
     }
 
+    /// Port to communicate over SMTP with.
     pub fn port(mut self, port: u16) -> Self {
         self.port = Some(port);
         self
     }
 
+    /// Security of SMTP connection
     pub fn tls(mut self, tls_config: Tls) -> Self {
         self.tls = Some(tls_config);
         self
     }
 
+    /// Username and password to authorise SMTP.
     pub fn credentials(mut self, username: &str, password: &str) -> Self {
         self.credentials = Some(Credentials::new(username.to_string(), password.to_string()));
         self
@@ -126,6 +154,7 @@ impl Builder {
         self
     }
 
+    /// Specify alert recipients for mirrors.
     pub fn alert_groups(mut self, groups: &[(String, String)]) -> Self {
         self.alert_groups = groups.to_vec();
         self
@@ -139,6 +168,7 @@ impl Builder {
         self
     }
 
+    /// Build the SMTP notifier
     pub fn build(&self) -> Result<Notifier, Error> {
         let mut builder = SmtpTransport::builder_dangerous(&self.endpoint)
             .timeout(Some(Duration::from_secs(DEFAULT_SMTP_TIMEOUT_SECS)))
@@ -171,6 +201,7 @@ pub struct Notifier {
 }
 
 impl Notifier {
+    /// New Notifier builder
     pub fn builder() -> Builder {
         Builder::default()
     }
@@ -239,6 +270,9 @@ impl Notifier {
 pub struct DbNotifier(pub StateDatabase, pub Notifier);
 
 impl DbNotifier {
+    /// Send pending notifications to recipients
+    ///
+    /// By default the Notifier sends notifications every 60 seconds.
     pub async fn poll(&self) -> Result<(), sqlx::Error> {
         let mut ticker = tokio::time::interval(Duration::from_secs(60));
         loop {

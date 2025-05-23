@@ -2,9 +2,6 @@
 //! Manages the dowstreams used by Lorry2.  This currently means managing the
 //! local GitLab server that mirrors are pushed to.
 //!
-//! // NOTE: Downstream is not a trait because dyn compatability with threads
-//! // would fight against you in ControllerSettings on calling
-//! // prepare repo.
 
 pub mod git_lab;
 pub mod local;
@@ -23,14 +20,21 @@ pub struct RepoMetadata {
     pub description: Option<String>,
 }
 
-/// Connection to a downstream host.
+/// Wrapper for a Lorry downstream host
+///
+/// On the chosen downstream host, provides a function to create the
+/// upstream repository and groups for an active lorry.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub enum Downstream {
+    /// Prepare a Gitlab downstream repository
     GitLab(git_lab::GitLabDownstream),
+
+    /// Prepare a local downstream repository
     Local(local::LocalDownstream),
 }
 
+/// Error when preparing a repository
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum DownstreamError {
     #[error("Failure preparing Gitlab repo: {0}")]
@@ -41,7 +45,7 @@ pub(crate) enum DownstreamError {
 }
 
 impl Downstream {
-    /// Create the target git repository for a minion to mirror to.
+    /// Create the target git repository for a worker to mirror to.
     pub async fn prepare_repo(
         &self,
         repo_path: &comms::LorryPath,
@@ -59,13 +63,16 @@ impl Downstream {
 /// the current implementation should be lowest common denominator.
 #[derive(clap::ValueEnum, Copy, Clone, Debug, serde::Deserialize, Default)]
 pub enum Visibility {
+    /// Repository can be viewed by anyone
     #[serde(rename = "public")]
     Public,
 
+    /// Repository can be viewed by anyone in the organisation
     #[default]
     #[serde(rename = "internal")]
     Internal,
 
+    /// Repository is private
     #[serde(rename = "private")]
     Private,
 }

@@ -1,12 +1,13 @@
 //!
 //! Configuration for Lorries (not the Lorry programme)
 //!
+
 use crate::comms::{self, LorryPath};
 use crate::scheduler::ConfigReader;
 use crate::state_db::StateDatabase;
 use crate::url_builder::UrlBuilder;
-use ::backoff::ExponentialBackoff;
 use async_trait::async_trait;
+use backoff::ExponentialBackoff;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -31,8 +32,8 @@ const CONFIG_FILENAMES: [&str; 4] = [
     "lorry-controller.yml",
 ];
 
-// Path within the working directory where the special Lorry configuration
-// will be stored.
+/// Path within the working directory where the special Lorry configuration
+/// will be stored.
 pub const CONFGIT_DIR_NAME: &str = "__lorry_confgit";
 
 /// Resolved Lorry configurations (loaded up related config files)
@@ -146,6 +147,16 @@ mod commands {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "type")]
 pub enum Config {
+    /// Block of configuration representing a Lorry serialized from
+    ///
+    /// ```yaml
+    /// - type: lorries
+    ///   interval: PT1M
+    ///   timeout: PT1M
+    ///   prefix: lorry
+    ///   globs:
+    ///     - lorry.yaml
+    /// ```
     #[serde(rename = "lorries")]
     Lorries(LorryConfig),
 }
@@ -187,6 +198,8 @@ pub struct LorryConfig {
     /// Globs specifying files in which individual lorry confiurations are
     /// found
     pub globs: Vec<String>,
+
+    /// Large file storage enabled Lorry
     pub lfs: Option<bool>,
 }
 
@@ -216,20 +229,28 @@ impl Default for LorryConfig {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 pub enum ConfigSource {
+    /// Configuration from disk
     Local(PathBuf),
+
+    /// Configuration from a remote git repository
     Remote {
-        // Path to the repository on the remote host
+        /// Path to the repository on the remote host
         repository_path: String,
+        /// Lorry working area
         workspace: Workspace,
+        /// Build url pointing to remote configuration
         builder: UrlBuilder,
+        /// Path to git config
         global_git_config: PathBuf,
+        /// Branch on remote to pull configuration from
         branch_name: String,
+        /// Retry connection to remote for a configurable period
         connection_timeout: Duration,
     },
 }
 
 impl ConfigSource {
-    /// return the path containing Lorry configuration files
+    /// Return the path containing Lorry configuration files
     pub fn path(&self) -> PathBuf {
         match self {
             ConfigSource::Local(path_buf) => path_buf.clone(),
@@ -244,6 +265,37 @@ impl ConfigSource {
         }
     }
 
+    /// Return Lorry config as [LorryConfig], path as [LorryPath] and specs for
+    /// all lorries specified in the global configuration
+    ///
+    /// Additionally resolves and extracts all specs for each lorry, ordering
+    /// specs by subpath alphabetically in ascending order.
+    ///
+    /// # Confgit
+    /// ```yaml
+    /// - type: lorries
+    ///   interval: PT1M
+    ///   timeout: PT1M
+    ///   prefix: lorry
+    ///   globs:
+    ///     - lorry.yaml
+    /// ```
+    ///
+    /// Next, Pull lorry spec from specified glob and resolve into [LorrySpec]
+    ///
+    /// # Spec
+    ///
+    /// ```yaml
+    /// lorry:
+    ///   type: git
+    ///   url: https://gitlab.com/CodethinkLabs/lorry/lorry2.git
+    ///   ref_patterns:
+    ///     - 'ma*'
+    ///     - 'refs/tags/*'
+    /// ```
+    ///
+    /// Collect valid lorry entries into a vector of lorry config,
+    /// lorry path and specs.
     pub fn resolve(&self) -> Result<Vec<(LorryConfig, LorryPath, String)>, ReadConfigError> {
         let conf_dir = self.path();
         let config_obj = read_config_file(conf_dir.as_path())?;
@@ -286,12 +338,26 @@ impl ConfigSource {
 /// ConfigPoller waits for new configuration to be loaded from the remote source
 /// and then populates the database accordingly.
 pub struct DBConfigReader {
+    /// Interact with Lorry DB
     pub db: StateDatabase,
+    /// Read configuration from source provided at an interval
     pub config: ConfigSource,
 }
 
 impl DBConfigReader {
-    /// Pull configuration from the remote configuration repository and update configuration based on it.
+    /// Pull configuration from the local or remote configuration repository
+    /// and update configuration based on it.
+    ///
+    /// # Configuration
+    ///
+    /// ```yaml
+    /// - type: lorries
+    ///   interval: PT1M
+    ///   timeout: PT1M
+    ///   prefix: lorry
+    ///   globs:
+    ///     - lorry.yaml
+    /// ```
     pub async fn read_config(&self) -> Result<(), ReadConfigError> {
         match &self.config {
             ConfigSource::Local(_) => {}
@@ -326,6 +392,11 @@ impl DBConfigReader {
 
 #[async_trait]
 impl ConfigReader for DBConfigReader {
+    /// Read the configuration and record any changes.
+    ///
+    /// Remote configuration uses a configurable timeout period in case a
+    /// connection to a remote is not immediately available and we do not
+    /// want lorry to panic.
     async fn read(&self) -> Result<(), ReadConfigError> {
         // TODO: When not using a remote git repository for configuration inotify
         // style file watching should be used instead of polling.
@@ -357,6 +428,19 @@ impl ConfigReader for DBConfigReader {
 /// files passed in
 ///
 /// Makes use of [get_valid_lorry_specs] to load each config file
+///
+/// # Configuration
+///
+/// ```yaml
+/// lorry:
+///   type: git
+///   url: https://gitlab.com/CodethinkLabs/lorry/lorry2.git
+///   ref_patterns:
+///     - 'ma*'
+///     - 'refs/tags/*'
+///   ignore_patterns:
+///     - 'refs/heads/ks/*'
+/// ```
 #[allow(deprecated)]
 fn read_spec_files(
     filenames: Vec<PathBuf>,
@@ -463,6 +547,7 @@ pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigErr
     Ok(results)
 }
 
+/// Fetch changes to the configuration from the remote
 async fn update_confgit(
     workspace: &Workspace,
     git_config_path: &Path,

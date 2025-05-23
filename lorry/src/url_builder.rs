@@ -1,11 +1,13 @@
 //!
 //! Build URLs of targets
 //!
+
 use std::path::PathBuf;
 
 use url::Url;
 use workerlib::redact;
 
+/// URLBuilder Errors
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("Could not read token file: {0}")]
@@ -13,9 +15,9 @@ pub enum Error {
     #[error("Url cannot be constructed for some reason: {0}")]
     CannotConstructUrl(String),
 }
-
-/// TokenBuilder takes a private token or token file and returns a token as String.
-/// Prioritises token over token file.
+/// Resolve a private token/token file
+///
+/// Prioritises private token over token file.
 #[derive(Clone, Debug, Default)]
 pub struct TokenBuilder {
     private_token: Option<String>,
@@ -34,8 +36,24 @@ impl TokenBuilder {
         }
     }
 }
-/// URLBuilder constructs URL for downstreams and remote lorry configurations
+/// URLBuilder constructs URLs for downstreams and remote lorry configurations
 /// with authentication data
+///
+/// * If a hostname is supplied, HTTP/HTTPS is selected over File.
+/// * If a private token is supplied, HTTP/HTTPS is selected over SSH.
+///
+/// # Example
+///
+/// ```yaml
+/// [downstream]
+/// kind = "gitlab"
+/// username = "oauth2"
+/// hostname = "127.0.0.1:9999"
+/// insecure-http = true
+/// private-token = "GPLAT..."
+/// ```
+///
+/// -> `http://127.0.0.1:9999/oauth2:GPLAT.../`
 #[derive(Clone, Debug, Default)]
 pub struct UrlBuilder {
     pub hostname: Option<String>,
@@ -47,36 +65,43 @@ pub struct UrlBuilder {
 }
 
 impl UrlBuilder {
+    /// Hostname implies HTTP/SSH
     pub fn hostname(mut self, hostname: &str) -> Self {
         self.hostname = Some(hostname.to_string());
         self
     }
 
+    /// File url root directory
     pub fn base_dir(mut self, base_dir: &str) -> Self {
         self.base_dir = Some(base_dir.to_string());
         self
     }
 
+    /// Username for basic authentication
     pub fn username(mut self, username: Option<String>) -> Self {
         self.username = username;
         self
     }
 
+    /// Gitlab private token
     pub fn private_token(mut self, private_token: Option<String>) -> Self {
         self.token_builder.private_token = private_token;
         self
     }
 
+    /// Gitlab token from a token file
     pub fn token_file(mut self, token_file: Option<PathBuf>) -> Self {
         self.token_builder.token_file = token_file;
         self
     }
 
+    /// Set the url port
     pub fn port(mut self, port: Option<u16>) -> Self {
         self.port = port;
         self
     }
 
+    /// HTTP/HTTPS
     pub fn insecure(mut self, insecure: bool) -> Self {
         self.insecure = if insecure { Some(true) } else { None };
         self

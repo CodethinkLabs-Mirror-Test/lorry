@@ -12,7 +12,10 @@ use crate::state_db::models::JobKind;
 /// completed before), or it is completed, with some exit status.
 #[derive(Serialize, Deserialize, PartialEq, Copy, Clone, Debug)]
 pub enum JobExitStatus {
+    /// Exit code of a completed job
     FinishedExitCode(i64),
+
+    /// Indicate that this job is currently running
     Running,
 }
 
@@ -26,21 +29,33 @@ impl From<Option<i64>> for JobExitStatus {
     }
 }
 
-/// Sent by the controller to the worker to specify the job the worker should work on
+/// Jobs specification sent by the Scheduler and picked up by a Worker.
+///
+/// A job is only spawned when the associated lorry's upstream repository
+/// has been prepared.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Job {
-    // The text of the job, this would be the contents of the .lorry file
+    /// The text of the job, this would be the contents of the .lorry file
     pub lorry_name: String,
+
+    /// Specs relating to the current job
     pub lorry_spec: workerlib::LorrySpec,
+
+    /// Uniquely identify the current job
     pub id: JobId,
+
+    /// Partial path of Lorry
     pub path: LorryPath,
-    // If the working copies were mirrored before this date, delete them
+
+    /// Remove mirrors of this Lorry before the purge_cutoff
     pub purge_cutoff: TimeStamp,
+
+    /// Mirror, Git cleanup, Fsck
     pub job_kind: JobKind,
 }
 
-// Represents the partial file path that identifies a lorry spec; i.e by the
-// relative upstream path it will be mirrored to.
+/// The partial file path that identifies a lorry spec; i.e by the
+/// relative upstream path it will be mirrored to.
 #[derive(
     Serialize, Deserialize, Debug, Clone, sqlx::Type, PartialEq, PartialOrd, Eq, Ord, Hash,
 )]
@@ -55,10 +70,12 @@ impl std::fmt::Display for LorryPath {
 }
 
 impl LorryPath {
+    /// New [LorryPath] from String
     pub fn new(s: String) -> Self {
         LorryPath(s)
     }
 
+    /// Split a lorry path into its respective path components
     pub fn components(&self) -> Vec<&str> {
         self.0.split('/').collect::<Vec<_>>()
     }
@@ -70,11 +87,16 @@ impl<'a> From<&'a LorryPath> for gitlab::api::common::NameOrId<'a> {
     }
 }
 
+/// The Id of a job ensures that job re-runs for a lorry can be uniquely
+/// identified and reported.
 #[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug, PartialEq)]
 #[serde(transparent)]
 #[sqlx(transparent)]
 pub struct JobId(pub i64);
 
+/// Time relative to unix epoch
+///
+/// Used to handle job cleanup and priority in Lorry's job queue.
 #[derive(Serialize, Deserialize, Copy, Clone, sqlx::Type, Debug, sqlx::FromRow)]
 #[sqlx(transparent)]
 pub struct TimeStamp(pub i64);

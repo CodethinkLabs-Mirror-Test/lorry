@@ -20,7 +20,11 @@ use tracing::Level;
 const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
 const DEFAULT_CONFIG_CONNECTION_TIMEOUT: &str = "PT5S";
 const DEFAULT_CONFIG_REMOTE_BRANCH: &str = "main";
+
+/// Default HTTP/HTTPS used for cloning operations
 pub const DEFAULT_INSECURE_HTTP: bool = false;
+
+/// Default number of failed mirrors before an email is sent to recipients
 pub const DEFAULT_ALERT_THRESHOLD: u32 = 3;
 
 /// A configuration related error
@@ -39,10 +43,20 @@ pub enum Error {
     ConflictingValue(String),
 }
 
+/// Configuration for a Lorry downstream host
+///
+/// Note that we currently support Gitlab and local downstreams only.
+/// # Configuration
+/// ```yaml
+/// [downstream]
+/// kind = "local"
+/// base-dir = "./mirrors"
+/// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind")]
 #[serde(rename_all = "kebab-case")]
 pub enum Downstream {
+    /// Gitlab downstream host
     Gitlab {
         hostname: String,
         username: Option<String>,
@@ -54,7 +68,9 @@ pub enum Downstream {
         #[serde(rename = "private-token-file")]
         gitlab_private_token_file: Option<PathBuf>,
     },
+    /// Local downstream host
     Local {
+        /// Directory to store mirrors to on disk
         #[serde(rename = "base-dir")]
         base_dir: PathBuf,
     },
@@ -77,20 +93,39 @@ impl Default for Downstream {
         }
     }
 }
-/// Mechanism to use for cloing repositories
+/// Mechanism to use for cloning, fetching and remote connections
+///
+/// # Configuration
+///
+/// ```yaml
+/// [clone]
+/// engine = "GitBinary"
+/// ```
 #[derive(Default, Debug, Deserialize, Clone)]
 pub enum CloneEngine {
+    /// Git binaries
     #[default]
     GitBinary,
-
+    /// Git2 bindings
     Libgit2,
 }
 
+/// HTTP version configuration for Git binaries
+///
+/// Libgit2 does not support HTTP version configuration.
+///
+/// # Example
+///
+/// ```yaml
+/// http-version = "HTTP/2"
+/// ```
 #[derive(Default, Deserialize, Debug, Clone, PartialEq)]
 pub enum HttpVersion {
+    /// Use HTTP/1.1
     #[default]
     #[serde(rename = "HTTP/1.1")]
     V1,
+    /// Alternatively, use HTTP/2
     #[serde(rename = "HTTP/2")]
     V2,
 }
@@ -104,6 +139,16 @@ impl fmt::Display for HttpVersion {
     }
 }
 /// Clone options
+///
+/// As of Lorry 2.5 this is also used to configure remote connections.
+///
+/// # Configuration
+///
+/// ```yaml
+/// [clone]
+/// engine = "GitBinary"
+/// n-threads = 8
+/// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[serde(default)]
@@ -112,7 +157,6 @@ pub struct Clone {
     /// the native git binary. Each option has different performance and
     /// security implications.
     pub engine: CloneEngine,
-
     /// Number of threads to use for cloning, this setting only effects
     /// the operation when using the git binary
     pub n_threads: usize,
@@ -127,14 +171,36 @@ impl Default for Clone {
     }
 }
 
+/// Connection encryption for smtp notifications
+///
+/// # Arguments
+///
+/// * Starttls: Starttls required
+/// * Required: Connection 100% over TLS
+/// * None: Insecure
 #[derive(Default, Debug, Deserialize, Clone)]
 pub enum SmtpSecurity {
+    /// Initiate upgrade to TLS
     #[default]
     Starttls,
+    /// Require TLS
     Required,
+    /// Insecure
     None,
 }
 
+/// Configuration for SMTP notifications
+///
+/// # Configuration
+///
+/// ```yaml
+/// [smtp]
+/// endpoint = "127.0.0.1"
+/// port = 2525
+/// password = "password"
+/// base-url = "http://127.0.0.1:3000"
+/// from-address = "lorry@example.org"
+/// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Smtp {
@@ -148,10 +214,12 @@ pub struct Smtp {
     pub from_address: String,
     /// Url used in construction of links sent in e-mail notifications
     pub base_url: Option<String>,
+    /// Number of failed runs before notification
     pub alert_threshold: Option<u32>,
 }
 
 impl Smtp {
+    /// Lettre configuration using supplied endpoint and security settings
     pub fn tls_config(&self) -> Tls {
         match self.security {
             SmtpSecurity::Required => {
@@ -169,10 +237,24 @@ impl Smtp {
     }
 }
 
+/// Configure the alert recipients for specified mirrors
+///
+/// This is defined as a sub-table within the SMTP table.
+///
+/// # Configuration
+///
+/// ```yaml
+/// [[alert-groups]]
+/// recipient = "fuu@example.org"
+/// pattern = ".*"
+/// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct AlertGroup {
+    /// fuu@example.org
     pub recipient: String,
+
+    /// ".*"
     pub pattern: String,
 }
 
@@ -211,10 +293,20 @@ impl Default for Logging {
 }
 /// Configuration source which can either be a directory on disk or a remote
 /// git repository.
+///
+/// # Configuration
+///
+/// ```yaml
+/// [config-source]
+/// kind = "local"
+/// path = "./example"
+/// update-period = "PT1M"
+/// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind")]
 #[serde(rename_all = "kebab-case")]
 pub enum ConfigSource {
+    /// Pull configuration from disk
     Local {
         /// Path to load configuration files from
         path: PathBuf,
@@ -223,6 +315,7 @@ pub enum ConfigSource {
         #[serde(default = "ConfigSource::update_period")]
         update_period: Duration,
     },
+    /// Pull configuration from a remote Git repository
     Repository {
         /// Remote URL to clone the remote Git repository from
         url: String,
@@ -267,7 +360,7 @@ impl Default for ConfigSource {
     }
 }
 
-/// Settings for the creating the lorry controller server.
+/// Root of Configuration for Lorry
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -286,6 +379,8 @@ pub struct Configuration {
     /// from configuration_directory.
     #[deprecated]
     pub confgit_url: Option<String>,
+
+    /// Branch to checkout in your working directory
     #[deprecated]
     pub confgit_branch: Option<String>,
 
@@ -307,6 +402,7 @@ pub struct Configuration {
     #[serde(rename = "statedb")]
     pub state_db: String,
 
+    /// Tracing logging level ERROR|WARN|INFO|DEBUG|TRACE
     #[deprecated]
     #[serde_as(as = "Option<DisplayFromStr>")]
     pub log_level: Option<Level>,
@@ -317,12 +413,13 @@ pub struct Configuration {
     pub port: u16,
 
     #[deprecated]
-    // The hostname (and optional port number) of the downstream mirror
-    // e.g. `127.0.0.1:9999`
+    /// The hostname (and optional port number) of the downstream mirror
+    /// e.g. `127.0.0.1:9999`
     pub hostname: Option<String>,
 
     pub downstream: Downstream,
 
+    /// Visibility of Git repository
     pub visibility: Visibility,
 
     #[deprecated]
@@ -340,10 +437,12 @@ pub struct Configuration {
     pub gitlab_private_token_file: Option<PathBuf>,
 
     #[deprecated]
+    /// Token for accessing a remote configuration
     #[serde(rename = "gitlab-private-confgit-token")]
     pub gitlab_private_confgit_token: Option<String>,
 
     #[deprecated]
+    /// Token file for accessing a remote configuration
     #[serde(rename = "gitlab-private-confgit-token-file")]
     pub gitlab_private_confgit_token_file: Option<PathBuf>,
 
@@ -367,9 +466,10 @@ pub struct Configuration {
     #[serde(rename = "maximum-redirects")]
     pub maximum_redirects: Option<u32>,
 
+    /// Path to where Lorry's workspace is on disk
     pub working_area: PathBuf,
 
-    /// Clone/fetch related options.
+    /// Clone/fetch/remote related options.
     pub clone: Clone,
 
     /// Email address used as the administrator contact as well as part of
@@ -402,8 +502,13 @@ pub struct Configuration {
     /// [storage format](https://git-scm.com/docs/git-credential-store)
     pub git_credentials_file: Option<PathBuf>,
 
+    /// SMTP notification related options.
     pub smtp: Option<Smtp>,
+
+    /// Specify alert recipients for mirrors.
     pub alert_groups: Option<Vec<AlertGroup>>,
+
+    /// Version of HTTP used for git binary operations.
     pub http_version: HttpVersion,
 
     /// Source to load Lorry configuration from, either a directory or a git
@@ -411,7 +516,6 @@ pub struct Configuration {
     pub config_source: ConfigSource,
 }
 
-// Default configuration values
 impl Default for Configuration {
     #[allow(deprecated)]
     fn default() -> Self {
@@ -466,7 +570,11 @@ pub fn validate_logging(mut cfg: Configuration) -> Result<Configuration, Error> 
 
     Ok(cfg)
 }
-// Parse the raw configuration and modify
+
+/// Parse and validate a raw configuration
+///
+/// Tokens specified in Lorry's environment are prioritised over tokens
+/// specified in the configuration.
 #[allow(deprecated)]
 pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     // Resolve the absolute path of the global git config file
@@ -753,6 +861,9 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
 }
 
 /// Load the raw Lorry TOML config at the specified path
+///
+/// Parses the toml and causes Lorry to panic if there are any errors during
+/// serialization.
 pub fn load_raw(path: &Path) -> Result<Configuration, Error> {
     let cfg_str = read_to_string(path)?;
     let cfg_raw = toml::from_str(&cfg_str)?;
@@ -781,6 +892,8 @@ mod tests {
 
     pub const EXAMPLE_CONFIG: &str = include_str!("../../lorry.example.toml");
 
+    // Test that the raw config can be serialized into Configuration and that
+    // it can be validated.
     #[test]
     fn config_controller_parse() {
         let config = r#"
@@ -849,6 +962,8 @@ mod tests {
         }
     }
 
+    // Test that configuration for a local downstream can be serialized
+    // and validated.
     #[test]
     fn config_controller_parse_local() {
         let config = r#"
@@ -879,6 +994,7 @@ mod tests {
         }
     }
 
+    // Test `lorry.example.toml`
     #[test]
     fn test_example_config() {
         // ensure that the example configuration shipped with Lorry is valid

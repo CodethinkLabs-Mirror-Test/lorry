@@ -1,10 +1,14 @@
+//!
+//! Git binary for listing refs on a remote
+//!
+
 use std::path::Path;
 
 use tokio::process::Command;
 
 use crate::{execute::CommandBuilder, remote::RemoteRefs};
 
-/// Use git binary to list the references on a remote with `git ls-remote`.
+/// List refs on a remote with `git ls-remote`.
 pub struct LsRemote<'a> {
     // Path to target
     pub url: &'a url::Url,

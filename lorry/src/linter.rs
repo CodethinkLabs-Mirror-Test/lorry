@@ -9,7 +9,7 @@
 //! The [`Stats`] record how many Git repos & raw files are to be mirrored.
 //!
 //! The linting checks for duplicates in the config file
-//!
+
 use crate::comms::LorryPath;
 use crate::read_config::Config;
 use crate::read_config::ReadConfigError;
@@ -18,6 +18,7 @@ use crate::validator::Validator;
 use std::{collections::BTreeMap, fmt::Display, path::Path};
 use workerlib::LorrySpec;
 
+/// Error occured while linting specs or Lorry configuration files
 #[derive(thiserror::Error, Debug)]
 pub enum LinterError {
     /// Indicates something went wrong loading the mirror specifications
@@ -38,6 +39,9 @@ pub enum LinterError {
 }
 
 /// Configuration stats
+///
+/// Display the number of each mirror type when running Lorry is run to
+/// validate.
 #[derive(Default)]
 pub struct Stats {
     /// The number of specification files (eg /example/lorry-controller.conf)
@@ -66,6 +70,7 @@ pub struct Linter<'a> {
 }
 
 impl<'a> Linter<'a> {
+    /// New linter with a path to the config
     pub fn new(path: &'a Path) -> Linter<'a> {
         Self { path }
     }

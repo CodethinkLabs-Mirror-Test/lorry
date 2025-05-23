@@ -106,7 +106,6 @@ impl Debug for FileTree {
 
 /// FileTrees is considered equal when both trees contain the same files based
 /// on name only.
-///
 impl PartialEq for FileTree {
     fn eq(&self, other: &Self) -> bool {
         if self.0.len() != other.0.len() {
@@ -234,7 +233,10 @@ impl FileTree {
 }
 
 /// Cleans up empty directories for a raw file mirror if it is no longer
-/// described in the configuration.
+/// described in the configuration
+///
+/// The raw-file is expected to be removed from the current directory before
+/// this function is called.
 async fn delete_empty_directories(
     relative_path: Option<&RelativePath>,
     work_dir: &Path,

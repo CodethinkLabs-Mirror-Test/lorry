@@ -5,10 +5,11 @@ use url::Url;
 
 use crate::execute::CommandBuilder;
 
-/// Use git binary to find the default branch of a git repository.
-/// uses `git remote show`.
+/// Find the default branch of a git repository
 pub struct GetHead<'a> {
+    /// The url of the target repository
     pub url: &'a Url,
+    /// Path to Lorry's git config
     pub config_path: &'a Path,
 }
 

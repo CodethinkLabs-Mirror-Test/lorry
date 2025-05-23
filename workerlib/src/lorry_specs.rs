@@ -10,43 +10,66 @@ use std::collections::BTreeMap;
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(tag = "type")]
 pub enum LorrySpec {
+    /// Git mirror
     #[serde(rename = "git")]
     Git(SingleLorry),
 
+    /// Raw-file mirror
     #[serde(rename = "raw-file")]
     RawFiles(MultipleRawFiles),
 }
 
+/// Settings for git cleanup operations
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 pub struct GCOptions {
+    /// Enable gc
     pub enabled: bool,
+
+    /// TODO
     pub window_size: Option<String>,
 }
 
+/// Specification of a Git mirror
+///
+/// Explicitly a single lorry as git mirrors can only target a single
+/// repository.
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 pub struct SingleLorry {
+    /// Url of the target git repository
     pub url: String,
-
+    /// Verify SSL certificates default to true
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
-
+    /// Deprecated refspec option
     #[deprecated]
     pub refspecs: Option<Vec<String>>,
-
+    /// Patterns to match valid refs
     pub ref_patterns: Option<Vec<String>>,
+    /// Refs to ignore
     pub ignore_patterns: Option<Vec<String>>,
+    /// Enable large file storage
+    ///
+    /// TODO: Re-enable lfs for git mirrors
     pub lfs: Option<bool>,
+    /// Git cleanup settings
     pub gc: Option<GCOptions>,
 }
 
+/// Specification for a raw-file mirror
+///
+/// This can be a collection of raw files under the same identifier.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
 pub struct MultipleRawFiles {
+    /// Target urls and sha256 for raw-files
     pub urls: Vec<RawFileURLMapping>,
 
-    // TODO should this be per file or per-entry?
+    /// Verify SSL certificates default to true
+    ///
+    /// TODO should this be per file or per-entry?
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
 
+    /// Git cleanup settings
     pub gc: Option<GCOptions>,
 }
 
@@ -66,11 +89,15 @@ impl MultipleRawFiles {
     }
 }
 
+/// Specification for a raw-file
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct RawFileURLMapping {
+    /// Destination on disk to store raw-file to
     #[serde(default = "empty_relative_path")]
     pub destination: RelativePathBuf,
+    /// Target url
     pub url: url::Url,
+    /// SHA256 to verify that raw-file has imported successfully
     pub sha256sum: Option<String>,
 }
 

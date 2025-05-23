@@ -61,6 +61,7 @@ fn get_i64<T: Display>(s: T) -> Result<i64> {
     Ok(seconds)
 }
 
+/// Display a timestamp in format YYYY-MM-DDThh:mm:ss.sssZ
 pub fn timestamp<T: Display>(s: T, _: &dyn askama::Values) -> Result<String> {
     let seconds = get_i64(s)?;
     match DateTime::from_timestamp(seconds, 0) {
@@ -69,6 +70,7 @@ pub fn timestamp<T: Display>(s: T, _: &dyn askama::Values) -> Result<String> {
     }
 }
 
+/// Display time since start in a [friendly] format
 pub fn friendly_time<T: Display>(s: T, _: &dyn askama::Values) -> Result<String> {
     let seconds = get_i64(s)?;
     if seconds > 0 {
@@ -84,11 +86,13 @@ pub fn friendly_time<T: Display>(s: T, _: &dyn askama::Values) -> Result<String>
     }
 }
 
+/// Display duration in a [friendly] format
 pub fn friendly_duration<T: Display>(s: T, _: &dyn askama::Values) -> Result<String> {
     let seconds = get_i64(s)?;
     Ok(friendly(seconds))
 }
 
+/// Display job status on Lorry Web UI with colour
 pub fn duration_between<T: Display>(start: T, _: &dyn askama::Values, end: T) -> Result<String> {
     let start_time = DateTime::from_timestamp(get_i64(start)?, 0).unwrap();
     let end_time = DateTime::from_timestamp(get_i64(end)?, 0).unwrap();
@@ -114,6 +118,7 @@ pub fn pretty_job_status<T: Display>(code_str: T, _: &dyn askama::Values) -> Res
     }
 }
 
+/// Display Job kind Mirror|GC|Fsck on Lorry Web UI with colour
 pub fn pretty_job_kind<T: Display>(kind_str: T, _: &dyn askama::Values) -> Result<String> {
     match kind_str.to_string().as_str() {
         "Mirror" => Ok(String::from(
@@ -129,6 +134,7 @@ pub fn pretty_job_kind<T: Display>(kind_str: T, _: &dyn askama::Values) -> Resul
     }
 }
 
+/// Display a job's current stauts Running|Ready|Idle on Lorry Web UI with colour
 pub fn pretty_status<T: Display>(status: T, _: &dyn askama::Values) -> Result<String> {
     match status.to_string().as_str() {
         "Running" => Ok(
@@ -144,6 +150,7 @@ pub fn pretty_status<T: Display>(status: T, _: &dyn askama::Values) -> Result<St
     }
 }
 
+/// Display warnings on Lorry Web UI with colour
 pub fn pretty_warning_badge<T: Display>(n_warnings: T, _: &dyn askama::Values) -> Result<String> {
     match get_i64(n_warnings) {
         Ok(count) => {
@@ -160,6 +167,7 @@ pub fn pretty_warning_badge<T: Display>(n_warnings: T, _: &dyn askama::Values) -
     }
 }
 
+/// Display warning count on Lorry Web UI with colour
 pub fn pretty_warning_count<T: Display>(n_warnings: T, _: &dyn askama::Values) -> Result<String> {
     match get_i64(n_warnings) {
         Ok(count) => {
@@ -176,6 +184,7 @@ pub fn pretty_warning_count<T: Display>(n_warnings: T, _: &dyn askama::Values) -
     }
 }
 
+/// Display the current status of a thread Busy|Idle on Lorry Web UI with colour
 pub fn thread_status<T: Display>(status: T, _: &dyn askama::Values) -> Result<String> {
     match status.to_string().as_str() {
         "Busy" => {

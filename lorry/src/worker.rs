@@ -30,6 +30,7 @@ pub enum State {
     /// JobId the thread is currently processing
     Busy((String, JobId)),
 
+    /// The thread is available to pick up a job
     Idle,
 }
 
@@ -191,14 +192,13 @@ where
                 let working_area = self.mirror_settings.working_area.clone();
                 let target_url = self.url_builder.build(&job.path.to_string())?;
 
-                // `clone()` so they can be `move`d into the closure below
                 let mirror_settings = self.mirror_settings.clone();
                 let worker_job = job.clone();
                 let result_ch = self.result_ch.clone();
                 let runner = self.runner.clone();
                 let mirror_path = worker_job.path.to_string();
 
-                // Spawn a tokio task that runs an async closure
+                // Handle mirroring operation in a separate thread
                 let handle = spawn(async move {
                     let runner = runner.lock().await;
 
@@ -257,7 +257,7 @@ where
                     };
                 });
 
-                // Nested (labelled) loop to wait for the handle to finish
+                // Handle timeout
                 'handle_loop: while !handle.is_finished() {
                     // If the task has been running for longer than its timeout
                     // abort it
@@ -299,7 +299,6 @@ where
                         );
                     }
 
-                    // Sleep for polling interval
                     sleep(self.polling_interval).await;
                 }
             } else {

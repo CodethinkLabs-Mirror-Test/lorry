@@ -17,17 +17,6 @@ maximum-redirects = 1
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
 
-# Gitlab private token for confgit, will fall back to gitlab-private-token
-# if it is not specified.
-# gitlab-private-confgit-token = "GPLAT..."
-
-# Optional path to a gitlab GPLAT token file, will fall back to
-# gitlab-private-token-file if not specified
-# gitlab-private-confgit-token-file = ".token"
-
-# If you are using a local downstream, one of the two confgit-token
-# configurations must be specified.
-
 # The version of HTTP Lorry uses when cloning with Git binary. Note that
 # git only accepts HTTP/1.1 and HTTP/2. If unspecified, the default http
 # version configuration depends on libcurl. Libgit2 does not support
@@ -60,10 +49,6 @@ namespace_depth = 4
 
 # If sha256sums are required for all raw file mirrors.
 # sha256sums-required = true
-
-# Username which should be configured for automated commits of Lorry raw-file
-# mirrors. This name will show up in the Git log.
-# username = "lorry@example.org"
 
 # The port that Lorry should listen to for incoming network connections on.
 port = 3000
@@ -100,6 +85,8 @@ update-period = "PT1M"
 # or, alternatively, a file that contains a gitlab token, will fall back to the
 # token file in the downstream config
 # confgit-token-file = ".confgit-token"
+# If you are using a local downstream, one of the two confgit-token
+# configurations must be specified.
 
 # To configure lorry using a local downstream these fields are required.
 # Raw-files are currently unsupported for local downstreams.
