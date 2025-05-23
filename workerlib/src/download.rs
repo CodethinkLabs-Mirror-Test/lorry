@@ -29,8 +29,10 @@ pub enum FileDownloadError {
     #[error("Could not write to file")]
     CouldNotWriteToFile { source: std::io::Error },
 
-    #[error("An unexpected status code was returned from the server: status code {0}")]
-    InvalidStatusCode(u16),
+    #[error(
+        "An unexpected status code was returned from the server: status code {status} for URL: {url}"
+    )]
+    InvalidStatusCode { status: u16, url: String },
 }
 
 /// Download a raw file from the specified source and write to raw
@@ -68,7 +70,10 @@ pub(crate) async fn download_file(
     // it was valid to encounter a zero status because of how we "move
     // local files around" Determine whether this is still an issue.
     if res.status() != 200 && res.status() != 0 {
-        return Err(FileDownloadError::InvalidStatusCode(res.status().into()));
+        return Err(FileDownloadError::InvalidStatusCode {
+            status: res.status().into(),
+            url: url.to_string(),
+        });
     }
 
     let file_destination_as_string = file_destination.to_string_lossy();
