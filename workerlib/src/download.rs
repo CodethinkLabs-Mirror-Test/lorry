@@ -37,7 +37,7 @@ pub enum FileDownloadError {
 
 /// Download a raw file from the specified source and write to raw
 /// file location on disk
-#[tracing::instrument(name = "download_file", skip_all, fields(url = url.to_string()))]
+#[tracing::instrument(name = "download_file", skip_all)]
 pub(crate) async fn download_file(
     file_destination: &Path,
     url: &url::Url,
@@ -96,7 +96,6 @@ pub(crate) async fn download_file(
         None => None,
     }.map(chrono::DateTime::<chrono::Utc>::from);
 
-    tracing::info!("Writing contents to: {:?}", file_destination_as_string);
     // We download potentially large raw files with lorry
     let mut stream = res.bytes_stream();
     while let Some(chunk) = stream.next().await {

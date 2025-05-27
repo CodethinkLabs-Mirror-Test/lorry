@@ -200,6 +200,10 @@ pub mod models {
                         pattern: message.to_string(),
                     },
                 },
+                "OnlyRefTags" => Warning {
+                    id,
+                    warning: workerlib::Warning::OnlyRefTags,
+                },
                 _ => unreachable!(),
             }
         }
@@ -1247,6 +1251,7 @@ INSERT INTO refs (
                     Warning::NonMatchingRefSpecs { pattern } => {
                         (String::from("NonMatchingRefSpecs"), pattern.clone())
                     }
+                    Warning::OnlyRefTags => (String::from("OnlyRefTags"), String::new()),
                 };
                 sqlx::query!(
                     r#"

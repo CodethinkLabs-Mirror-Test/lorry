@@ -60,13 +60,18 @@ pub enum Warning {
         /// Pattern from the configuration that did not match any refs
         pattern: String,
     },
+    /// If only tags have been pulled from upstream, the repo will look broken
+    /// so we display a warning.
+    OnlyRefTags,
 }
+// TODO: Perhaps add a feature to the web ui to suppress warnings.
 
 impl Warning {
     /// Return a nicely formatted name
     pub fn name(&self) -> String {
         match self {
             Warning::NonMatchingRefSpecs { pattern: _ } => String::from("NonMatchingRefSpec"),
+            Warning::OnlyRefTags => String::from("OnlyRefTags"),
         }
     }
 
@@ -74,6 +79,9 @@ impl Warning {
     pub fn message(&self) -> String {
         match self {
             Warning::NonMatchingRefSpecs { pattern } => pattern.clone(),
+            Warning::OnlyRefTags => String::from(
+                "Only tags have been pulled from upstream, repository will appear empty",
+            ),
         }
     }
 }
@@ -463,12 +471,21 @@ async fn push_to_mirror_server(
 
     Ok(MirrorStatus {
         push_refs,
-        warnings: missing
-            .iter()
-            .map(|pattern| Warning::NonMatchingRefSpecs {
-                pattern: pattern.0.to_string(),
-            })
-            .collect(),
+        warnings: {
+            let mut warnings = vec![];
+            if !refs.iter().any(|refs| refs.0.contains("refs/heads")) {
+                warnings.push(Warning::OnlyRefTags)
+            }
+            warnings.extend(
+                missing
+                    .iter()
+                    .map(|pattern| Warning::NonMatchingRefSpecs {
+                        pattern: pattern.0.to_string(),
+                    })
+                    .collect::<Vec<Warning>>(),
+            );
+            warnings
+        },
     })
 }
 
