@@ -62,3 +62,6 @@ serial_test = "3.2.0"
 [build-dependencies]
 sqlx = "0.8.5"
 tokio = "1.27"
+anyhow = "1.0.70"
+git2 = "0.20.1"
+rustc_version = "0.2"
