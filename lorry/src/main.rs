@@ -130,6 +130,10 @@ struct ControllerCommandLineArguments {
     /// Allow duplicate mirrors and raw files in config validation
     #[arg(long = "allow-duplicates", default_value = "false")]
     validate_allow_duplicates: bool,
+
+    /// Print version and compilation information and exit
+    #[arg(long = "version", default_value = "false")]
+    version: bool,
 }
 
 /// The `hostname` parameter in the config can contain only a name and a port
@@ -300,6 +304,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
             default_handler(info);
             std::process::exit(1);
         }));
+    }
+
+    if args.version {
+        let pkg_version = env!("CARGO_PKG_VERSION");
+        let commit = option_env!("LORRY_COMMIT")
+            .map(|s| &s[0..7])
+            .unwrap_or_default();
+        let toolchain_version = env!("LORRY_TOOLCHAIN_VERSION");
+        println!(
+            "lorry {} {} (built with rust {})",
+            pkg_version, commit, toolchain_version
+        );
+        return Ok(());
     }
 
     // Validate a lorry confgit file and record stats
