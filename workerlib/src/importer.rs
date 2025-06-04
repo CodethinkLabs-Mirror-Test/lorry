@@ -217,9 +217,7 @@ impl FileTree {
                 |name| Ok(name.to_string_lossy()),
             )?;
             let mut target_path = raw_file_mapping.destination.clone();
-            if !target_path.to_string().ends_with(&file_name.to_string()) {
-                target_path.push(file_name.to_string());
-            }
+            target_path.push(file_name.to_string());
             tree.insert(
                 target_path.normalize(),
                 FileEntry::Remote((
@@ -718,87 +716,6 @@ mod tests {
             .unwrap());
     }
 
-    /// Changing paths from "explicit" to "implied" and the reverse should
-    /// not cause any file system changes.
-    #[tokio::test]
-    pub async fn test_importer_explicit_to_implied() {
-        let mut server = Server::new_async().await;
-        let content_url_1 = server
-            .mock("GET", "/content-1.txt")
-            .with_body("content-1")
-            .with_status(200)
-            .create_async()
-            .await;
-
-        let importer = Importer(MultipleRawFiles {
-            urls: vec![RawFileURLMapping {
-                destination: RelativePathBuf::from_path(Path::new("a/b/content-1.txt")).unwrap(),
-                url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
-                sha256sum: None,
-            }],
-            ..Default::default()
-        });
-
-        let work_dir = tempdir().unwrap();
-
-        let importer_args = &Arguments {
-            working_area: work_dir.path().to_path_buf(),
-            check_ssl_certificates: false,
-            ..Default::default()
-        };
-
-        // file system was modified
-        assert!(importer
-            .ensure(work_dir.path(), importer_args,)
-            .await
-            .unwrap());
-
-        assert!(work_dir.path().join("a/b/content-1.txt").exists());
-
-        // remote was contacted
-        content_url_1.assert_async().await;
-
-        // path is changed to be "implied"
-
-        let importer = Importer(MultipleRawFiles {
-            urls: vec![RawFileURLMapping {
-                destination: RelativePathBuf::from_path(Path::new("a/b")).unwrap(),
-                url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
-                sha256sum: None,
-            }],
-            ..Default::default()
-        });
-
-        // file system should not be modified
-        assert!(!importer
-            .ensure(work_dir.path(), importer_args,)
-            .await
-            .unwrap());
-
-        // Path continues to exist
-        assert!(work_dir.path().join("a/b/content-1.txt").exists());
-
-        // change back to explicit
-
-        let importer = Importer(MultipleRawFiles {
-            urls: vec![RawFileURLMapping {
-                destination: RelativePathBuf::from_path(Path::new("a/b/content-1.txt")).unwrap(),
-                url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
-                sha256sum: None,
-            }],
-            ..Default::default()
-        });
-
-        // file system should not be modified
-        assert!(!importer
-            .ensure(work_dir.path(), importer_args,)
-            .await
-            .unwrap());
-
-        // Path continues to exist
-        assert!(work_dir.path().join("a/b/content-1.txt").exists());
-    }
-
     /// Test to ensure key names are normalized
     #[tokio::test]
     pub async fn test_importer_normalized_key_names() {
@@ -850,10 +767,7 @@ mod tests {
         // "test/content-1.txt/content-1.txt" is created.
         let importer = Importer(MultipleRawFiles {
             urls: vec![RawFileURLMapping {
-                destination: RelativePathBuf::from_path(Path::new(
-                    "test/content-1.txt/content-1.txt",
-                ))
-                .unwrap(),
+                destination: RelativePathBuf::from_path(Path::new("test/content-1.txt")).unwrap(),
                 url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
                 sha256sum: Some(
                     "1ef0ae7bbe4ce6c99ab744fe8c27582178d69c660538ef6a4b201cf5a944e17a".to_string(),
@@ -874,7 +788,7 @@ mod tests {
         // Create new importer with new file path "test/content-1.txt"
         let importer = Importer(MultipleRawFiles {
             urls: vec![RawFileURLMapping {
-                destination: RelativePathBuf::from_path(Path::new("test/content-1.txt")).unwrap(),
+                destination: RelativePathBuf::from_path(Path::new("test")).unwrap(),
                 url: Url::parse(&(server.url() + "/content-1.txt")).unwrap(),
                 sha256sum: Some(
                     "1ef0ae7bbe4ce6c99ab744fe8c27582178d69c660538ef6a4b201cf5a944e17a".to_string(),
