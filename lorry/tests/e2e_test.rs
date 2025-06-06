@@ -1,5 +1,5 @@
 use serial_test::serial;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use testutil::{GitlabMirroringTestBuilder, LocalMirroringTestBuilder};
 
 mod testutil;
@@ -14,14 +14,21 @@ async fn test_git_mirror() {
         .repository("lorry_git_mirror", "lorry")
         .build()
         .run_test(|token| async move {
-            testutil::commit_exists(
-                LOCAL_GITLAB_URL,
-                "lorry_git_mirror",
-                "lorry",
-                &token,
-                "19685b1fe3b6cc8f40e479067be56609b13156c0",
-            )
-            .await
+            let repos = [testutil::Repository {
+                group_path: "lorry_git_mirror".to_string(),
+                project: "lorry".to_string(),
+            }];
+            let (first, second) = tokio::join!(
+                testutil::projects_exist(LOCAL_GITLAB_URL, &repos, &token),
+                testutil::commit_exists(
+                    LOCAL_GITLAB_URL,
+                    "lorry_git_mirror",
+                    "lorry",
+                    &token,
+                    "19685b1fe3b6cc8f40e479067be56609b13156c0",
+                )
+            );
+            first && second
         })
         .await;
 }
@@ -34,14 +41,21 @@ async fn test_raw_file_mirror() {
         .repository("lorry_raw_file", "lorry-assets")
         .build()
         .run_test(|token| async move {
-            testutil::file_exists(
-                LOCAL_GITLAB_URL,
-                "lorry_raw_file",
-                "lorry-assets",
-                &token,
-                "lorry-tiny.png",
-            )
-            .await
+            let repos = [testutil::Repository {
+                group_path: "lorry_raw_file".to_string(),
+                project: "lorry-assets".to_string(),
+            }];
+            let (first, second) = tokio::join!(
+                testutil::projects_exist(LOCAL_GITLAB_URL, &repos, &token),
+                testutil::file_exists(
+                    LOCAL_GITLAB_URL,
+                    "lorry_raw_file",
+                    "lorry-assets",
+                    &token,
+                    "lorry-tiny.png",
+                )
+            );
+            first && second
         })
         .await;
 }
@@ -56,7 +70,18 @@ async fn test_example() {
         .cwd(PathBuf::from(".."))
         .build()
         .run_test(|token| async move {
-            let (first, second) = tokio::join!(
+            let repos = [
+                testutil::Repository {
+                    group_path: "lorry".to_string(),
+                    project: "lorry".to_string(),
+                },
+                testutil::Repository {
+                    group_path: "raw-assets".to_string(),
+                    project: "lorry-assets".to_string(),
+                },
+            ];
+            let (first, second, third) = tokio::join!(
+                testutil::projects_exist(LOCAL_GITLAB_URL, &repos, &token),
                 testutil::commit_exists(
                     LOCAL_GITLAB_URL,
                     "lorry",
@@ -72,7 +97,7 @@ async fn test_example() {
                     "lorry-tiny.png",
                 )
             );
-            first && second
+            first && second && third
         })
         .await;
 }
@@ -86,15 +111,24 @@ async fn test_break_on_http2() {
         .repository("lorry_break_on_http2", "broken-assets")
         .build()
         .run_test(|token| async move {
-            testutil::file_exists(
-                LOCAL_GITLAB_URL,
-                "lorry_break_on_http2",
-                "broken-assets",
-                &token,
-                "lorry-tiny.png",
-            )
-            .await
+            let repos = [testutil::Repository {
+                group_path: "lorry_break_on_http2".to_string(),
+                project: "broken-assets".to_string(),
+            }];
+            testutil::projects_exist(LOCAL_GITLAB_URL, &repos, &token).await
         })
+        .await;
+}
+
+#[tokio::test]
+#[ignore = "This is an e2e test, run with --ignored to run it"]
+#[serial]
+async fn test_email_notifications() {
+    GitlabMirroringTestBuilder::new(PathBuf::from("./tests/e2e-configs/notification_test.toml"))
+        .repository("lorry_notification", "broken")
+        .timeout(300)
+        .build()
+        .run_test(|_token| async move { testutil::email_exists().await })
         .await;
 }
 
@@ -108,7 +142,12 @@ async fn test_local_mirror() {
         .cwd(PathBuf::from("."))
         .build()
         .run_test(|| async move {
-            let (first, second) = tokio::join!(
+            let repo = testutil::Repository {
+                group_path: "lorry_git_mirror".to_string(),
+                project: "lorry".to_string(),
+            };
+            let (first, second, third) = tokio::join!(
+                testutil::local_repository_exists(Path::new("/tmp/mirrors"), &repo),
                 testutil::local_tag_exists(
                     "/tmp/mirrors",
                     "lorry_git_mirror",
@@ -123,7 +162,7 @@ async fn test_local_mirror() {
                     "refs/heads/main"
                 )
             );
-            first && second
+            first && second && third
         })
         .await;
 }

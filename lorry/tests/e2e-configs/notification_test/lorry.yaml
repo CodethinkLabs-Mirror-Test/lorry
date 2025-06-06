@@ -1,0 +1,5 @@
+broken:
+  type: git
+  url: https://gitlab.com/doesnt/exist.git
+  ref_patterns:
+    - "ma*"
