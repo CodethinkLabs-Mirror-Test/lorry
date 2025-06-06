@@ -18,6 +18,7 @@ MIRRORS=(
   "docker://docker.io/library/debian:bookworm docker://$REGISTRY/$NAMESPACE/debian:bookworm"
   "docker://quay.io/podman/stable:v5 docker://$REGISTRY/$NAMESPACE/podman:v5"
   "docker://docker.io/gitlab/gitlab-ce:17.11.2-ce.0 docker://$REGISTRY/$NAMESPACE/gitlab-ce:17.11.2-ce.0"
+  "docker://docker.io/library/rust:1.87.0-bookworm docker://$REGISTRY/$NAMESPACE/rust:1.87.0-bookworm"
 )
 
 BASE_BUILD_IMAGE="quay.io/podman/stable:v5"
