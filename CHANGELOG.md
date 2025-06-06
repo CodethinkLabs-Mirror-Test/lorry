@@ -210,3 +210,13 @@ for all broken mirrors after startup.
 - ls-remote and set-head git operation now can be performed via the git binary.
 - The confgit token (if set through confgit) should now be set via the `[config-source]`
 configuration block. The old `gitlab-private-confgit-token{-file}` works, but is deprecated.
+
+## 2.6.0 (2025-06-06)
+
+Lorry 2.6.0 containes several changes, including:
+- Internal changes, such as refactors to backoff mechanisms, testing frameworks, dependency updates
+- Email notifications on local downstreams
+- Updates to logging set up (log lines now refer to mirrors they're performing)
+- A version flag
+- Consistent way that lorry set the destinations for the raw file mirrors (see
+https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/208)
