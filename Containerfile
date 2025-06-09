@@ -1,4 +1,4 @@
-FROM registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.84-bookworm AS builder
+FROM registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.87.0-bookworm AS builder
 
 RUN mkdir /build /inst
 
