@@ -220,3 +220,7 @@ Lorry 2.6.0 containes several changes, including:
 - A version flag
 - Consistent way that lorry set the destinations for the raw file mirrors (see
 https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/208)
+
+## 2.6.1
+
+Lorry 2.6.1 contains no changes other than a fix to the version of rust that is used to build the container.
