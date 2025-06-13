@@ -32,10 +32,6 @@ const CONFIG_FILENAMES: [&str; 4] = [
     "lorry-controller.yml",
 ];
 
-/// Path within the working directory where the special Lorry configuration
-/// will be stored.
-pub const CONFGIT_DIR_NAME: &str = "__lorry_confgit";
-
 /// Resolved Lorry configurations (loaded up related config files)
 pub type Resolved = Vec<(Config, BTreeMap<String, LorrySpec>)>;
 
@@ -341,7 +337,7 @@ pub struct DBConfigReader {
     /// Interact with Lorry DB
     pub db: StateDatabase,
     /// Read configuration from source provided at an interval
-    pub config: ConfigSource,
+    pub config: Vec<ConfigSource>,
 }
 
 impl DBConfigReader {
@@ -359,30 +355,51 @@ impl DBConfigReader {
     ///     - lorry.yaml
     /// ```
     pub async fn read_config(&self) -> Result<(), ReadConfigError> {
-        match &self.config {
-            ConfigSource::Local(_) => {}
-            ConfigSource::Remote {
-                repository_path,
-                workspace,
-                builder,
-                global_git_config,
-                branch_name,
-                connection_timeout: _,
-            } => {
-                let authenticated_url = builder.build(repository_path)?;
-                update_confgit(
-                    workspace,
-                    global_git_config.as_path(),
-                    &authenticated_url,
-                    branch_name,
-                )
-                .await?;
-            }
-        };
-
-        let lorries_to_add = self.config.resolve()?;
-        tracing::info!("Resolved {} lorries", lorries_to_add.len());
+        let mut to_merge: Vec<Vec<(LorryConfig, LorryPath, String)>> = Vec::new();
         let start = std::time::SystemTime::now();
+        for config_source in self.config.iter() {
+            match config_source {
+                ConfigSource::Local(_) => {}
+                ConfigSource::Remote {
+                    repository_path,
+                    workspace,
+                    builder,
+                    global_git_config,
+                    branch_name,
+                    connection_timeout,
+                } => {
+                    let authenticated_url = builder.build(repository_path)?;
+                    let backoff = ExponentialBackoff {
+                        max_elapsed_time: Some(*connection_timeout),
+                        ..Default::default()
+                    };
+                    backoff::future::retry(backoff.clone(), || async {
+                        tracing::info!(
+                            "Read configuration for {:?} seconds",
+                            backoff.get_elapsed_time()
+                        );
+                        update_confgit(
+                            workspace,
+                            global_git_config.as_path(),
+                            &authenticated_url,
+                            branch_name,
+                        )
+                        .await?;
+                        Ok(())
+                    })
+                    .await?
+                }
+            };
+            let lorries_to_add = config_source.resolve()?;
+            tracing::info!("Resolved {} lorries", lorries_to_add.len());
+            to_merge.push(lorries_to_add);
+        }
+        let lorries_to_add: Vec<(LorryConfig, LorryPath, String)> =
+            to_merge.iter().fold(Vec::default(), |mut accm, item| {
+                accm.extend_from_slice(item.as_slice());
+                accm
+            });
+        tracing::info!("Resolved {} lorries", lorries_to_add.len());
         self.db.update_lorries(lorries_to_add.as_slice()).await?;
         let elapsed = start.elapsed().unwrap();
         tracing::info!("Lorries took: {:?} to load into the database", elapsed);
@@ -398,29 +415,7 @@ impl ConfigReader for DBConfigReader {
     /// connection to a remote is not immediately available and we do not
     /// want lorry to panic.
     async fn read(&self) -> Result<(), ReadConfigError> {
-        // TODO: When not using a remote git repository for configuration inotify
-        // style file watching should be used instead of polling.
-        match self.config {
-            ConfigSource::Local(_) => self.read_config().await?,
-            ConfigSource::Remote {
-                connection_timeout, ..
-            } => {
-                let backoff = ExponentialBackoff {
-                    max_elapsed_time: Some(connection_timeout),
-                    ..Default::default()
-                };
-                backoff::future::retry(backoff.clone(), || async {
-                    tracing::info!(
-                        "Read configuration for {:?} seconds",
-                        backoff.get_elapsed_time()
-                    );
-                    self.read_config().await?;
-                    Ok(())
-                })
-                .await?
-            }
-        }
-        Ok(())
+        self.read_config().await
     }
 }
 
@@ -591,32 +586,18 @@ async fn update_confgit(
 
 #[cfg(test)]
 mod tests {
+    use crate::state_db::init_and_migrate;
+
     use super::*;
     use indoc::indoc;
     use std::fs::{remove_dir_all, write};
     use std::io::Write;
     use tempfile::NamedTempFile;
 
-    #[test]
-    fn test_config_resolve() {
-        let test_dir = tempfile::tempdir().unwrap();
-        let test_dir_path = test_dir.path();
-
-        let git_config_path = test_dir_path.join("lorry.gitconfig");
-        let git_config = workerlib::git_config::Config(git_config_path.clone());
-        git_config
-            .setup(
-                ("Lorry", "Lorry@example.org"),
-                1,
-                false,
-                None,
-                Path::new("/dev/null"),
-                None,
-            )
-            .unwrap();
-
+    fn init_test_config(test_dir_path: &Path) {
+        std::fs::create_dir_all(test_dir_path).unwrap();
         write(
-            Path::new(&test_dir_path).join(Path::new("lorry-controller.conf")),
+            test_dir_path.join(Path::new("lorry-controller.conf")),
             indoc! {r#"
                 [
                     {
@@ -653,7 +634,7 @@ mod tests {
         .unwrap();
 
         write(
-            Path::new(&test_dir_path).join(Path::new("hello.lorry")),
+            test_dir_path.join(Path::new("hello.lorry")),
             indoc! {r#"
                 raw-files1:
                     type: raw-file
@@ -665,7 +646,7 @@ mod tests {
         .unwrap();
 
         write(
-            Path::new(&test_dir_path).join(Path::new("world.lorry")),
+            test_dir_path.join(Path::new("world.lorry")),
             indoc! {r#"
                 raw-files2:
                     type: raw-file
@@ -677,7 +658,7 @@ mod tests {
         .unwrap();
 
         write(
-            Path::new(&test_dir_path).join(Path::new("git.lorry")),
+            test_dir_path.join(Path::new("git.lorry")),
             indoc! {r#"
                 git_mirror:
                     type: git
@@ -686,6 +667,63 @@ mod tests {
             "#},
         )
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn multisource_with_db() {
+        let test_dir = tempfile::tempdir().unwrap();
+        let test_dir_path = test_dir.path();
+
+        let test_dir_a = test_dir_path.join(Path::new("test-a"));
+        init_test_config(test_dir_a.as_path());
+        let test_dir_b = test_dir_path.join(Path::new("test-b"));
+        init_test_config(test_dir_b.as_path());
+
+        let db_url = format!("sqlite:///{}/db.sqlite", test_dir_path.to_string_lossy());
+        init_and_migrate(&db_url).await.unwrap();
+
+        let db = StateDatabase::connect(&db_url, false).await.unwrap();
+        let db_copy = db.clone();
+
+        let config_reader = DBConfigReader {
+            db,
+            config: vec![
+                ConfigSource::Local(test_dir_a),
+                ConfigSource::Local(test_dir_b),
+            ],
+        };
+
+        config_reader.read_config().await.unwrap();
+
+        let all_lorries = db_copy.get_all_lorries_info().await.unwrap();
+        assert!(all_lorries.len() == 3);
+        let l1 = all_lorries.first().unwrap();
+        assert!(l1.name == "lorry-mirrors/hello/raw-files1");
+        let l2 = all_lorries.get(1).unwrap();
+        assert!(l2.name == "lorry-mirrors/world/raw-files2");
+        let l3 = all_lorries.get(2).unwrap();
+        assert!(l3.name == "lorry-mirrors/git/git_mirror");
+    }
+
+    #[test]
+    fn test_config_resolve() {
+        let test_dir = tempfile::tempdir().unwrap();
+        let test_dir_path = test_dir.path();
+
+        let git_config_path = test_dir_path.join("lorry.gitconfig");
+        let git_config = workerlib::git_config::Config(git_config_path.clone());
+        git_config
+            .setup(
+                ("Lorry", "Lorry@example.org"),
+                1,
+                false,
+                None,
+                Path::new("/dev/null"),
+                None,
+            )
+            .unwrap();
+
+        init_test_config(test_dir_path);
 
         let resolved_config = resolve(Path::new(&test_dir_path)).unwrap();
         assert!(resolved_config.len() == 3);

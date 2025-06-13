@@ -13,3 +13,7 @@ namespace_depth = 4
 [clone]
 engine = "GitBinary"
 n-threads = 1
+
+[[config-source]]
+kind = "local"
+path = "./tests/e2e-configs/raw_file_mirror"

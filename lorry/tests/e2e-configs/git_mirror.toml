@@ -3,7 +3,6 @@ username = "oauth2"
 hostname = "localhost:9999"
 working-area = "./workd_git"
 maximum-redirects = 1
-configuration-directory = "./tests/e2e-configs/git_mirror"
 log-level = "INFO"
 port = 3000
 gitlab-insecure-http = true
@@ -13,3 +12,7 @@ namespace_depth = 4
 [clone]
 engine = "GitBinary"
 n-threads = 1
+
+[[config-source]]
+kind = "local"
+path = "./tests/e2e-configs/git_mirror"

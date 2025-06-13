@@ -115,6 +115,10 @@ namespace_depth = 4
 # The port that Lorry should listen to for incoming network connections on.
 port = 3000
 
+# The number of seconds to wait until each configuration source is polled.
+# Default value is 2 minutes
+# configuration-update-period = "PT2M"
+
 # Logging provides event-based diagnostics for Lorry.
 [logging]
 # Logging level
@@ -145,20 +149,18 @@ askpass-program = "./contrib/lorry-askpass"
 
 # ConfigSource is the location that Lorry loads configuration files from. It can
 # either be a remote git repository or a directory on your file system
-[config-source]
+[[config-source]]
 # directory | repository
 kind = "local"
 # Path on disk to a directory of Lorry configuyration
 path = "./example"
-# Period at which the configuration will be scanned on disk
-update-period = "PT1M"
+
 # Or you can specify a Git repository, Lorry will clone the sources into your
-# working directory called $working-dir/__lorry_confgit/git-repository
+# working directory called $working-dir/$hostname[:port][/path]
+# [[config-source]]
 # kind = "repository"
-# URL to clone your repository from, it will check out the sources into 
+# # URL to clone your repository from, it will check out the sources into 
 # url = "https://127.0.0.1:9999/root/config.git"
-# Interval at which to check for new updates
-# update-period = "PT1M"
 # Timeout allocated for retrying the connection to a remote confgit
 # connection-timeout = "PT5S"
 # Branch to checkout in your working directory
@@ -171,6 +173,18 @@ update-period = "PT1M"
 # confgit-token-file = ".confgit-token"
 # If you are using a local downstream, one of the two confgit-token
 # configurations must be specified.
+# NOTE that tokens are optional as your configuration source may not require
+# authentication at all.
+
+# Example of merging two repositories together
+
+# [[config-source]]
+# kind = "repository"
+# url = "http://localhost:9999/root/mirror-cfg-1"
+# 
+# [[config-source]]
+# kind = "repository"
+# url = "http://localhost:9999/root/mirror-cfg-2"
 
 # To configure lorry using a local downstream these fields are required.
 # Raw-files are currently unsupported for local downstreams.
@@ -179,6 +193,7 @@ update-period = "PT1M"
 # The directory that Lorry will mirror to on disk when using a local downstream.
 # This directory must exist.
 # base-dir = "./mirrors"
+
 
 # If you are configuring Lorry to use a Gitlab downstream you should apply these
 [downstream]
