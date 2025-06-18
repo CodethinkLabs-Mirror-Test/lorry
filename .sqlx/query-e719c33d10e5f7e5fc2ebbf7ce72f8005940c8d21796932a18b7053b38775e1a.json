@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\nSELECT\n  lorries.path,\n  interval,\n  lorry_timeout,\n  last_run.ended AS last_run,\n  running_job,\n  last_attempted,\n  last_successful_run.ended AS last_successful_run,\n  last_run.exit AS last_run_exit,\n  last_run.status AS last_status,\n  last_warnings\nFROM lorries\nINNER JOIN jobs AS last_run ON last_run_job_id = last_run.id\nLEFT JOIN jobs AS last_successful_run ON last_successful_job_id = last_successful_run.id\nWHERE last_run.exit = -1\nORDER BY \n    CASE\n        -- show running jobs first\n        WHEN running_job IS NOT NULL THEN 10\n        ELSE 0\n    END DESC,\n    -- then order by last run\n    max(last_run.ended, last_attempted)\nDESC LIMIT ?\nOFFSET ?\n",
+  "query": "\nSELECT\n  lorries.path,\n  interval,\n  lorry_timeout,\n  last_run.ended AS last_run,\n  running_job,\n  last_attempted,\n  last_successful_run.ended AS last_successful_run,\n  last_run.exit AS last_run_exit,\n  last_run.status AS last_status,\n  last_warnings\nFROM lorries\nINNER JOIN jobs AS last_run ON last_run_job_id = last_run.id\nLEFT JOIN jobs AS last_successful_run ON last_successful_job_id = last_successful_run.id\nWHERE last_run.status != 'Successful'\nORDER BY \n    CASE\n        -- show running jobs first\n        WHEN running_job IS NOT NULL THEN 10\n        ELSE 0\n    END DESC,\n    -- then order by last run\n    max(last_run.ended, last_attempted)\nDESC LIMIT ?\nOFFSET ?\n",
   "describe": {
     "columns": [
       {
@@ -70,5 +70,5 @@
       false
     ]
   },
-  "hash": "aee285c988f3f38858a35b468a2b9027087a83ea81ae8ef9d5c3c2e1a324ea16"
+  "hash": "e719c33d10e5f7e5fc2ebbf7ce72f8005940c8d21796932a18b7053b38775e1a"
 }
