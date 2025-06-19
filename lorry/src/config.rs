@@ -16,8 +16,9 @@ use std::thread::available_parallelism;
 use thiserror::Error;
 use toml::de::Error as SerializationError;
 use tracing::Level;
+use url::Url;
 
-const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
+// const DEFAULT_CONFIG_UPDATE_PERIOD: &str = "PT2M";
 const DEFAULT_CONFIG_CONNECTION_TIMEOUT: &str = "PT5S";
 const DEFAULT_CONFIG_REMOTE_BRANCH: &str = "main";
 
@@ -310,22 +311,14 @@ pub enum ConfigSource {
     Local {
         /// Path to load configuration files from
         path: PathBuf,
-        /// Frequency at which to scan the directory for new configuration
-        #[serde(rename = "update-period")]
-        #[serde(default = "ConfigSource::update_period")]
-        update_period: Duration,
     },
     /// Pull configuration from a remote Git repository
     Repository {
         /// Remote URL to clone the remote Git repository from
-        url: String,
+        url: Url,
         /// Git branch to checkout after updates
         #[serde(default = "ConfigSource::branch")]
         branch: String,
-        /// Frequency at which to poll the remote repository for changes
-        #[serde(rename = "update-period")]
-        #[serde(default = "ConfigSource::update_period")]
-        update_period: Duration,
         /// The timeout period Lorry will attempt to connect to a remote
         #[serde(rename = "connection-timeout")]
         #[serde(default = "ConfigSource::connection_timeout")]
@@ -342,10 +335,6 @@ impl ConfigSource {
         DEFAULT_CONFIG_REMOTE_BRANCH.to_string()
     }
 
-    fn update_period() -> Duration {
-        duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()
-    }
-
     fn connection_timeout() -> Duration {
         duration(DEFAULT_CONFIG_CONNECTION_TIMEOUT).unwrap()
     }
@@ -355,7 +344,6 @@ impl Default for ConfigSource {
     fn default() -> Self {
         Self::Local {
             path: PathBuf::from("config"),
-            update_period: ConfigSource::update_period(),
         }
     }
 }
@@ -451,8 +439,7 @@ pub struct Configuration {
     ///
     /// Note, Lorry reads the confgit immediately at startup, regardless of the
     /// value set here.
-    #[deprecated]
-    pub confgit_update_period: Option<Duration>,
+    pub configuration_update_period: Duration,
 
     #[deprecated]
     /// The timeout allocated for connecting to Gitlab when using a remote confgit.
@@ -580,18 +567,18 @@ pub struct Configuration {
 
     /// Source to load Lorry configuration from, either a directory or a git
     /// repository.
-    pub config_source: ConfigSource,
+    pub config_source: Vec<ConfigSource>,
 }
 
 impl Default for Configuration {
     #[allow(deprecated)]
     fn default() -> Self {
         Configuration {
-            config_source: ConfigSource::default(),
+            config_source: Vec::default(),
             configuration_directory: None,
             confgit_url: None,
             confgit_branch: None,
-            confgit_update_period: None,
+            configuration_update_period: duration("PT2M").unwrap(),
             state_db: String::from("db"),
             log_level: None,
             logging: Logging::default(),
@@ -669,6 +656,40 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             }
         }
     }
+
+    // Validate each remote config has a valid token
+    cfg.config_source.iter_mut().enumerate().try_for_each(
+        |(idx, cfg_source)| match cfg_source {
+            ConfigSource::Repository {
+                url: _,
+                branch: _,
+                connection_timeout: _,
+                ref mut confgit_token,
+                confgit_token_file,
+            } => {
+                if confgit_token.is_none() && confgit_token_file.is_none() {
+                    let env_name = if idx == 0 {
+                        String::from("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN")
+                    } else {
+                        format!("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN_{}", idx)
+                    };
+                    match std::env::var(&env_name) {
+                        Ok(token) => {
+                            *confgit_token = Some(token);
+                            Ok(())
+                        }
+                        Err(_) => {
+                            // Assume confgit source is public, continue on.
+                            Ok(())
+                        }
+                    }
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Ok::<(), Error>(()),
+        },
+    )?;
 
     // Populate downstream enum with deprecated fields
     cfg.downstream = match cfg.downstream {
@@ -759,109 +780,6 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         }
     };
 
-    cfg.config_source = match cfg.config_source {
-        ConfigSource::Local {
-            path,
-            update_period,
-        } => ConfigSource::Local {
-            path: {
-                if let Some(configuration_directory) = &cfg.configuration_directory {
-                    tracing::warn!(
-                        "configuration-directory is deprecated, use config-source instead"
-                    );
-                    configuration_directory.to_path_buf()
-                } else {
-                    path
-                }
-            },
-            update_period: {
-                if let Some(confgit_update_period) = &cfg.confgit_update_period {
-                    tracing::warn!(
-                        "confgit-update-period is deprecated, use config-source instead"
-                    );
-                    *confgit_update_period
-                } else {
-                    update_period
-                }
-            },
-        },
-        ConfigSource::Repository {
-            url,
-            branch,
-            update_period,
-            connection_timeout,
-            confgit_token,
-            confgit_token_file,
-        } => {
-            ConfigSource::Repository {
-                url: {
-                    if let Some(confgit_url) = &cfg.confgit_url {
-                        tracing::warn!("confgit-url is deprecated, use config-source instead");
-                        confgit_url.to_string()
-                    } else {
-                        url
-                    }
-                },
-                branch: {
-                    if let Some(confgit_branch) = &cfg.confgit_branch {
-                        tracing::warn!("confgit-branch is deprecated, use config-source instead");
-                        confgit_branch.to_string()
-                    } else {
-                        branch
-                    }
-                },
-                update_period: {
-                    if let Some(confgit_update_period) = cfg.confgit_update_period {
-                        tracing::warn!(
-                            "confgit-update-period is deprecated, use config-source instead"
-                        );
-                        confgit_update_period
-                    } else {
-                        update_period
-                    }
-                },
-                connection_timeout: {
-                    if let Some(confgit_connection_timeout) = cfg.confgit_connection_timeout_secs {
-                        tracing::warn!("confgit-connection-timeout-secs is deprecated, use config-source instead");
-                        confgit_connection_timeout
-                    } else {
-                        connection_timeout
-                    }
-                },
-                confgit_token: {
-                    if let Some(gitlab_private_confgit_token) = &cfg.gitlab_private_confgit_token {
-                        tracing::warn!(
-                            "gitlab-private-confgit-token is deprecated, use config-source instead"
-                        );
-                        Some(gitlab_private_confgit_token.to_string())
-                    } else {
-                        let gitlab_private_confgit_token =
-                            var("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN").ok();
-                        if gitlab_private_confgit_token.is_some() {
-                            gitlab_private_confgit_token
-                        } else {
-                            confgit_token
-                        }
-                    }
-                },
-                confgit_token_file: {
-                    if let Some(gitlab_private_confgit_token_file) =
-                        &cfg.gitlab_private_confgit_token_file
-                    {
-                        tracing::warn!("gitlab-private-confgit-token-file is deprecated, use config-source instead");
-                        Some(std::path::absolute(
-                            gitlab_private_confgit_token_file.as_path(),
-                        )?)
-                    } else if let Some(token_file) = confgit_token_file {
-                        Some(std::path::absolute(token_file.as_path())?)
-                    } else {
-                        confgit_token_file
-                    }
-                },
-            }
-        }
-    };
-
     // deprecated GitConfig checks
     if let Some(askpass_program) = &cfg.askpass_program {
         tracing::warn!("askpass-program is deprecated, use git-config instead");
@@ -894,17 +812,6 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         cfg.git_config.email = email.to_string();
     }
 
-    // deprecated config checks
-    if let Some(configuration_directory) = &cfg.configuration_directory {
-        tracing::warn!("configuration-directory is deprecated, use source instead");
-        cfg.config_source = ConfigSource::Local {
-            path: configuration_directory.clone(),
-            update_period: cfg
-                .confgit_update_period
-                .unwrap_or(duration(DEFAULT_CONFIG_UPDATE_PERIOD).unwrap()),
-        }
-    };
-
     // downstream enum token checks
     match &cfg.downstream {
         Downstream::Gitlab {
@@ -936,25 +843,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                 ));
             }
         }
-        Downstream::Local { .. } => {
-            // if you are using a remote lorry configuration no gitlab token
-            // will be specified - confgit token is required.
-            // TODO: Add a field on config-source to allow the user to specify
-            // Insecure settings for specifically remote configuration files
-            if let ConfigSource::Repository {
-                confgit_token,
-                confgit_token_file,
-                ..
-            } = &cfg.config_source
-            {
-                if confgit_token.is_none() && confgit_token_file.is_none() {
-                    return Err(Error::RequiredValue(
-            "gitlab-private-confgit-token or gitlab-private-confgit-token are not provided"
-                .to_string(),
-                    ));
-                }
-            }
-        }
+        Downstream::Local { .. } => {}
     };
 
     Ok(cfg)
@@ -986,6 +875,19 @@ fn get_program(name: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Convert a URL to a workspace name
+pub fn make_workspace_name(input: &Url) -> String {
+    format!(
+        "{}:{}{}",
+        input.host_str().unwrap_or(""),
+        input
+            .port()
+            .map(|port| port.to_string())
+            .unwrap_or_default(),
+        input.path()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1008,9 +910,9 @@ mod tests {
             insecure-http = false
             private-token = "super-secret-token"
 
-            [config-source]
+            [[config-source]]
             kind = "repository"
-            url = "/come/git/your/config"
+            url = "http://localhost:9999/come/git/your/config"
             branch = "hi/im/a/branch"
             update-period = "PT30H"
             connection-timeout = "PT5S"
@@ -1022,25 +924,21 @@ mod tests {
         let config = verify_cfg(raw_config).unwrap();
 
         assert_eq!(config.state_db, "/db/go/here".to_string());
-        match config.config_source {
-            ConfigSource::Local {
-                path: _,
-                update_period: _,
-            } => panic!("Wrong config source"),
+        let config_source = config.config_source.first().unwrap();
+        match config_source {
+            ConfigSource::Local { path: _ } => panic!("Wrong config source"),
             ConfigSource::Repository {
                 url,
                 branch,
-                update_period,
                 connection_timeout,
                 confgit_token,
                 confgit_token_file,
             } => {
-                assert_eq!(url, "/come/git/your/config".to_string());
-                assert_eq!(update_period, "PT30H".parse().unwrap());
-                assert_eq!(branch, "hi/im/a/branch".to_string());
-                assert_eq!(connection_timeout, "PT5S".parse().unwrap());
-                assert_eq!(confgit_token, Some("yet-another-token".to_string()));
-                assert_eq!(confgit_token_file, None);
+                assert_eq!(*url.path(), "/come/git/your/config".to_string());
+                assert_eq!(*branch, "hi/im/a/branch".to_string());
+                assert_eq!(*connection_timeout, "PT5S".parse().unwrap());
+                assert_eq!(*confgit_token, Some("yet-another-token".to_string()));
+                assert_eq!(*confgit_token_file, None);
             }
         }
 
@@ -1075,12 +973,13 @@ mod tests {
             kind = "local"
             base-dir = "/foo/bar"
 
-            [config-source]
+            [[config-source]]
             kind = "repository"
-            url = "/come/git/your/config"
+            url = "http://localhost:9999/come/git/your/config"
             branch = "hi/im/a/branch"
             connection-timeout = "PT5S"
             update-period = "PT30H"
+            confgit-token = 'hahasosecure'
         "#;
 
         let raw_config = toml::from_str(config).unwrap();

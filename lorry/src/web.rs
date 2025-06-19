@@ -64,7 +64,7 @@ pub struct ControllerSettings {
 
     /// Path to where configuration files are stored, either a cloned
     /// repository or a path on the file system.
-    pub configuration_directory: PathBuf,
+    pub configuration_directory: Vec<PathBuf>,
 
     /// Hostname of this system as resolved at startup
     pub hostname: String,

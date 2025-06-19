@@ -12,7 +12,7 @@ engine = "GitBinary"
 n-threads = 1
 maximum-redirects = 1
 
-[config-source]
+[[config-source]]
 kind = "local"
 path = "./tests/e2e-configs/git_mirror"
 update-period = "PT1M"

@@ -91,6 +91,7 @@ mod validator;
 mod web;
 mod worker;
 
+use crate::config::make_workspace_name;
 use crate::executor::DefaultExecutor;
 use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::read_config::DBConfigReader;
@@ -165,40 +166,44 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
 /// available it will crash the server immediately. Subsequent updates are
 /// handled by the ConfigPoller.
 #[tracing::instrument(name = "init_config", skip_all)]
-async fn init_config(config_src: &ConfigSource, db: &StateDatabase) -> Result<(), Box<dyn Error>> {
+async fn init_config(sources: &[ConfigSource], db: &StateDatabase) -> Result<(), Box<dyn Error>> {
     let config_reader = DBConfigReader {
         db: db.clone(),
-        config: config_src.clone(),
+        config: sources.to_vec(),
     };
-    match config_src {
-        ConfigSource::Local(_) => config_reader.read_config().await?,
-        ConfigSource::Remote {
-            connection_timeout, ..
-        } => {
-            let backoff = ExponentialBackoff {
-                max_elapsed_time: Some(*connection_timeout),
-                ..Default::default()
-            };
-            backoff::future::retry(backoff.clone(), || async {
-                tracing::info!(
-                    "Initializing configuration for {:?} seconds",
-                    backoff.get_elapsed_time()
-                );
-                config_reader
-                    .read_config()
-                    .await
-                    .map_err(|e| format!("Timeout Error: {e}"))?;
-                Ok(())
-            })
-            .await?
+    for config_src in sources.iter() {
+        match config_src {
+            ConfigSource::Local(_) => config_reader.read_config().await?,
+            ConfigSource::Remote {
+                connection_timeout, ..
+            } => {
+                let backoff = ExponentialBackoff {
+                    max_elapsed_time: Some(*connection_timeout),
+                    ..Default::default()
+                };
+                backoff::future::retry(backoff.clone(), || async {
+                    tracing::info!(
+                        "Initializing configuration for {:?} seconds",
+                        backoff.get_elapsed_time()
+                    );
+                    config_reader
+                        .read_config()
+                        .await
+                        .map_err(|e| format!("Timeout Error: {e}"))?;
+                    Ok(())
+                })
+                .await?
+            }
         }
+        // Purge all jobs recorded as running since the scheduler is only now
+        // initializing and no jobs can be running.
+        let n_rows = db.reset().await?;
+        if n_rows > 0 {
+            tracing::info!("Reset {} lorries", n_rows);
+        }
+        // FIXME merge here
     }
-    // Purge all jobs recorded as running since the scheduler is only now
-    // initializing and no jobs can be running.
-    let n_rows = db.reset().await?;
-    if n_rows > 0 {
-        tracing::info!("Reset {} lorries", n_rows);
-    }
+
     Ok(())
 }
 
@@ -220,69 +225,68 @@ async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
 }
 
 /// Load Lorry's configuration either from a remote or local source
-fn load_confgit_source(config: &Configuration) -> Result<ConfigSource, Box<dyn Error>> {
-    match &config.config_source {
-        config::ConfigSource::Local {
-            path,
-            update_period: _,
-        } => Ok(ConfigSource::Local(path.to_path_buf())),
-        config::ConfigSource::Repository {
-            url,
-            branch,
-            update_period: _,
-            connection_timeout,
-            confgit_token,
-            confgit_token_file,
-        } => {
-            // TODO: Make this seperate from downstream configuration
-            let parsed = Url::parse(url)?;
-            let hostname = parsed.host_str().unwrap();
-            let mut confgit_username = None;
-            let mut confgit_insecure = DEFAULT_INSECURE_HTTP;
-            let workspace =
-                Workspace::new(config.working_area.as_path(), read_config::CONFGIT_DIR_NAME);
-            workspace.init_if_missing(false, false)?;
-            let mut private_token = confgit_token;
-            let mut token_file = confgit_token_file;
+fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<dyn Error>> {
+    let mut sources: Vec<ConfigSource> = Vec::new();
+    for source in config.config_source.iter() {
+        let source = match source {
+            config::ConfigSource::Local { path } => ConfigSource::Local(path.to_path_buf()),
+            config::ConfigSource::Repository {
+                url,
+                branch,
+                connection_timeout,
+                confgit_token,
+                confgit_token_file,
+            } => {
+                let hostname = url.host_str().unwrap();
+                let mut confgit_username = None;
+                let mut confgit_insecure = DEFAULT_INSECURE_HTTP;
+                let workspace =
+                    Workspace::new(config.working_area.as_path(), &make_workspace_name(url));
+                workspace.init_if_missing(false, false)?;
+                let mut private_token = confgit_token;
+                let mut token_file = confgit_token_file;
 
-            match &config.downstream {
-                DownstreamConfig::Gitlab {
-                    gitlab_private_token,
-                    gitlab_private_token_file,
-                    insecure,
-                    username,
-                    ..
-                } => {
-                    // Look for confgit specific token then fall back to
-                    // general private token if unspecified
-                    if private_token.is_none() {
-                        private_token = gitlab_private_token;
+                match &config.downstream {
+                    DownstreamConfig::Gitlab {
+                        gitlab_private_token,
+                        gitlab_private_token_file,
+                        insecure,
+                        username,
+                        ..
+                    } => {
+                        // Look for confgit specific token then fall back to
+                        // general private token if unspecified
+                        if private_token.is_none() {
+                            private_token = gitlab_private_token;
+                        }
+                        if token_file.is_none() {
+                            token_file = gitlab_private_token_file;
+                        }
+                        confgit_username = username.clone();
+                        confgit_insecure = *insecure;
                     }
-                    if token_file.is_none() {
-                        token_file = gitlab_private_token_file;
-                    }
-                    confgit_username = username.clone();
-                    confgit_insecure = *insecure;
+                    DownstreamConfig::Local { base_dir: _ } => {}
                 }
-                DownstreamConfig::Local { base_dir: _ } => {}
-            }
 
-            Ok(ConfigSource::Remote {
-                repository_path: parsed.path().to_string(),
-                workspace,
-                builder: UrlBuilder::default()
-                    .hostname(hostname)
-                    .username(confgit_username)
-                    .port(parsed.port())
-                    .insecure(confgit_insecure)
-                    .private_token(private_token.clone())
-                    .token_file(token_file.clone()),
-                global_git_config: config.git_config.path.clone(),
-                branch_name: branch.to_string(),
-                connection_timeout: (*connection_timeout).into(),
-            })
-        }
+                ConfigSource::Remote {
+                    repository_path: url.path().to_string(),
+                    workspace,
+                    builder: UrlBuilder::default()
+                        .hostname(hostname)
+                        .username(confgit_username)
+                        .port(url.port())
+                        .insecure(confgit_insecure)
+                        .private_token(private_token.clone())
+                        .token_file(token_file.clone()),
+                    global_git_config: config.git_config.path.clone(),
+                    branch_name: branch.to_string(),
+                    connection_timeout: (*connection_timeout).into(),
+                }
+            }
+        };
+        sources.push(source);
     }
+    Ok(sources)
 }
 
 /// Lorry entry point
@@ -456,7 +460,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // Set the web UI settings
     let settings = web::ControllerSettings {
         downstream,
-        configuration_directory: config_src.path(),
+        configuration_directory: config_src.iter().map(|source| source.path()).collect(),
         hostname: resolved_hostname,
         current_pid: std::process::id(),
         namespace_depth: config.namespace_depth,
@@ -481,21 +485,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut tracker: Option<scheduler::Tracker> = None;
     let mut shutdown: Option<ShutdownHandle> = None;
 
-    let config_update_period = match config.config_source {
-        config::ConfigSource::Local {
-            path: _,
-            update_period,
-        } => update_period,
-        config::ConfigSource::Repository {
-            url: _,
-            branch: _,
-            connection_timeout: _,
-            update_period,
-            confgit_token: _,
-            confgit_token_file: _,
-        } => update_period,
-    };
-
     if args.poll_config.is_some_and(|poll| poll)
         && (args.process_jobs.is_none() || args.process_jobs.is_some_and(|process| !process))
     {
@@ -508,7 +497,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     db,
                     config: config_src.clone(),
                 }),
-                interval: config_update_period.into(),
+                interval: std::time::Duration::from_secs(60), // FIXME
                 db_lock: Arc::new(Mutex::new(())),
             };
             reader.read().await.expect("Error refreshing configuration");
@@ -547,7 +536,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let scheduler = scheduler::SchedulerBuilder::default()
             .url_builder(url_builder)
             .threads(config.n_threads)
-            .config_reader_interval(config_update_period.into())
+            .config_reader_interval(config.configuration_update_period.into())
             .build(
                 &workerlib_args,
                 DBJobAllocator(db.clone(), settings.clone()),
