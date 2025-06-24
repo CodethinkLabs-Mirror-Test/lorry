@@ -365,7 +365,7 @@ SELECT
 FROM lorries
 INNER JOIN jobs AS last_run ON last_run_job_id = last_run.id
 LEFT JOIN jobs AS last_successful_run ON last_successful_job_id = last_successful_run.id
-WHERE last_run.exit = -1
+WHERE last_run.status != 'Successful'
 ORDER BY 
     CASE
         -- show running jobs first
@@ -633,7 +633,7 @@ SELECT
 FROM lorries
 LEFT JOIN jobs AS last_run ON last_run_job_id = last_run.id
 LEFT JOIN jobs AS last_successful_run ON last_successful_job_id = last_successful_run.id
-WHERE last_run.exit = -1
+WHERE last_run.status != 'Successful'
 ORDER BY
     CASE
         -- show running jobs first
