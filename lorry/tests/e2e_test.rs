@@ -1,6 +1,8 @@
 use serial_test::serial;
 use std::path::PathBuf;
+use tempfile::tempdir;
 use testutil::{GitlabMirroringTestBuilder, LocalMirroringTestBuilder};
+use workerlib::test_server::{spawn_test_server, TestRepo, CONTROLLER_COMMIT};
 
 mod testutil;
 
@@ -126,4 +128,36 @@ async fn test_local_mirror() {
             first && second
         })
         .await;
+}
+
+#[tokio::test]
+#[ignore = "This is an e2e test, run with --ignored to run it"]
+#[serial]
+async fn test_remote_confgit() {
+    let test_dir = tempdir().unwrap().keep();
+    let repository = TestRepo((String::from("new"), &[CONTROLLER_COMMIT]));
+    spawn_test_server(test_dir, repository);
+
+    GitlabMirroringTestBuilder::new(PathBuf::from("./tests/e2e-configs/remote_confgit.toml"))
+        .repository("lorry_remote_confgit", "lorry")
+        .build()
+        .run_test(|token| async move {
+            let (first, second) = tokio::join!(
+                testutil::commit_exists(
+                    LOCAL_GITLAB_URL,
+                    "lorry",
+                    "lorry",
+                    &token,
+                    "19685b1fe3b6cc8f40e479067be56609b13156c0",
+                ),
+                testutil::file_exists(
+                    LOCAL_GITLAB_URL,
+                    "raw-assets",
+                    "lorry-assets",
+                    &token,
+                    "lorry-tiny.png",
+                )
+            );
+            first && second
+        })
 }

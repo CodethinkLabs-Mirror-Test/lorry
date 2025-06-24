@@ -1,0 +1,21 @@
+
+statedb = "./db/remote_confgit.sqlite"
+username = "oauth2"
+hostname = "localhost:9999"
+working-area = "./workd_git"
+maximum-redirects = 1
+log-level = "INFO"
+port = 3000
+gitlab-insecure-http = true
+sha256sums-required = true
+namespace_depth = 4
+
+[clone]
+engine = "GitBinary"
+n-threads = 1
+
+[[config-source]]
+kind = "repository"
+url = "https://127.0.0.1:9999/lorry-controller.conf"
+connection-timeout = "PT5S"
+branch = "main"

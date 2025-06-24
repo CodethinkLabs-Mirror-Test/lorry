@@ -24,6 +24,26 @@ index 0000000..4a881d8
 +Hello
 "#;
 
+pub const CONTROLLER_COMMIT: &str = r#"
+diff --git a/lorry-controller.conf b/lorry-controller.conf
+new file mode 100644
+index 0000000..ebe44b7
+--- /dev/null
++++ b/lorry-controller.conf
+@@ -0,0 +1,11 @@
++[
++	{
++		"type": "lorries",
++		"interval": "PT1M",
++		"timeout": "PT1M",
++		"prefix": "lorry_remote_confgit",
++		"globs": [
++			"lorry.yaml"
++		]
++	},
++]
+"#;
+
 pub const DEFAULT_WORKSPACE: &str = "workspace";
 const USERNAME: &str = "lorry";
 const PASSWORD: &str = "insecure";
@@ -170,8 +190,8 @@ pub async fn spawn_test_server(
             )?;
         }
     }
-    let free_port = free_local_port().unwrap();
-    let address = format!("127.0.0.1:{}", free_port);
+    // let free_port = free_local_port().unwrap();
+    let address = format!("127.0.0.1:9999");
     let address_thread = address.clone();
     let test_dir_thread = test_dir.to_path_buf();
     let (tx, mut rx) = channel::<bool>(1);
@@ -188,3 +208,31 @@ pub async fn spawn_test_server(
     rx.recv().await.unwrap();
     Ok(address)
 }
+
+// pub async fn spawn_server_remote_confgit(test_dir: &Path) -> Result<(), Error> {
+//     // spawn repository
+//     // create lorry-controller.conf file
+//     // apply to index
+//     // create tree
+//     // commit
+//     let mut opts = RepositoryInitOptions::new();
+//     opts.initial_head("main");
+//     opts.bare(true);
+//     let repo_dir = test_dir;
+//     let repository = Repository::init_opts(repo_dir, &opts)?;
+//     let mut config = repository.config()?;
+//     config.set_str("user.name", "Lorry")?;
+//     config.set_str("user.email", "lorry@example.org")?;
+//     config.set_bool("http.receivepack", true)?;
+
+//     File::create(test_dir.join("lorry-controller.conf"))?;
+//     let mut index = repository.index()?;
+//     index.add_path(&test_dir.join("lorry-controller.conf"))?;
+
+//     let id = index.write_tree()?;
+
+//     let sig = repository.signature()?;
+
+//     repository.commit(Some("HEAD"), &sig, &sig, "Commit", &tree, &[&last_commit]);
+//     Ok(())
+// }

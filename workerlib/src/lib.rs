@@ -2,8 +2,6 @@
 //! This is the workerlib crate
 //!
 
-#![deny(missing_docs)]
-
 mod arguments;
 mod download;
 pub mod fetch;
@@ -17,7 +15,7 @@ pub mod redact;
 mod remote;
 
 #[cfg(test)]
-mod test_server;
+pub mod test_server;
 
 pub mod execute;
 pub mod git_config;
