@@ -170,6 +170,8 @@ pub enum Error {
         refs: PushRefs,
         /// Number of failed refs
         n_failed: i64,
+        /// Warnings
+        warnings: Vec<Warning>,
     },
 
     /// Indicates a refspec was malformed
@@ -244,7 +246,7 @@ impl Error {
 ///
 /// If there are any failed refs, an error is recorded - otherwise return
 /// the push refs from the result of parsing stdout.
-fn get_refs(n_refs: usize, stdout: &str) -> Result<PushRefs, Error> {
+fn get_refs(n_refs: usize, stdout: &str, warnings: &Vec<Warning>) -> Result<PushRefs, Error> {
     match crate::push::Push::parse_output(stdout) {
         Ok(results) => {
             if results.1.len() == n_refs {
@@ -257,6 +259,7 @@ fn get_refs(n_refs: usize, stdout: &str) -> Result<PushRefs, Error> {
                 Err(Error::SomeRefspecsFailed {
                     refs: results.clone(),
                     n_failed: results.1.len() as i64,
+                    warnings: warnings.clone(),
                 })
             } else {
                 Ok(results)
@@ -450,9 +453,23 @@ async fn push_to_mirror_server(
         config_path: &arguments.git_config_path,
     };
 
+    // Get warnings
+    let mut warnings = vec![];
+    if !refs.iter().any(|refs| refs.0.contains("refs/heads")) {
+        warnings.push(Warning::OnlyRefTags)
+    }
+    warnings.extend(
+        missing
+            .iter()
+            .map(|pattern| Warning::NonMatchingRefSpecs {
+                pattern: pattern.0.to_string(),
+            })
+            .collect::<Vec<Warning>>(),
+    );
+
     tracing::debug!("running Push command");
     let push_refs = match execute(push, repository_path.as_path()).await {
-        Ok((stdout, _)) => get_refs(refs.len(), &stdout),
+        Ok((stdout, _)) => get_refs(refs.len(), &stdout, &warnings),
         Err(err) => match err {
             ExecutionError::IO { command, source } => {
                 tracing::warn!("Command failed to spawn: {:?}", source.to_string());
@@ -465,27 +482,13 @@ async fn push_to_mirror_server(
                 status: _,
                 stderr: _,
                 stdout,
-            } => get_refs(refs.len(), &stdout),
+            } => get_refs(refs.len(), &stdout, &warnings),
         },
     }?;
 
     Ok(MirrorStatus {
         push_refs,
-        warnings: {
-            let mut warnings = vec![];
-            if !refs.iter().any(|refs| refs.0.contains("refs/heads")) {
-                warnings.push(Warning::OnlyRefTags)
-            }
-            warnings.extend(
-                missing
-                    .iter()
-                    .map(|pattern| Warning::NonMatchingRefSpecs {
-                        pattern: pattern.0.to_string(),
-                    })
-                    .collect::<Vec<Warning>>(),
-            );
-            warnings
-        },
+        warnings,
     })
 }
 

@@ -64,8 +64,21 @@ impl Recorder for DBRecorder {
                         refs,
                         n_attempted: _,
                     } => (JobStatus::Failed, Some(refs.clone()), None),
-                    workerlib::Error::SomeRefspecsFailed { refs, n_failed: _ } => {
-                        (JobStatus::from_push_refs(refs), Some(refs.clone()), None)
+                    workerlib::Error::SomeRefspecsFailed {
+                        refs,
+                        n_failed: _,
+                        warnings,
+                    } => {
+                        let warnings = if !warnings.is_empty() {
+                            Some(warnings.clone())
+                        } else {
+                            None
+                        };
+                        (
+                            JobStatus::from_push_refs(refs),
+                            Some(refs.clone()),
+                            warnings,
+                        )
                     }
                     _ => (JobStatus::Failed, None, None),
                 }

@@ -228,11 +228,15 @@ where
                         // An error occured when the job was run
                         Err(err) => {
                             match err {
-                                Error::SomeRefspecsFailed { refs: _, n_failed } => {
+                                Error::SomeRefspecsFailed {
+                                    refs: _,
+                                    n_failed,
+                                    warnings: _,
+                                } => {
                                     tracing::info!(
                                         "Mirroring operation for {:?} as {} failed refs",
                                         mirror_path,
-                                        n_failed
+                                        n_failed,
                                     );
                                 }
                                 _ => {
