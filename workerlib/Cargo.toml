@@ -32,4 +32,3 @@ sha2 = "0.10.8"
 [dev-dependencies]
 tempfile = "3.4.0"
 git-server = {path = "../git-server"}
-port_check = "0.2.1"

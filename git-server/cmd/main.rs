@@ -58,6 +58,9 @@ async fn main() -> Result<(), Error> {
     }
     tracing::info!("Serving repositories from {:?}", config.root);
     tracing::info!("Listening @ {}", config.address);
-    Server(config).serve().await?;
+    let listener = tokio::net::TcpListener::bind(config.address.clone())
+        .await
+        .unwrap();
+    Server(config).serve(listener).await?;
     Ok(())
 }

@@ -38,7 +38,7 @@ impl Default for Configuration {
 pub struct Server(pub Configuration);
 
 impl Server {
-    pub async fn serve(&self) -> Result<(), std::io::Error> {
+    pub async fn serve(&self, listener: tokio::net::TcpListener) -> Result<(), std::io::Error> {
         let app = Router::new()
             .route("/asset.txt", get(handler::asset_handler))
             // git smart http clone
@@ -65,9 +65,6 @@ impl Server {
             .layer(from_fn(middleware::authorization))
             .layer(Extension(Arc::new(self.0.clone())));
         // run it
-        let listener = tokio::net::TcpListener::bind(&self.0.address)
-            .await
-            .unwrap();
         println!("listening on {0}", listener.local_addr().unwrap());
         axum::serve(listener, app).await
     }
