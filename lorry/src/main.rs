@@ -367,6 +367,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         }
                         true
                     }
+                    linter::LinterError::RefPattern(url, _) => {
+                        eprintln!(
+                            "{}: No ref-patterns specified: {}",
+                            Yellow.paint("[WARN]"),
+                            url
+                        );
+                        false
+                    }
                 }) {
                     std::process::exit(1)
                 } else {
