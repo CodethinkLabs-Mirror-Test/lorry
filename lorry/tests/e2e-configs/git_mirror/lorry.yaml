@@ -1,8 +1,8 @@
 lorry:
   type: git
-  url: http://localhost:7878/test-a
+  url: http://localhost:7878/lorry2
   ref_patterns:
-    - "ma*"
-    - "refs/tags/*"
+    - 'ma*'
+    - 'refs/tags/*'
   ignore_patterns:
-    - "refs/heads/ks/*"
+    - 'refs/heads/ks/*'
