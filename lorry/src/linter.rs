@@ -36,6 +36,10 @@ pub enum LinterError {
     /// Indicates GitLab will reject the path
     #[error("GitLab Name Error: {0}")]
     GitLabName(validator::GitLabNameError),
+
+    /// No ref-patterns are specified for a git mirror
+    #[error("No Ref-Patterns Specified {0}")]
+    RefPattern(String, LorrySpec),
 }
 
 /// Configuration stats
@@ -144,6 +148,10 @@ impl<'a> Linter<'a> {
                             other.clone(),
                         ))
                     }
+                    if git_spec.ref_patterns.is_none() {
+                        linter_errors
+                            .push(LinterError::RefPattern(git_spec.url.clone(), spec.clone()))
+                    }
                 }
                 workerlib::LorrySpec::RawFiles(raw_file_specs) => {
                     raw_file_specs.urls.iter().for_each(|raw_file_url| {
@@ -211,6 +219,19 @@ raw-files2:
 git_mirror1:
     type: git
     url: https://some.url
+    ref_patterns:
+    - ma*
+git_mirror2:
+    type: git
+    url: https://some.url
+    ref_patterns:
+    - ma*
+"#;
+
+    const TEST_LORRY_NO_REF_PATTERNS: &str = r#"
+git_mirror1:
+    type: git
+    url: https://some.url
 git_mirror2:
     type: git
     url: https://some.url
@@ -237,6 +258,10 @@ git_mirror2:
             first_error,
             LinterError::DuplicateGitMirrors(_, _)
         ));
+        write(lorry_path, TEST_LORRY_NO_REF_PATTERNS).unwrap();
+        let error = linter.lint().err().unwrap();
+        let first_error = error.first().unwrap();
+        assert!(matches!(first_error, LinterError::RefPattern(_, _)));
     }
 
     #[test]
@@ -276,6 +301,26 @@ git_mirror2:
         ));
         match first_error {
             LinterError::DuplicateGitMirrors(url, _) => {
+                assert!(url == "https://some.url")
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn test_linter_no_ref_patterns() {
+        let temp_dir = tempfile::TempDir::new().unwrap();
+        let config_path = temp_dir.path().join(Path::new("lorry-controller.conf"));
+        write(config_path, TEST_CONFIG_CONTENTS).unwrap();
+        let lorry_path = temp_dir.path().join(Path::new("hello.lorry"));
+        let lorry_path = lorry_path.as_path();
+        write(lorry_path, TEST_LORRY_NO_REF_PATTERNS).unwrap();
+        let linter = Linter::new(temp_dir.path());
+        let error = linter.lint().err().unwrap();
+        let first_error = error.first().unwrap();
+        assert!(matches!(first_error, LinterError::RefPattern(_, _)));
+        match first_error {
+            LinterError::RefPattern(url, _) => {
                 assert!(url == "https://some.url")
             }
             _ => unreachable!(),
