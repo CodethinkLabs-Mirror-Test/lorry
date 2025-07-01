@@ -1,0 +1,33 @@
+statedb = "./db/notification_test.sqlite"
+username = "oauth2"
+hostname = "localhost:9999"
+working-area = "./workd_notification_test"
+maximum-redirects = 1
+log-level = "INFO"
+port = 3000
+gitlab-insecure-http = true
+sha256sums-required = true
+
+[[config-source]]
+kind = "local"
+path = "./tests/e2e-configs/notification_test"
+update-period = "PT1M"
+
+[git-config]
+askpass-program = "../contrib/lorry-askpass"
+
+[clone]
+engine = "GitBinary"
+n-threads = 1
+
+[smtp]
+endpoint = "127.0.0.1"
+port = 1025
+security = "None"
+base-url = "http://127.0.0.1:3000"
+from-address = "lorry@example.org"
+alert-threshold = 1
+
+[[alert-groups]]
+recipient = "fuu@example.org"
+pattern = ".*"

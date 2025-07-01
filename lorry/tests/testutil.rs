@@ -1,4 +1,5 @@
 use futures::future::join_all;
+use serde::Deserialize;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,7 +14,7 @@ const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const DEFAULT_POLLING_INTERVAL_SECS: u64 = 2;
 
 #[derive(Default)]
-struct Repository {
+pub struct Repository {
     pub group_path: String,
     pub project: String,
 }
@@ -43,7 +44,7 @@ async fn project_exists(gitlab_url: &str, repo: &Repository, token: &str) -> boo
     response.status().is_success()
 }
 
-async fn projects_exist(gitlab_url: &str, repos: &[Repository], token: &str) -> bool {
+pub async fn projects_exist(gitlab_url: &str, repos: &[Repository], token: &str) -> bool {
     join_all(repos.iter().map(|r| project_exists(gitlab_url, r, token)))
         .await
         .into_iter()
@@ -72,7 +73,7 @@ async fn delete_projects_if_exist(gitlab_url: &str, repos: &[Repository], token:
 }
 // Local repository utility functions
 //
-async fn local_repository_exists(base_dir: &Path, repo: &Repository) -> bool {
+pub async fn local_repository_exists(base_dir: &Path, repo: &Repository) -> bool {
     let path = PathBuf::from(format!(
         "{}/{}/{}/git-repository",
         base_dir.display(),
@@ -114,6 +115,25 @@ pub async fn local_tag_exists(
     }
 }
 
+pub async fn email_exists() -> bool {
+    #[derive(Deserialize)]
+    struct Message {}
+
+    #[derive(Deserialize)]
+    struct Messages {
+        messages: Vec<Message>,
+    }
+
+    reqwest::get("http://localhost:8025/api/v1/messages")
+        .await
+        .unwrap()
+        .json::<Messages>()
+        .await
+        .unwrap()
+        .messages
+        .is_empty()
+}
+
 pub async fn head_matches(base_dir: &str, group: &str, project: &str, _head: &str) -> bool {
     let path = PathBuf::from(format!(
         "{}/{}/{}/git-repository/HEAD",
@@ -135,6 +155,7 @@ pub struct GitlabMirroringTest {
     repos: Vec<Repository>,
     gitlab_url: String,
     config_file: PathBuf,
+    timeout: u64,
     cwd: PathBuf,
 }
 
@@ -154,25 +175,12 @@ impl GitlabMirroringTest {
 
         // Verify creation with timeout
         let start = Instant::now();
-        let timeout = Duration::from_secs(DEFAULT_TIMEOUT_SECS);
-        let mut created = false;
-        let mut commit_present = false;
+        let timeout = Duration::from_secs(self.timeout);
+        let mut closure_complete = false;
 
         while Instant::now().duration_since(start) < timeout {
-            if projects_exist(&self.gitlab_url, &self.repos, &token).await {
-                created = true;
-
-                let start_inner = Instant::now();
-                let timeout_inner = Duration::from_secs(DEFAULT_TIMEOUT_SECS);
-
-                while Instant::now().duration_since(start_inner) < timeout_inner {
-                    if inner_closure(token.clone()).await {
-                        commit_present = true;
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_secs(DEFAULT_POLLING_INTERVAL_SECS)).await;
-                }
-
+            if inner_closure(token.clone()).await {
+                closure_complete = true;
                 break;
             }
             tokio::time::sleep(Duration::from_secs(DEFAULT_POLLING_INTERVAL_SECS)).await;
@@ -182,8 +190,7 @@ impl GitlabMirroringTest {
         let mut child_guard = child.lock().await;
         child_guard.kill().await.expect("Failed to kill process");
 
-        assert!(created, "Project was not created within timeout");
-        assert!(commit_present, "Expected commit not created");
+        assert!(closure_complete, "Expected conditions not met");
     }
 }
 
@@ -191,6 +198,7 @@ pub struct GitlabMirroringTestBuilder {
     repos: Vec<Repository>,
     gitlab_url: Option<String>,
     config_file: PathBuf,
+    timeout: Option<u64>,
     cwd: Option<PathBuf>,
 }
 
@@ -201,6 +209,7 @@ impl GitlabMirroringTestBuilder {
             repos: Vec::new(),
             gitlab_url: None,
             config_file: conf,
+            timeout: None,
             cwd: None,
         }
     }
@@ -227,6 +236,11 @@ impl GitlabMirroringTestBuilder {
         self
     }
 
+    pub fn timeout(mut self, timeout: u64) -> GitlabMirroringTestBuilder {
+        self.timeout = Some(timeout);
+        self
+    }
+
     pub fn build(self) -> GitlabMirroringTest {
         GitlabMirroringTest {
             repos: self.repos,
@@ -234,6 +248,7 @@ impl GitlabMirroringTestBuilder {
                 .gitlab_url
                 .unwrap_or(String::from("http://localhost:9999/api/v4")),
             config_file: self.config_file,
+            timeout: self.timeout.unwrap_or(DEFAULT_TIMEOUT_SECS),
             cwd: self.cwd.unwrap_or(PathBuf::from(".")),
         }
     }
@@ -301,24 +316,11 @@ impl LocalMirroringTest {
 
         let start = Instant::now();
         let timeout = Duration::from_secs(DEFAULT_TIMEOUT_SECS);
-        let mut created = false;
-        let mut commit_present = false;
+        let mut closure_complete = false;
 
         while Instant::now().duration_since(start) < timeout {
-            if local_repository_exists(&self.base_dir, &self.repo).await {
-                created = true;
-
-                let start_inner = Instant::now();
-                let timeout_inner = Duration::from_secs(DEFAULT_TIMEOUT_SECS);
-
-                while Instant::now().duration_since(start_inner) < timeout_inner {
-                    if inner_closure().await {
-                        commit_present = true;
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_secs(DEFAULT_POLLING_INTERVAL_SECS)).await;
-                }
-
+            if inner_closure().await {
+                closure_complete = true;
                 break;
             }
             tokio::time::sleep(Duration::from_secs(DEFAULT_POLLING_INTERVAL_SECS)).await;
@@ -327,10 +329,10 @@ impl LocalMirroringTest {
         let mut child_guard = child.lock().await;
         child_guard.kill().await.expect("Failed to kill process");
 
-        assert!(created, "Project was not created within timeout");
-        assert!(commit_present, "Expected commit not created");
+        assert!(closure_complete, "Expected conditions not met");
     }
 }
+
 pub struct LocalMirroringTestBuilder {
     repo: Repository,
     base_dir: Option<PathBuf>,

@@ -180,6 +180,7 @@ e2e-test-podman:
   script:
     - mkdir db
     - mkdir lorry/db
+    - ./scripts/run_mailpit.sh -ci
     - ./scripts/run_gitlab.sh -ci
     - ./scripts/wait_until_gitlab_is_ready.sh
     - source ./scripts/request_gitlab_token.sh
