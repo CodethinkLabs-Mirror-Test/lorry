@@ -174,7 +174,7 @@ mod test {
         // the server returns a redirect but we don't allow for them
         assert!(ret.is_err());
         let err = ret.err().unwrap();
-        println!("ERROR: {:?}", err);
+        println!("ERROR: {err:?}");
         assert!(matches!(err, FileDownloadError::DownloadFailed { .. }));
         let args = setup(tmp.path(), 1);
         let ret = download_file(&tmp.path().join("test-file"), &target, false, &args).await;

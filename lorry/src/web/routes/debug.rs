@@ -24,7 +24,7 @@ fn read_threads(state: ControllerState) -> Vec<Thread> {
     let mut threads: Vec<Thread> = Vec::with_capacity(10);
     let tracker = state.tracker.read().unwrap();
     for (key, value) in tracker.iter() {
-        let name = format!("{:?}", key);
+        let name = format!("{key:?}");
         match value {
             WorkerState::Busy((lorry, job_id)) => {
                 threads.push((name, "Busy".to_string(), Some((lorry.clone(), job_id.0))))

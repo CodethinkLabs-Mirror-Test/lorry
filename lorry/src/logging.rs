@@ -19,7 +19,7 @@ use tracing_subscriber::{fmt, prelude::*, registry};
 pub fn init_logger(log_level: Level) -> Result<(), std::io::Error> {
     // Redact sensitive user data
     let formatter = fmt::format::debug_fn(|writer, field, value| {
-        let field_str = format!("{:?}", value);
+        let field_str = format!("{value:?}");
         write!(
             writer,
             "{}: {}",

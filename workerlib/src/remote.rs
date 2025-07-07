@@ -208,7 +208,7 @@ mod test {
         let addr = spawn_test_server(&repos_dir, &[test.test_repo.unwrap()])
             .await
             .unwrap();
-        let url = Url::parse(&format!("http://lorry:insecure@{}/hello.git", addr)).unwrap();
+        let url = Url::parse(&format!("http://lorry:insecure@{addr}/hello.git")).unwrap();
         let refs = Remote {
             workspace: &test.workspace.unwrap(),
             use_git_binary: Some(false),
@@ -234,7 +234,7 @@ mod test {
         let mut file = File::create_new(
             workspace
                 .repository_path()
-                .join(format!("refs/heads/{}", DEFAULT_GIT_BRANCH)),
+                .join(format!("refs/heads/{DEFAULT_GIT_BRANCH}")),
         )
         .await
         .unwrap();
@@ -243,7 +243,7 @@ mod test {
             .await
             .unwrap();
         file.flush().await.unwrap();
-        let url = Url::parse(&format!("http://lorry:insecure@{}/test-head.git", addr)).unwrap();
+        let url = Url::parse(&format!("http://lorry:insecure@{addr}/test-head.git")).unwrap();
         let remote = Remote {
             workspace: &workspace,
             use_git_binary: Some(false),

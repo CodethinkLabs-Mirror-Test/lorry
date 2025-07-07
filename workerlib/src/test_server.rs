@@ -171,7 +171,7 @@ pub async fn spawn_test_server(
         }
     }
     let free_port = free_local_port().unwrap();
-    let address = format!("127.0.0.1:{}", free_port);
+    let address = format!("127.0.0.1:{free_port}");
     let address_thread = address.clone();
     let test_dir_thread = test_dir.to_path_buf();
     let (tx, mut rx) = channel::<bool>(1);

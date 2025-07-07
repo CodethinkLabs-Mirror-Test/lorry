@@ -146,7 +146,7 @@ pub fn pretty_status<T: Display>(status: T, _: &dyn askama::Values) -> Result<St
         "Idle" => {
             Ok(r#"<span class="badge" style="background-color: DarkGray">Idle</span>"#.to_string())
         }
-        status => Ok(format!(r#"<span class="badge">{}</span>"#, status)),
+        status => Ok(format!(r#"<span class="badge">{status}</span>"#)),
     }
 }
 
@@ -158,8 +158,7 @@ pub fn pretty_warning_badge<T: Display>(n_warnings: T, _: &dyn askama::Values) -
                 Ok(String::default())
             } else {
                 Ok(format!(
-                    r#"<span class="badge" style="background-color: Peru">Warnings: {}</span>"#,
-                    count
+                    r#"<span class="badge" style="background-color: Peru">Warnings: {count}</span>"#,
                 ))
             }
         }
@@ -175,8 +174,7 @@ pub fn pretty_warning_count<T: Display>(n_warnings: T, _: &dyn askama::Values) -
                 Ok(String::default())
             } else {
                 Ok(format!(
-                    r#"<span class="badge" style="background-color: Peru">Count: {}</span>"#,
-                    count
+                    r#"<span class="badge" style="background-color: Peru">Count: {count}</span>"#,
                 ))
             }
         }
@@ -193,6 +191,6 @@ pub fn thread_status<T: Display>(status: T, _: &dyn askama::Values) -> Result<St
         "Idle" => {
             Ok(r#"<span class="badge" style="background-color: DarkGray">Idle</span>"#.to_string())
         }
-        status => Ok(format!(r#"<span class="badge">{}</span>"#, status)),
+        status => Ok(format!(r#"<span class="badge">{status}</span>"#)),
     }
 }

@@ -67,7 +67,7 @@ impl Server {
         let listener = tokio::net::TcpListener::bind(&self.0.address)
             .await
             .unwrap();
-        println!("listening on {}", listener.local_addr().unwrap());
+        println!("listening on {0}", listener.local_addr().unwrap());
         axum::serve(listener, app).await
     }
 }

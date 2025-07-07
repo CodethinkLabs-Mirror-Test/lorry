@@ -28,7 +28,7 @@ impl CommandBuilder for Gc<'_> {
             self.config_path.to_string_lossy().as_ref(),
         )]);
         let expiry = self.prune_expiry_date.unwrap_or(DEFAULT_GC_EXPIRY);
-        let prune_arg = format!("--prune={}", expiry);
+        let prune_arg = format!("--prune={expiry}");
         let mut args = vec!["gc", "--quiet", &prune_arg];
         if self.auto {
             args.push("--auto")

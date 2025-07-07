@@ -135,7 +135,7 @@ impl UrlBuilder {
     /// Build an SSH Url
     fn build_ssh(&self, hostname: &str) -> Result<Url, Error> {
         tracing::debug!("UrlBuilder is using SSH");
-        let mut url = Url::parse(&format!("ssh://git@{}", hostname))
+        let mut url = Url::parse(&format!("ssh://git@{hostname}"))
             .map_err(|e| Error::CannotConstructUrl(redact::redact(&e)))?;
         if let Some(ref username) = self.username {
             url.set_username(username)
@@ -151,7 +151,7 @@ impl UrlBuilder {
     /// Build a file Url for local downstream
     fn build_file(&self, base_dir: &str, repository: &str) -> Result<Url, Error> {
         tracing::debug!("UrlBuilder is using FILE");
-        let path = PathBuf::from(format!("{}/{}/git-repository", base_dir, repository));
+        let path = PathBuf::from(format!("{base_dir}/{repository}/git-repository"));
         let file_url = Url::from_file_path(&path)
             .map_err(|_| Error::CannotConstructUrl(path.display().to_string()))?;
         Ok(file_url)

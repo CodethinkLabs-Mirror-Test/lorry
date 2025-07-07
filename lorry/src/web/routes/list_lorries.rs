@@ -21,14 +21,14 @@ impl axum::response::IntoResponse for ListAllLorriesAsJsonError {
         let (status, err_msg) = match self {
             ListAllLorriesAsJsonError::DBError(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Database operation getting the jobs failed: {:?}", e),
+                format!("Database operation getting the jobs failed: {e:?}"),
             ),
         };
 
         // TODO is it worth logging this error to the database?
         // 1. It's not critical to operation.
         // 2. The only possible error is a DB error, so odds are the write will fail too.
-        tracing::error!(endpoint = %PATH, "Error at listing all lorries: {}", err_msg);
+        tracing::error!(endpoint = %PATH, "Error at listing all lorries: {err_msg}");
 
         (status, err_msg).into_response()
     }

@@ -154,10 +154,10 @@ fn parse_hostname(hostname: &str, insecure: bool) -> Result<Url, String> {
     // `distributed::minion::run_job` (at time of writing)
     if insecure {
         eprintln!("WARNING: communicating over plain text, do not use this in production");
-        Url::parse(&format!("http:{}", hostname))
+        Url::parse(&format!("http:{hostname}"))
             .map_err(|e| format!("failed to parse hostname {hostname}: {e}"))
     } else {
-        Url::parse(&format!("https:{}", hostname))
+        Url::parse(&format!("https:{hostname}"))
             .map_err(|e| format!("failed to parse hostname {hostname}: {e}"))
     }
 }
@@ -316,10 +316,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .map(|s| &s[0..7])
             .unwrap_or_default();
         let toolchain_version = env!("LORRY_TOOLCHAIN_VERSION");
-        println!(
-            "lorry {} {} (built with rust {})",
-            pkg_version, commit, toolchain_version
-        );
+        println!("lorry {pkg_version} {commit} (built with rust {toolchain_version})");
         return Ok(());
     }
 
@@ -329,29 +326,33 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let linter = crate::linter::Linter::new(&validate_test_dir);
         match linter.lint() {
             Ok(_) => {
-                let _ = linter.stats().map(|stats| println!("{}", stats));
+                let _ = linter.stats().map(|stats| println!("{stats}"));
             }
             Err(errors) => {
                 if errors.iter().any(|e| match e {
                     linter::LinterError::Config(_) => {
-                        eprintln!("{}:\n{}", Red.paint("[ERROR]"), e);
+                        eprintln!("{0}:\n{1}", Red.paint("[ERROR]"), e);
                         true
                     }
                     linter::LinterError::DuplicateRawFiles(url, _) => {
                         if args.validate_allow_duplicates {
-                            eprintln!("{}: Duplicate Raw File: {}", Yellow.paint("[WARN]"), url);
+                            eprintln!("{0}: Duplicate Raw File: {1}", Yellow.paint("[WARN]"), url);
                             false
                         } else {
-                            eprintln!("{}: Duplicate Raw File: {}", Red.paint("[ERROR]"), url);
+                            eprintln!("{0}: Duplicate Raw File: {1}", Red.paint("[ERROR]"), url);
                             true
                         }
                     }
                     linter::LinterError::DuplicateGitMirrors(url, _) => {
                         if args.validate_allow_duplicates {
-                            eprintln!("{}: Duplicate Git Mirror: {}", Yellow.paint("[WARN]"), url);
+                            eprintln!(
+                                "{0}: Duplicate Git Mirror: {1}",
+                                Yellow.paint("[WARN]"),
+                                url
+                            );
                             false
                         } else {
-                            eprintln!("{}: Duplicate Git Mirror: {}", Red.paint("[ERROR]"), url);
+                            eprintln!("{0}: Duplicate Git Mirror: {1}", Red.paint("[ERROR]"), url);
                             true
                         }
                     }
@@ -362,14 +363,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             | validator::GitLabNameError::SubGroup(error_msg)
                             | validator::GitLabNameError::Project(error_msg)
                             | validator::GitLabNameError::Path(error_msg) => {
-                                eprintln!("{}: {}", Red.paint("[ERROR]"), error_msg);
+                                eprintln!("{0}: {1}", Red.paint("[ERROR]"), error_msg);
                             }
                         }
                         true
                     }
                     linter::LinterError::RefPattern(url, _) => {
                         eprintln!(
-                            "{}: No ref-patterns specified: {}",
+                            "{0}: No ref-patterns specified: {1}",
                             Yellow.paint("[WARN]"),
                             url
                         );
@@ -378,11 +379,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }) {
                     std::process::exit(1)
                 } else {
-                    let _ = linter.stats().map(|stats| println!("{}", stats));
+                    let _ = linter.stats().map(|stats| println!("{stats}"));
                 }
             }
         };
-        eprintln!("{}", Green.paint("[OK]"));
+        eprintln!("{0}", Green.paint("[OK]"));
         std::process::exit(0)
     }
 
@@ -392,7 +393,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut raw_config = match load_raw(config_path.as_path()) {
         Ok(raw_config) => raw_config,
         Err(err) => {
-            panic!("Failed to deserialize config:\n{}", err);
+            panic!("Failed to deserialize config:\n{err}");
         }
     };
     // Initialize tracing
@@ -406,7 +407,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let config = match verify_cfg(raw_config) {
         Ok(config) => config,
         Err(err) => {
-            panic!("failed to load controller config:\n{}", err);
+            panic!("failed to load controller config:\n{err}");
         }
     };
 

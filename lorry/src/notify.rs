@@ -215,7 +215,7 @@ impl Notifier {
     ) -> Result<(), Error> {
         let mut job_url = self.this_domain.clone();
         let timestamp = Utc::now().to_string();
-        job_url.set_path(&format!("/job/{}", job_id));
+        job_url.set_path(&format!("/job/{job_id}"));
         let body = match status {
             JobStatus::None => unreachable!(),
             JobStatus::Successful => {
@@ -245,9 +245,9 @@ impl Notifier {
         };
         let subject = match status {
             JobStatus::None => unreachable!(),
-            JobStatus::Successful => format!("Mirror Status Resolved: {}", path),
-            JobStatus::Failed => format!("Mirror Failure: {}", path),
-            JobStatus::RefsFailed => format!("Mirror has Failed Refs: {}", path),
+            JobStatus::Successful => format!("Mirror Status Resolved: {path}"),
+            JobStatus::Failed => format!("Mirror Failure: {path}"),
+            JobStatus::RefsFailed => format!("Mirror has Failed Refs: {path}"),
         };
         let recipients = self.matcher.recipients(path);
         tracing::info!("Sending {} notifications", recipients.len());

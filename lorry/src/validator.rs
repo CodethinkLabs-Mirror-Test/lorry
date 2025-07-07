@@ -116,8 +116,7 @@ fn check_gitlab_group_name(group_name: &str, gitlab_name_errors: &mut Vec<GitLab
     let first_char = group_name.chars().next().unwrap();
     if !(first_char.is_ascii_alphanumeric() || first_char == '_') {
         gitlab_name_errors.push(GitLabNameError::Group(format!(
-            "Group name '{}' has a disallowed first char",
-            group_name
+            "Group name '{group_name}' has a disallowed first char"
         )));
     }
 
@@ -125,8 +124,7 @@ fn check_gitlab_group_name(group_name: &str, gitlab_name_errors: &mut Vec<GitLab
     for char in group_name.chars() {
         if !(char.is_ascii_alphanumeric() || "_.- ()".contains(char)) {
             gitlab_name_errors.push(GitLabNameError::Group(format!(
-                "Group name '{}' contains a disallowed char",
-                group_name
+                "Group name '{group_name}' contains a disallowed char",
             )));
         }
     }
@@ -164,8 +162,7 @@ fn check_gitlab_subgroup_name(subgroup_name: &str, gitlab_name_errors: &mut Vec<
     let first_char = subgroup_name.chars().next().unwrap();
     if !(first_char.is_ascii_alphanumeric() || first_char == '_') {
         gitlab_name_errors.push(GitLabNameError::SubGroup(format!(
-            "Subgroup name '{}' has a disallowed first char",
-            subgroup_name
+            "Subgroup name '{subgroup_name}' has a disallowed first char",
         )));
     }
 
@@ -173,8 +170,7 @@ fn check_gitlab_subgroup_name(subgroup_name: &str, gitlab_name_errors: &mut Vec<
     for char in subgroup_name.chars() {
         if !(char.is_ascii_alphanumeric() || "_.- ()".contains(char)) {
             gitlab_name_errors.push(GitLabNameError::SubGroup(format!(
-                "Subroup name '{}' contains a disallowed char",
-                subgroup_name
+                "Subroup name '{subgroup_name}' contains a disallowed char",
             )));
         }
     }
@@ -204,8 +200,7 @@ fn check_gitlab_project_name(project_name: &str, gitlab_name_errors: &mut Vec<Gi
     for char in project_name.chars() {
         if !(char.is_ascii_alphanumeric() || "_.+- ".contains(char)) {
             gitlab_name_errors.push(GitLabNameError::Project(format!(
-                "Project name '{}' contains a disallowed char",
-                project_name
+                "Project name '{project_name}' contains a disallowed char",
             )));
         }
     }
@@ -236,8 +231,7 @@ fn check_gitlab_path(path: &str, gitlab_name_errors: &mut Vec<GitLabNameError>) 
         // constituent parts
         if !(char.is_ascii_alphanumeric() || "_-.".contains(char) || "/".contains(char)) {
             gitlab_name_errors.push(GitLabNameError::Path(format!(
-                "Path '{}' contains a disallowed char",
-                path
+                "Path '{path}' contains a disallowed char",
             )));
         }
     }
@@ -246,16 +240,14 @@ fn check_gitlab_path(path: &str, gitlab_name_errors: &mut Vec<GitLabNameError>) 
     let first_char = path.chars().next().unwrap();
     if first_char == '-' {
         gitlab_name_errors.push(GitLabNameError::Path(format!(
-            "Path '{}' has a disallowed first char",
-            path
+            "Path '{path}' has a disallowed first char",
         )));
     }
 
     // Check ending
     if (path.ends_with('.') || path.ends_with(".git") || path.ends_with(".atom")) {
         gitlab_name_errors.push(GitLabNameError::Path(format!(
-            "Path '{}' has a disallowed final char",
-            path
+            "Path '{path}' has a disallowed final char",
         )));
     }
 }
@@ -293,8 +285,7 @@ fn check_reserved_gitlab_project_name(
     ]);
     if reserved_gitlab_project_names.contains(project_name) {
         gitlab_name_errors.push(GitLabNameError::Project(format!(
-            "Project name '{}' is a reserved project name",
-            project_name
+            "Project name '{project_name}' is a reserved project name",
         )));
     }
 }
@@ -350,8 +341,7 @@ fn check_reserved_gitlab_group_name(
     ]);
     if reserved_gitlab_group_names.contains(group_name) {
         gitlab_name_errors.push(GitLabNameError::Group(format!(
-            "Group name '{}' is a reserved group name",
-            group_name
+            "Group name '{group_name}' is a reserved group name",
         )));
     }
 }
@@ -369,8 +359,7 @@ fn check_reserved_gitlab_subgroup_name(
     let reserved_gitlab_subgroup_names = HashSet::from([r"\-"]);
     if reserved_gitlab_subgroup_names.contains(subgroup_name) {
         gitlab_name_errors.push(GitLabNameError::SubGroup(format!(
-            "Subroup name '{}' is a reserved subgroup term",
-            subgroup_name
+            "Subroup name '{subgroup_name}' is a reserved subgroup term",
         )));
     }
 }
