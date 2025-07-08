@@ -66,7 +66,7 @@ where
     let mut cmd = builder.build(current_dir);
     cmd.stdin(std::process::Stdio::null());
     let child_process_output = cmd.output().await.map_err(|e| Error::IO {
-        command: format!("{:?}", cmd),
+        command: format!("{cmd:?}"),
         source: e,
     })?;
     let succeeded = child_process_output.status.success();
@@ -91,7 +91,7 @@ where
             status: child_process_output.status,
             stdout: redact::redact(&out.to_string()),
             stderr: redact::redact(&err.to_string()),
-            command: redact::redact(&format!("{:?}", cmd)),
+            command: redact::redact(&format!("{cmd:?}")),
         })
     } else {
         Ok((out.to_string(), err.to_string()))

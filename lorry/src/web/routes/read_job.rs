@@ -64,7 +64,7 @@ pub(crate) async fn handle_get_job_by_id(
         .db
         .get_job_by_id(job_id)
         .await?
-        .ok_or(WebError::NotFound(format!("{}", job_id)))?;
+        .ok_or(WebError::NotFound(format!("{job_id}")))?;
     let refs = state.db.get_job_refs(job.id).await?;
     let warnings = state.db.get_job_warnings(job.id).await?;
     Ok(Job {

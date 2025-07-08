@@ -39,7 +39,7 @@ impl LsRemote<'_> {
 impl CommandBuilder for LsRemote<'_> {
     fn build(&self, current_dir: &Path) -> Command {
         let args = vec!["ls-remote", self.url.as_str()];
-        tracing::debug!("Invoking git command with args: {:?}", args);
+        tracing::debug!("Invoking git command with args: {args:?}");
         let mut cmd = Command::new("git");
         cmd.current_dir(current_dir);
         cmd.envs([(
@@ -69,7 +69,7 @@ mod test {
         let addr = spawn_test_server(&repos_dir, &[test.test_repo.unwrap()])
             .await
             .unwrap();
-        let url = Url::parse(&format!("http://lorry:insecure@{}/hello.git", addr)).unwrap();
+        let url = Url::parse(&format!("http://lorry:insecure@{addr}/hello.git")).unwrap();
         let refs = Remote {
             workspace: &test.workspace.unwrap(),
             use_git_binary: Some(true),

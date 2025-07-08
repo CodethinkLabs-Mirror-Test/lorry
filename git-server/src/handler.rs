@@ -125,7 +125,7 @@ pub async fn handler(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    log::debug!("calling {:?}", cmd);
+    log::debug!("calling {cmd:?}");
 
     // always export everything
     cmd = cmd.env("GIT_HTTP_EXPORT_ALL", "true");

@@ -526,7 +526,7 @@ pub fn resolve(configuration_directory: &Path) -> Result<Resolved, ReadConfigErr
         let mut inner: BTreeMap<String, LorrySpec> = BTreeMap::new();
         for pattern in lorry_cfg.globs.iter() {
             let config_dir = configuration_directory.to_str().unwrap().to_string();
-            let target_glob = format!("{}/{}", config_dir, pattern);
+            let target_glob = format!("{config_dir}/{pattern}");
             let specs = glob::glob(&target_glob)?;
             for path in specs {
                 let path = path?;

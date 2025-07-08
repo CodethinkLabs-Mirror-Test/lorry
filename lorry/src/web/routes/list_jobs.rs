@@ -34,11 +34,11 @@ impl axum::response::IntoResponse for ListAllJobsAsJsonError {
         let (status, err_msg) = match self {
             ListAllJobsAsJsonError::DBError(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Database operation getting the jobs failed: {:?}", e),
+                format!("Database operation getting the jobs failed: {e:?}"),
             ),
         };
 
-        tracing::error!(endpoint =%PATH, "Error at listing jobs: {}", err_msg);
+        tracing::error!(endpoint =%PATH, "Error at listing jobs: {err_msg}");
 
         (status, err_msg).into_response()
     }

@@ -415,7 +415,7 @@ async fn push_to_mirror_server(
         // Set remote HEAD on local mirror to match workspace.
         local_repo.set_head(
             head.name()
-                .unwrap_or(&format!("refs/heads/{}", DEFAULT_GIT_BRANCH)),
+                .unwrap_or(&format!("refs/heads/{DEFAULT_GIT_BRANCH}")),
         )?;
     }
     let ref_names = repository
@@ -590,7 +590,7 @@ pub async fn try_mirror(
                     let mut message = String::default();
                     missing_sha256sums
                         .iter()
-                        .for_each(|url| message.push_str(&format!("{}\n", url)));
+                        .for_each(|url| message.push_str(&format!("{url}\n")));
                     return Err(Error::Sha256sumsNotSpecified(message));
                 }
             }

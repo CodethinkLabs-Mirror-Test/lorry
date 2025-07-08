@@ -101,8 +101,7 @@ pub async fn local_tag_exists(
     _commit_id: &str,
 ) -> bool {
     let path = PathBuf::from(format!(
-        "{}/{}/{}/git-repository/refs/tags/{}",
-        base_dir, group, project, tag
+        "{base_dir}/{group}/{project}/git-repository/refs/tags/{tag}"
     ));
 
     match File::open(path).await {
@@ -135,10 +134,7 @@ pub async fn email_exists() -> bool {
 }
 
 pub async fn head_matches(base_dir: &str, group: &str, project: &str, _head: &str) -> bool {
-    let path = PathBuf::from(format!(
-        "{}/{}/{}/git-repository/HEAD",
-        base_dir, group, project,
-    ));
+    let path = PathBuf::from(format!("{base_dir}/{group}/{project}/git-repository/HEAD"));
 
     match File::open(path).await {
         Ok(mut file) => {
@@ -264,8 +260,7 @@ pub async fn commit_exists(
     let client = reqwest::Client::new();
     let response = client
         .get(format!(
-            "{}/projects/{}%2F{}/repository/commits/{}",
-            gitlab_url, group, project, commit_id
+            "{gitlab_url}/projects/{group}%2F{project}/repository/commits/{commit_id}"
         ))
         .header("PRIVATE-TOKEN", token)
         .send()
@@ -285,8 +280,7 @@ pub async fn file_exists(
     let client = reqwest::Client::new();
     let response = client
         .get(format!(
-            "{}/projects/{}%2F{}/repository/files/{}?ref=main",
-            gitlab_url, group, project, filename
+            "{gitlab_url}/projects/{group}%2F{project}/repository/files/{filename}?ref=main"
         ))
         .header("PRIVATE-TOKEN", token)
         .send()

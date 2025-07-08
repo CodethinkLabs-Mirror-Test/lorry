@@ -37,11 +37,11 @@ impl IntoResponse for HealthError {
         let (status, err_msg) = match self {
             HealthError::DBConnectionBroken(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Problem with database connection: {:?}", e),
+                format!("Problem with database connection: {e:?}"),
             ),
         };
         // TODO: Does it actually make sense to do this, given it will try ot log to DB and... fail?
-        tracing::error!(endpoint =%PATH, "Health check failed: {}", err_msg);
+        tracing::error!(endpoint =%PATH, "Health check failed: {err_msg}");
 
         (status, err_msg).into_response()
     }

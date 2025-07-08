@@ -21,14 +21,14 @@ impl axum::response::IntoResponse for PurgeError {
         let (status, err_msg) = match self {
             PurgeError::DBOperationFailed(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("DB transaction failed: {:?}", e),
+                format!("DB transaction failed: {e:?}"),
             ),
         };
 
         tracing::error!(
             endpoint =%PATH,
-            "Failed to set this repo to be deleted from disks: {}",
-            err_msg
+            "Failed to set this repo to be deleted from disks: {err_msg}",
+
         ); // TODO: Get the path of the lorry that was accessed, so that the DB logger will also know
            // Then again, this would be called from the purge_repo span
            // Yes but it won't be logged to the `from_path` field in the DB

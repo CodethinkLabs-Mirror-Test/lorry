@@ -44,7 +44,7 @@ pub(crate) async fn handle_get_spec_by_name(
                 if let Some(cfg) = config.1.get(&remainder) {
                     let spec = workerlib::redact::redact(&to_string(cfg)?);
                     return Ok(Spec {
-                        title: format!("Job Spec: {}", name),
+                        title: format!("Job Spec: {name}"),
                         stylesheet: include_str!("../../../assets/pico.min.css"),
                         logo: include_str!("../../../assets/codethink-logo.svg"),
                         spec,
@@ -53,8 +53,7 @@ pub(crate) async fn handle_get_spec_by_name(
             }
         }
     }
-    Err(WebError::Message(format!(
-        "cannot resolve spec for {}",
-        name
-    )))
+    Err(WebError::Message(
+        format!("cannot resolve spec for {name}",),
+    ))
 }

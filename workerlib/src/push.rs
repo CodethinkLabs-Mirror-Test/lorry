@@ -83,11 +83,11 @@ impl Push<'_> {
                         // fast-forward
                         accm.0.push((refname.clone(), line.to_string()))
                     } else {
-                        return Err(format!("Unknown line format: {}", line));
+                        return Err(format!("Unknown line format: {line}"));
                     };
                     Ok(accm)
                 } else {
-                    Err(format!("Bad line: {}", line))
+                    Err(format!("Bad line: {line}"))
                 }
             })
     }

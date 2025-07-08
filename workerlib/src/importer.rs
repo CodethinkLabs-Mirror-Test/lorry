@@ -60,14 +60,14 @@ impl TryFrom<&Path> for Hash {
     type Error = IoError;
 
     fn try_from(value: &Path) -> Result<Self, Self::Error> {
-        tracing::debug!("Reading sha256sum from file: {:?}", value);
+        tracing::debug!("Reading sha256sum from file: {value:?}");
         let mut file = File::open(value)?;
         let mut hasher = Sha256::new();
         let n_bytes = io::copy(&mut file, &mut hasher)?;
-        tracing::debug!("Read {} bytes from file", n_bytes);
+        tracing::debug!("Read {n_bytes} bytes from file");
         let hash = hasher.finalize();
-        let file_hash = Hash(format!("{:x}", hash));
-        tracing::debug!("Hash: {:?}", file_hash);
+        let file_hash = Hash(format!("{hash:x}"));
+        tracing::debug!("Hash: {file_hash:?}");
         Ok(file_hash)
     }
 }
@@ -738,8 +738,8 @@ mod tests {
         }])
         .unwrap();
 
-        println!("Local:\n{:?}", fs_tree);
-        println!("Desired:\n{:?}", desired_tree);
+        println!("Local:\n{fs_tree:?}");
+        println!("Desired:\n{desired_tree:?}");
 
         assert!(fs_tree == desired_tree);
     }

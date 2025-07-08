@@ -648,10 +648,10 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         if smtp_config.base_url.is_none() {
             match &cfg.downstream {
                 Downstream::Gitlab { hostname, .. } => {
-                    smtp_config.base_url = Some(format!("http://{}", hostname))
+                    smtp_config.base_url = Some(format!("http://{hostname}"))
                 }
                 Downstream::Local { base_dir: _ } => {
-                    smtp_config.base_url = Some(format!("http://127.0.0.1:{}", cfg.port))
+                    smtp_config.base_url = Some(format!("http://127.0.0.1:{0}", cfg.port))
                 }
             }
         }
@@ -671,7 +671,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                     let env_name = if idx == 0 {
                         String::from("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN")
                     } else {
-                        format!("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN_{}", idx)
+                        format!("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN_{idx}")
                     };
                     match std::env::var(&env_name) {
                         Ok(token) => {
