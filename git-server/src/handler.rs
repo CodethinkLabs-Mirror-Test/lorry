@@ -9,7 +9,7 @@ use std::{
 use axum::{
     body::Body,
     http::{
-        header::{HeaderMap, HeaderName, HeaderValue},
+        header::{self, HeaderMap, HeaderName, HeaderValue},
         Method, StatusCode, Uri,
     },
     response::{IntoResponse, Response},
@@ -237,4 +237,9 @@ async fn read_stderr(stderr: &mut ChildStderr) -> io::Result<String> {
     let mut stderr_out = Vec::new();
     stderr.read_to_end(&mut stderr_out).await?;
     Ok(String::from_utf8_lossy(&stderr_out).into_owned())
+}
+
+pub async fn asset_handler() -> impl IntoResponse {
+    let headers = [(header::CONTENT_TYPE, "text/txt")];
+    (headers, "Hello world").into_response()
 }

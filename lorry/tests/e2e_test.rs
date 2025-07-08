@@ -52,7 +52,7 @@ async fn test_raw_file_mirror() {
                     "lorry_raw_file",
                     "lorry-assets",
                     &token,
-                    "lorry-tiny.png",
+                    "asset.txt",
                 )
             );
             first && second

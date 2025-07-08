@@ -40,6 +40,7 @@ pub struct Server(pub Configuration);
 impl Server {
     pub async fn serve(&self) -> Result<(), std::io::Error> {
         let app = Router::new()
+            .route("/asset.txt", get(handler::asset_handler))
             // git smart http clone
             // /(HEAD|info/refs|objects/info/.*|git-upload-pack).*$
             .route("/{name}/HEAD", get(handler::handler))
