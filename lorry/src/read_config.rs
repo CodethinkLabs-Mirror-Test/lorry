@@ -594,10 +594,9 @@ mod tests {
     use std::io::Write;
     use tempfile::NamedTempFile;
 
-    fn init_test_config(test_dir_path: &Path) {
-        std::fs::create_dir_all(test_dir_path).unwrap();
-        write(
-            test_dir_path.join(Path::new("lorry-controller.conf")),
+    const LORRY_REPO_A_CONFIG: [(&str, &str); 3] = [
+        (
+            "lorry-controller.conf",
             indoc! {r#"
                 [
                     {
@@ -613,9 +612,48 @@ mod tests {
                         "type": "lorries",
                         "interval": "PT1M",
                         "timeout": "PT1H",
-                        "prefix": "lorry-mirrors/world",
+                        "prefix": "lorry-mirrors/git",
                         "globs": [
-                            "world.lorry"
+                            "git.lorry"
+                        ],
+                        "lfs": true
+                    }
+                ]
+            "#},
+        ),
+        (
+            "hello.lorry",
+            indoc! {r#"
+                raw-files1:
+                    type: raw-file
+                    urls:
+                    - destination: hello/1.0 
+                      url: https://example.org/hello-1.0.tar.xz
+            "#},
+        ),
+        (
+            "git.lorry",
+            indoc! {r#"
+                git_mirror:
+                    type: git
+                    url: https://some.url
+                    lfs: true
+            "#},
+        ),
+    ];
+
+    const LORRY_REPO_B_CONFIG: [(&str, &str); 3] = [
+        (
+            "lorry-controller.conf",
+            indoc! {r#"
+                [
+                    {
+                        "type": "lorries",
+                        "interval": "PT1H",
+                        "timeout": "PT1H",
+                        "prefix": "lorry-mirrors/hello",
+                        "globs": [
+                            "hello.lorry"
                         ]
                     },
                     {
@@ -630,43 +668,34 @@ mod tests {
                     }
                 ]
             "#},
-        )
-        .unwrap();
-
-        write(
-            test_dir_path.join(Path::new("hello.lorry")),
+        ),
+        // destination is updated to world/1.0
+        (
+            "hello.lorry",
             indoc! {r#"
                 raw-files1:
                     type: raw-file
                     urls:
-                    - destination: hello/1.0 
+                    - destination: world/1.0 
                       url: https://example.org/hello-1.0.tar.xz
             "#},
-        )
-        .unwrap();
-
-        write(
-            test_dir_path.join(Path::new("world.lorry")),
-            indoc! {r#"
-                raw-files2:
-                    type: raw-file
-                    urls:
-                    - destination: world/1.0 
-                      url: https://example.org/world-1.0.tar.xz
-            "#},
-        )
-        .unwrap();
-
-        write(
-            test_dir_path.join(Path::new("git.lorry")),
+        ),
+        (
+            "git.lorry",
             indoc! {r#"
                 git_mirror:
                     type: git
                     url: https://some.url
                     lfs: true
             "#},
-        )
-        .unwrap();
+        ),
+    ];
+
+    fn init_test_config(test_dir_path: &Path, content: Vec<(&str, &str)>) {
+        std::fs::create_dir_all(test_dir_path).unwrap();
+        content.iter().for_each(|(filename, content)| {
+            write(test_dir_path.join(Path::new(filename)), content).unwrap()
+        });
     }
 
     #[tokio::test]
@@ -675,9 +704,9 @@ mod tests {
         let test_dir_path = test_dir.path();
 
         let test_dir_a = test_dir_path.join(Path::new("test-a"));
-        init_test_config(test_dir_a.as_path());
+        init_test_config(test_dir_a.as_path(), LORRY_REPO_A_CONFIG.to_vec());
         let test_dir_b = test_dir_path.join(Path::new("test-b"));
-        init_test_config(test_dir_b.as_path());
+        init_test_config(test_dir_b.as_path(), LORRY_REPO_B_CONFIG.to_vec());
 
         let db_url = format!("sqlite:///{}/db.sqlite", test_dir_path.to_string_lossy());
         init_and_migrate(&db_url).await.unwrap();
@@ -696,13 +725,20 @@ mod tests {
         config_reader.read_config().await.unwrap();
 
         let all_lorries = db_copy.get_all_lorries_info().await.unwrap();
-        assert!(all_lorries.len() == 3);
+        assert!(all_lorries.len() == 2);
         let l1 = all_lorries.first().unwrap();
         assert!(l1.name == "lorry-mirrors/hello/raw-files1");
+        match &l1.spec {
+            LorrySpec::RawFiles(multiple_raw_files) => {
+                // Second config spec overwrites the first config spec
+                let first = multiple_raw_files.urls.first().unwrap();
+                let first_path = first.destination.to_string();
+                assert!(first_path == "world/1.0")
+            }
+            _ => unreachable!(),
+        }
         let l2 = all_lorries.get(1).unwrap();
-        assert!(l2.name == "lorry-mirrors/world/raw-files2");
-        let l3 = all_lorries.get(2).unwrap();
-        assert!(l3.name == "lorry-mirrors/git/git_mirror");
+        assert!(l2.name == "lorry-mirrors/git/git_mirror");
     }
 
     #[test]
@@ -723,10 +759,10 @@ mod tests {
             )
             .unwrap();
 
-        init_test_config(test_dir_path);
+        init_test_config(test_dir_path, LORRY_REPO_A_CONFIG.to_vec());
 
         let resolved_config = resolve(Path::new(&test_dir_path)).unwrap();
-        assert!(resolved_config.len() == 3);
+        assert!(resolved_config.len() == 2);
 
         let first = resolved_config.first().unwrap();
         let raw_files1 = first.1.get("raw-files1").unwrap();
@@ -738,7 +774,7 @@ mod tests {
             _ => panic!("wrong lorry spec type"),
         }
 
-        let git_mirror = &resolved_config[2];
+        let git_mirror = &resolved_config[1];
         match &git_mirror.0 {
             Config::Lorries(spec) => assert!(spec
                 .lfs
