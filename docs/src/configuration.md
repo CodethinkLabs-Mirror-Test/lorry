@@ -11,15 +11,50 @@ environment variable by setting `LORRY_GITLAB_PRIVATE_TOKEN=gplat-ABC`. If both
 the configuration file and environment are set the environment variable will
 take preference.
 
-### Confgit
+### Configuration Sources
 
-The token used to authenticate for Gitlab's "confgit" source can be specified
-separately if desired. 
+Lorry supports loading mirror configuration from one or more sources. A
+configuration source may be either a directory on disk or a remote Git 
+repository. Below is an example of loading two sources from different
+Git repositories.
 
-```toml - Confgit 
-gitlab-private-token = "GPLAT...A"
-gitlab-private-confgit-token = "GPLAT...B"
+```toml
+[[config-source]]
+kind = "repository"
+url = "http://localhost:9999/root/mirror-cfg-1"
+
+[[config-source]]
+kind = "repository"
+url = "http://localhost:9999/root/mirror-cfg-2"
 ```
+
+In the example above the last configuration `mirror-cfg-2` will take precedence
+if there are duplicate lorries in both repositories. For example if
+`mirror-cfg-1` contains a configuration for `lorry/example/mirror` and
+`mirror-cfg-2` also contains configuration for `lorry/example/mirror` then the
+last configuration will be used.
+
+#### Credentials
+
+Configuration sources support loading credentials for remote Git repositories
+in a number of ways. You may specify them directly in your configuration
+source such as:
+
+```toml
+[[config-source]]
+kind = "repository"
+url = "http://localhost:9999/root/mirror-cfg-1"
+# A hard coded token in the configuration source
+# confgit-token = "glpat-..."
+# Or loading the token from a file.
+# confgit-token-file = ".confgit-token"
+```
+
+If you want to load the token from an environment variable you may define
+a single global variable with `LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN` or you
+can specify different tokens for each source with 
+`LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN_$N` where `$N` is the index of the
+configuration source.
 
 ## Notes on Threading 
 
