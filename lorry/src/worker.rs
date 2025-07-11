@@ -21,6 +21,7 @@ use tokio::sync::mpsc::{channel, Sender};
 use tokio::sync::Mutex;
 use tokio::task::spawn;
 use tokio::time::{sleep, Instant};
+use tokio_util::sync::CancellationToken;
 use work_queue::LocalQueue;
 use workerlib::{Error, MirrorStatus};
 
@@ -112,7 +113,14 @@ pub trait Worker: Send + Sync {
     /// Lorry from the shared queue, informing the poller (which issues a job
     /// and sends it to the worker), and then actaully running the job,
     /// returning any failure that happened during the mirroring operation.
-    async fn work(self, queue: LocalJobQueue) -> Result<(), Box<dyn StdError>>;
+    ///
+    /// Note: work takes a ref to the worker's cancellation token to cancel
+    /// the task running the mirroring operation on shutdown.
+    async fn work(
+        self,
+        queue: LocalJobQueue,
+        token: &CancellationToken,
+    ) -> Result<(), Box<dyn StdError>>;
 }
 
 /// Worker is a thread bound to a channel that is responsible for running
@@ -157,7 +165,11 @@ where
     /// polling interval length of time, otherwise do some work.
     ///
     /// Call [`DefaultExecutor.run()`](crate::executor::DefaultExecutor::run()) to actually run
-    async fn work(self, mut queue: LocalJobQueue) -> Result<(), Box<dyn StdError>> {
+    async fn work(
+        self,
+        mut queue: LocalJobQueue,
+        token: &CancellationToken,
+    ) -> Result<(), Box<dyn StdError>> {
         // Each loop either does no work, or runs 1 job
         loop {
             if let Some(message) = queue.pop() {
@@ -177,14 +189,21 @@ where
                 // worker is ready to do the work specified by the lorry.  Send
                 // the `Sender<Job>` just created so that the scheduler can
                 // send back the [`comms::Job`](crate::comms::Job) to be run.
-                message
+                match message
                     .1
                     .send_timeout(
                         JobAccepted(self.thread_id, message.0.clone(), tx),
                         Duration::from_millis(CHANNEL_TIMEOUT_MS),
                     )
                     .await
-                    .unwrap();
+                {
+                    Ok(_) => {
+                        tracing::debug!("JobAccepted sent to allocator")
+                    }
+                    // Cancel worker if it takes another job after shutdown
+                    // is signalled
+                    Err(_) => break Ok(()),
+                }
 
                 // From the channel receive the Job from the poller
                 let job = rx.recv().await.unwrap();
@@ -197,62 +216,70 @@ where
                 let result_ch = self.result_ch.clone();
                 let runner = self.runner.clone();
                 let mirror_path = worker_job.path.to_string();
+                let token_thread = token.clone();
 
                 // Handle mirroring operation in a separate thread
                 let handle = spawn(async move {
                     let runner = runner.lock().await;
 
                     // Use DefaultExecutor.run() to run the job
-                    match runner
-                        .run(&ExecutorParams {
-                            working_area: working_area.as_path(),
-                            job: &worker_job,
-                            target_url: &target_url,
-                            mirror_settings: &mirror_settings,
-                        })
-                        .await
-                    {
-                        Ok(status) => {
-                            tracing::info!("mirroring operation for {:?}, completed", mirror_path);
+                    let params = ExecutorParams {
+                        working_area: working_area.as_path(),
+                        job: &worker_job,
+                        target_url: &target_url,
+                        mirror_settings: &mirror_settings,
+                    };
+                    tokio::select! {
+                        status = runner.run(&params) => {
+                            match status {
+                                Ok(status) => {
+                                    tracing::info!("mirroring operation for {:?}, completed", mirror_path);
 
-                            // Send the JobResult to the Scheduler's recorder,
-                            // which will update the DB
-                            result_ch
-                                .send_timeout(
-                                    JobResult(thread_id, worker_job, Ok(status)),
-                                    Duration::from_secs(CHANNEL_TIMEOUT_MS),
-                                )
-                                .await
-                                .unwrap();
-                        }
-                        // An error occured when the job was run
-                        Err(err) => {
-                            match err {
-                                Error::SomeRefspecsFailed { refs: _, n_failed } => {
-                                    tracing::info!(
-                                        "Mirroring operation for {:?} as {} failed refs",
-                                        mirror_path,
-                                        n_failed
-                                    );
-                                }
-                                _ => {
-                                    tracing::info!(
-                                        "Mirroring operation for {:?} has failed: {:?}",
-                                        mirror_path,
-                                        err
-                                    );
+                                    // Send the JobResult to the Scheduler's recorder,
+                                    // which will update the DB
+                                    result_ch
+                                        .send_timeout(
+                                            JobResult(thread_id, worker_job, Ok(status)),
+                                            Duration::from_secs(CHANNEL_TIMEOUT_MS),
+                                        )
+                                        .await
+                                        .unwrap();
+                                },
+
+                                // An error occured when the job was run
+                                Err(err) => {
+                                    match err {
+                                        Error::SomeRefspecsFailed { refs: _, n_failed } => {
+                                            tracing::info!(
+                                                "Mirroring operation for {:?} as {} failed refs",
+                                                mirror_path,
+                                                n_failed
+                                            );
+                                        }
+                                        _ => {
+                                            tracing::info!(
+                                                "Mirroring operation for {:?} has failed: {:?}",
+                                                mirror_path,
+                                                err
+                                            );
+                                        }
+                                    }
+
+                                    // Send the JobResult to the Scheduler's recorder,
+                                    // which will update the DB
+                                    result_ch
+                                        .send_timeout(
+                                            JobResult(thread_id, worker_job, Err(err)),
+                                            Duration::from_secs(CHANNEL_TIMEOUT_MS),
+                                        )
+                                        .await
+                                        .unwrap();
                                 }
                             }
-
-                            // Send the JobResult to the Scheduler's recorder,
-                            // which will update the DB
-                            result_ch
-                                .send_timeout(
-                                    JobResult(thread_id, worker_job, Err(err)),
-                                    Duration::from_secs(CHANNEL_TIMEOUT_MS),
-                                )
-                                .await
-                                .unwrap();
+                        },
+                        // Worker has been cancelled force current operation to fail
+                        _ = token_thread.cancelled() => {
+                            tracing::debug!("Operation cancelled");
                         }
                     };
                 });
@@ -349,7 +376,10 @@ mod tests {
         let local_job_queue = queue.local_queues().next().unwrap();
 
         spawn(async move {
-            worker.work(local_job_queue).await.unwrap();
+            worker
+                .work(local_job_queue, &CancellationToken::new())
+                .await
+                .unwrap();
         });
 
         // TODO: implement defaults

@@ -65,6 +65,8 @@ where
 {
     let mut cmd = builder.build(current_dir);
     cmd.stdin(std::process::Stdio::null());
+    // Process git command as a background process to ignore SIGINT
+    cmd.process_group(0);
     let child_process_output = cmd.output().await.map_err(|e| Error::IO {
         command: format!("{cmd:?}"),
         source: e,

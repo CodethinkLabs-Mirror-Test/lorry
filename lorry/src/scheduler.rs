@@ -32,6 +32,13 @@ use workerlib::Arguments;
 /// causes a panic and the scheduler shuts down.
 pub const CHANNEL_TIMEOUT_MS: u64 = 900;
 
+/// Thread id of the job poller.
+pub const POLLER_ID: usize = 1001;
+/// Thread id of the recorder
+const RECORDER_ID: usize = 1000;
+/// Thread id of the config poller
+pub const CONFIG_READER_ID: usize = 1002;
+
 /// Globally readable object that records the status of each running thread for
 /// display in the Lorry web UI.
 ///
@@ -243,7 +250,7 @@ where
                     .map_err(|e| SchedulerError::Recorder(e.to_string()))?;
                 drop(lock);
                 self.tracker.write().unwrap().insert(thread_id, State::Idle);
-            } else {
+            } else if !self.tracker.read().unwrap().is_empty() {
                 tracing::warn!("Results channel has been shutdown");
                 return Err(SchedulerError::Recorder(String::from(
                     "Results channel has shutdown",
@@ -508,11 +515,11 @@ where
     /// `tracker` field.
     pub async fn schedule_all(mut self) -> Result<(ShutdownHandle, Tracker), SchedulerError> {
         let mut handles: Vec<JoinHandle<()>> = Vec::new();
-        let mut cancellation_tokens: Vec<CancellationToken> = Vec::new();
+        let mut cancellation_tokens: HashMap<ThreadId, CancellationToken> = HashMap::new();
 
         // Spawn job poller
         let poller_cancellation_token = CancellationToken::new();
-        cancellation_tokens.push(poller_cancellation_token.clone());
+        cancellation_tokens.insert(ThreadId(POLLER_ID), poller_cancellation_token.clone());
         handles.push(spawn(async move {
             tokio::select! {
                 poller_error = self.poller.poll() => {
@@ -530,10 +537,10 @@ where
         // Spawn workers, with each one getting its own [`LocalQueue`] of [`JobReady`]s
         for (q, worker) in self.workers.into_iter() {
             let current_task_token = CancellationToken::new();
-            cancellation_tokens.push(current_task_token.clone());
+            cancellation_tokens.insert(worker.thread_id, current_task_token.clone());
             handles.push(spawn(async move {
                 tokio::select! {
-                    worker_error = worker.work(q) => {
+                    worker_error = worker.work(q, &current_task_token) => {
                         if let Err(err) = worker_error {
                             panic!("worker shut down: {err}");
                         }
@@ -547,7 +554,7 @@ where
 
         // Spawn DB recorder
         let db_cancellation_token = CancellationToken::new();
-        cancellation_tokens.push(db_cancellation_token.clone());
+        cancellation_tokens.insert(ThreadId(RECORDER_ID), db_cancellation_token.clone());
         handles.push(spawn(async move {
             tokio::select! {
                 db_error = self.recorder.record() => {
@@ -563,7 +570,10 @@ where
 
         // Spawn config reader
         let config_reader_cancellation_token = CancellationToken::new();
-        cancellation_tokens.push(config_reader_cancellation_token.clone());
+        cancellation_tokens.insert(
+            ThreadId(CONFIG_READER_ID),
+            config_reader_cancellation_token.clone(),
+        );
         if let Some(config_reader) = self.config_reader {
             handles.push(spawn(async move {
                 tokio::select! {
@@ -583,6 +593,7 @@ where
             ShutdownHandle {
                 handles,
                 cancellation_tokens,
+                tracker: self.tracker.clone(),
             },
             self.tracker.clone(),
         ))
@@ -710,7 +721,9 @@ mod tests {
         assert!(result.0 == ThreadId(0));
         assert!(!result.1);
 
-        shutdown.shutdown().await;
+        // No producer causes forced shutdown
+        let (_, dummy_rx) = channel::<bool>(1);
+        shutdown.shutdown(dummy_rx).await;
 
         Ok(())
     }
@@ -736,7 +749,8 @@ mod tests {
         assert!(result.0 == ThreadId(0));
         assert!(!result.1);
 
-        shutdown.shutdown().await;
+        let (_, dummy_rx) = channel::<bool>(1);
+        shutdown.shutdown(dummy_rx).await;
 
         Ok(())
     }
@@ -766,7 +780,8 @@ mod tests {
         // job fails
         assert!(result.1);
 
-        shutdown.shutdown().await;
+        let (_, dummy_rx) = channel::<bool>(1);
+        shutdown.shutdown(dummy_rx).await;
 
         Ok(())
     }
@@ -798,7 +813,8 @@ mod tests {
         assert!(rx.recv().await.unwrap().1);
         assert!(rx.recv().await.unwrap().1);
 
-        shutdown.shutdown().await;
+        let (_, dummy_rx) = channel::<bool>(1);
+        shutdown.shutdown(dummy_rx).await;
 
         Ok(())
     }
@@ -827,7 +843,8 @@ mod tests {
         assert!(result.0 == ThreadId(0));
         assert!(result.1);
 
-        shutdown.shutdown().await;
+        let (_, dummy_rx) = channel::<bool>(1);
+        shutdown.shutdown(dummy_rx).await;
 
         Ok(())
     }
@@ -873,7 +890,8 @@ mod tests {
 
         let (shutdown, _tracker) = scheduler.schedule_all().await?;
 
-        shutdown.shutdown().await;
+        let (_, dummy_rx) = channel::<bool>(1);
+        shutdown.shutdown(dummy_rx).await;
 
         let shutdown_val = rx.recv().await.unwrap();
 
