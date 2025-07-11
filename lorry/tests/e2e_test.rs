@@ -166,3 +166,24 @@ async fn test_local_mirror() {
         })
         .await;
 }
+
+#[tokio::test]
+#[ignore = "This is an e2e test, run with --ignored to run it"]
+#[serial]
+async fn test_interrupt() {
+    // This does not test catching an interrupt during a mirror operation.
+    GitlabMirroringTestBuilder::new(PathBuf::from("./tests/e2e-configs/interrupt.toml"))
+        .repository("interrupt", "lorry")
+        .build()
+        .run_interrupt_test(|token| async move {
+            testutil::commit_exists(
+                LOCAL_GITLAB_URL,
+                "interrupt",
+                "lorry",
+                &token,
+                "19685b1fe3b6cc8f40e479067be56609b13156c0",
+            )
+            .await
+        })
+        .await
+}

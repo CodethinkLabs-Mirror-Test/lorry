@@ -2,6 +2,7 @@ use futures::future::join_all;
 use serde::Deserialize;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::fs::{self, File};
@@ -27,6 +28,14 @@ pub fn start_lorry(config_file: PathBuf, cwd: PathBuf) -> Arc<Mutex<Child>> {
             .spawn()
             .expect("Failed to start binary"),
     ))
+}
+
+pub fn terminate_lorry(id: u32) -> Child {
+    let cmd = Command::new("kill")
+        .args(["-s", "INT", &id.to_string()])
+        .spawn()
+        .expect("Failed to send interrupt to Lorry");
+    cmd
 }
 
 async fn project_exists(gitlab_url: &str, repo: &Repository, token: &str) -> bool {
@@ -187,6 +196,52 @@ impl GitlabMirroringTest {
         child_guard.kill().await.expect("Failed to kill process");
 
         assert!(closure_complete, "Expected conditions not met");
+    }
+
+    pub async fn run_interrupt_test<Fut>(self, inner_closure: impl Fn(String) -> Fut)
+    where
+        Fut: Future<Output = bool>,
+    {
+        let token = std::env::var("LORRY_GITLAB_PRIVATE_TOKEN")
+            .expect("LORRY_GITLAB_PRIVATE_TOKEN not set");
+
+        delete_projects_if_exist(&self.gitlab_url, &self.repos, &token).await;
+
+        let child = start_lorry(self.config_file, self.cwd);
+        let child_thread = Arc::clone(&child);
+
+        // Send interrupt during Lorry run
+        tokio::task::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let child_guard = child_thread.lock().await;
+            let mut task = terminate_lorry(child_guard.id().expect("Expected a lorry process ID"));
+
+            task.wait().await.expect("Failed to send interrupt");
+        });
+
+        let start = Instant::now();
+        let timeout = Duration::from_secs(30);
+
+        let mut exit_status: Option<ExitStatus> = None;
+        let mut closure_complete = false;
+        while Instant::now().duration_since(start) < timeout {
+            let mut child_guard = child.lock().await;
+            if let Some(status) = child_guard.try_wait().expect("Failed to wait on child") {
+                exit_status = Some(status);
+                if inner_closure(token.clone()).await {
+                    closure_complete = true;
+                }
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+
+        assert!(
+            // Preferably we would assert on exit_status.success(),
+            exit_status.unwrap().success(),
+            "Interrupt signal was not received within timeout"
+        );
+        assert!(closure_complete, "Commit was not created within timeout");
     }
 }
 

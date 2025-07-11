@@ -1,0 +1,19 @@
+statedb = "./db/interrupt.sqlite"
+username = "oauth2"
+hostname = "localhost:9999"
+working-area = "./workd_interrupt"
+maximum-redirects = 1
+log-level = "INFO"
+port = 3000
+gitlab-insecure-http = true
+sha256sums-required = true
+namespace_depth = 4
+
+[[config-source]]
+kind = "local"
+path = "./tests/e2e-configs/interrupt"
+
+[clone]
+engine = "GitBinary"
+n-threads = 1
+
