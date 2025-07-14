@@ -1,0 +1,5 @@
+The following mirrors have failed:
+
+{% for mirror in mirrors %}
+  - {{ mirror.path }} - {{ mirror.job_url }}
+{% endfor %}

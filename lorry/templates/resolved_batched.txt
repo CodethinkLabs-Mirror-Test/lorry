@@ -1,0 +1,5 @@
+The following mirrors have completed successfully:
+
+{% for mirror in mirrors %}
+  - {{ mirror.path }} - {{ mirror.job_url }}
+{% endfor %}

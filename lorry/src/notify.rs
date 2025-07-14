@@ -54,6 +54,30 @@ pub struct Failed {
     timestamp: String,
 }
 
+struct Mirror {
+    job_url: String,
+    path: String,
+    job_status: JobStatus,
+}
+
+#[derive(Template)]
+#[template(path = "failed_batched.txt")]
+pub struct FailedBatched<'a> {
+    mirrors: &'a [&'a Mirror],
+}
+
+#[derive(Template)]
+#[template(path = "refs_failed_batched.txt")]
+pub struct RefsFailedBatched<'a> {
+    mirrors: &'a [&'a Mirror],
+}
+
+#[derive(Template)]
+#[template(path = "resolved_batched.txt")]
+pub struct ResolvedBatched<'a> {
+    mirrors: &'a [&'a Mirror],
+}
+
 /// Error sending a notification
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -120,6 +144,7 @@ pub struct Builder {
     pub credentials: Option<Credentials>,
     pub from_address: String,
     pub lorry_url_base: String,
+    pub send_batched: bool,
     pub alert_groups: Vec<(String, String)>,
 }
 
@@ -168,6 +193,11 @@ impl Builder {
         self
     }
 
+    pub fn batched(mut self) -> Self {
+        self.send_batched = true;
+        self
+    }
+
     /// Build the SMTP notifier
     pub fn build(&self) -> Result<Notifier, Error> {
         let mut builder = SmtpTransport::builder_dangerous(&self.endpoint)
@@ -187,6 +217,7 @@ impl Builder {
             this_domain: Url::parse(&self.lorry_url_base).unwrap(),
             transport: builder.build(),
             mail_from: mail_from.into(),
+            send_batched: self.send_batched,
             matcher,
         })
     }
@@ -198,6 +229,7 @@ pub struct Notifier {
     transport: SmtpTransport,
     mail_from: Mailbox,
     matcher: RecipientMatcher,
+    send_batched: bool,
 }
 
 impl Notifier {
@@ -264,6 +296,63 @@ impl Notifier {
         }
         Ok(())
     }
+
+    fn send_batched(&self, alerts: Vec<Mirror>) -> Result<(), Error> {
+        for (regexp, address) in &self.matcher.groups {
+            for job_kind in [
+                JobStatus::Failed,
+                JobStatus::RefsFailed,
+                JobStatus::Successful,
+            ] {
+                let selected_alerts: Vec<_> = alerts
+                    .iter()
+                    .filter(|m| regexp.is_match(&m.path).unwrap() && m.job_status == job_kind)
+                    .collect();
+
+                if selected_alerts.is_empty() {
+                    return Ok(());
+                }
+
+                let (subject, body) = match job_kind {
+                    JobStatus::None => unreachable!(),
+                    JobStatus::Failed => (
+                        "Several mirros failed",
+                        FailedBatched {
+                            mirrors: &selected_alerts,
+                        }
+                        .render()
+                        .unwrap(),
+                    ),
+                    JobStatus::RefsFailed => (
+                        "Refs failed on several mirrors",
+                        RefsFailedBatched {
+                            mirrors: &selected_alerts,
+                        }
+                        .render()
+                        .unwrap(),
+                    ),
+                    JobStatus::Successful => (
+                        "Several mirrors fixed",
+                        ResolvedBatched {
+                            mirrors: &selected_alerts,
+                        }
+                        .render()
+                        .unwrap(),
+                    ),
+                };
+
+                let message = Message::builder()
+                    .from(self.mail_from.clone())
+                    .to(Mailbox::new(None, address.clone()))
+                    .subject(subject)
+                    .header(ContentType::TEXT_PLAIN)
+                    .body(body)
+                    .unwrap();
+                self.transport.send(&message)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// DbNotifier polls the database searching for new notifications to send
@@ -278,19 +367,47 @@ impl DbNotifier {
         loop {
             ticker.tick().await;
             let notifications = self.0.read_notifications().await?;
-            for notification in notifications.iter() {
-                match self
-                    .1
-                    .send(
-                        notification.job_id,
-                        &notification.path,
-                        &notification.status,
-                        notification.output.as_ref(),
-                    )
-                    .await
-                {
+
+            if self.1.send_batched {
+                for notification in notifications.iter() {
+                    match self
+                        .1
+                        .send(
+                            notification.job_id,
+                            &notification.path,
+                            &notification.status,
+                            notification.output.as_ref(),
+                        )
+                        .await
+                    {
+                        Ok(_) => {
+                            self.0.mark_sent(notification.id).await?;
+                            tracing::info!("Notification sent successfully");
+                        }
+                        Err(err) => {
+                            tracing::error!("Could not send notification via SMTP: {}", err);
+                        }
+                    };
+                }
+            } else {
+                let mirrors = notifications
+                    .iter()
+                    .map(|notification| {
+                        let job_id = notification.job_id;
+                        let mut job = self.1.this_domain.clone();
+                        job.set_path(&format!("job/{job_id}"));
+                        Mirror {
+                            path: notification.path.clone(),
+                            job_url: job.to_string(),
+                            job_status: notification.status.clone(),
+                        }
+                    })
+                    .collect();
+                match self.1.send_batched(mirrors) {
                     Ok(_) => {
-                        self.0.mark_sent(notification.id).await?;
+                        for notification in notifications {
+                            self.0.mark_sent(notification.id).await?;
+                        }
                         tracing::info!("Notification sent successfully");
                     }
                     Err(err) => {
