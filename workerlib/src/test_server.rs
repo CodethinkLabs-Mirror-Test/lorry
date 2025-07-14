@@ -1,14 +1,17 @@
 //! Internal server for various integration tests
 //!
 
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::ops::Range;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::{io::Error as IoError, path::PathBuf};
 
 use git2::{Diff, Error as GitError, Repository, RepositoryInitOptions};
 use git_server::{Configuration, Server as GitServer};
-use port_check::free_local_port;
 use tempfile::tempdir;
 use tokio::sync::mpsc::channel;
+use tokio::sync::Mutex;
 use url::Url;
 
 use crate::git_config::Config;
@@ -24,6 +27,14 @@ index 0000000..4a881d8
 +Hello
 "#;
 
+/// Tracks the number of unit tests using a git server and increments the
+/// generated port range based on it.
+static RANGE_GENERATOR: LazyLock<Mutex<PortRangeGenerator>> =
+    LazyLock::new(|| Mutex::new(PortRangeGenerator::new()));
+
+const TEST_PORT_RANGE: Range<u16> = 10000..20000;
+const PORT_INCREMENT: u16 = 500;
+
 pub const DEFAULT_WORKSPACE: &str = "workspace";
 const USERNAME: &str = "lorry";
 const PASSWORD: &str = "insecure";
@@ -32,10 +43,10 @@ const INITIAL_COMMIT_MESSAGE: &str = "Initial Commit\n\nHello World";
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("IO Error: {0}")]
-    IoError(#[from] IoError),
+    Io(#[from] IoError),
 
     #[error("Failed to setup repository: {0}")]
-    GitError(#[from] GitError),
+    Git(#[from] GitError),
 }
 
 /// Set up a default unit test environment.
@@ -125,6 +136,49 @@ impl TestRepo {
     }
 }
 
+/// Generate a port range for unit tests by specifying the number of git server
+/// instances, the range and the start port.
+struct PortRangeGenerator {
+    num_inst: u16,
+    increment: u16,
+    range: Range<u16>,
+}
+
+impl PortRangeGenerator {
+    fn new() -> PortRangeGenerator {
+        PortRangeGenerator {
+            num_inst: 0,
+            increment: PORT_INCREMENT,
+            range: TEST_PORT_RANGE,
+        }
+    }
+
+    fn generate_port_range(&self) -> Range<u16> {
+        let lower: u16 = (self.num_inst * self.increment) + self.range.start;
+        let upper: u16 = ((self.num_inst + 1) * self.increment) + self.range.start;
+
+        if lower >= self.range.end {
+            panic!("Port out of range")
+        }
+
+        lower..upper
+    }
+}
+
+/// Bind a TcpListener to a valid port
+async fn bind<T>(port_range: T) -> Option<(String, tokio::net::TcpListener)>
+where
+    T: std::iter::Iterator<Item = u16>,
+{
+    for port in port_range {
+        let socket = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        match tokio::net::TcpListener::bind(&socket).await {
+            Ok(listener) => return Some((socket.to_string(), listener)),
+            Err(_) => continue,
+        }
+    }
+    None
+}
 /// Initialize the test dir with a vector or repositories and return a
 /// GitServer ready to serve them. The test_dir should be deleted after the
 /// test has been completed. The GitServer is expected to run in its own
@@ -135,20 +189,29 @@ pub async fn spawn_test_server(
 ) -> Result<String, Error> {
     for repo in repositories {
         let mut opts = RepositoryInitOptions::new();
+        // repository init options
         opts.initial_head("main");
         opts.bare(true);
+
+        // create repository
         let repo_dir = test_dir.join(repo.0 .0.clone());
         let repository = Repository::init_opts(repo_dir.as_path(), &opts)?;
+
+        // set git config
         let mut config = repository.config()?;
         config.set_str("user.name", "Lorry")?;
         config.set_str("user.email", "lorry@example.org")?;
         // ensure git allows pushing over http
         config.set_bool("http.receivepack", true)?;
+
+        // create initial git commit
         let mut index = repository.index()?;
         let id = index.write_tree()?;
         let tree = repository.find_tree(id)?;
         let sig = repository.signature()?;
         repository.commit(Some("HEAD"), &sig, &sig, INITIAL_COMMIT_MESSAGE, &tree, &[])?;
+
+        // create test commits
         for (i, diff_contents) in repo.0 .1.iter().enumerate() {
             let id = index.write_tree().unwrap();
             let tree = repository.find_tree(id).unwrap();
@@ -156,6 +219,8 @@ pub async fn spawn_test_server(
             let diff = Diff::from_buffer(diff_contents.as_bytes()).unwrap();
             let mut index = repository.apply_to_tree(&tree, &diff, None).unwrap();
             repository.set_index(&mut index).unwrap();
+
+            // get new tree object from update index
             let id = index.write_tree().unwrap();
             let tree = repository.find_tree(id).unwrap();
             let head = repository.head().unwrap();
@@ -170,11 +235,18 @@ pub async fn spawn_test_server(
             )?;
         }
     }
-    let free_port = free_local_port().unwrap();
-    let address = format!("127.0.0.1:{free_port}");
+    // generate port range
+    let mut generator = RANGE_GENERATOR.lock().await;
+    let port_range = generator.generate_port_range();
+    generator.num_inst += 1;
+    drop(generator);
+
+    // share selected port with thread
+    let (address, listener) = bind(port_range).await.unwrap();
     let address_thread = address.clone();
     let test_dir_thread = test_dir.to_path_buf();
     let (tx, mut rx) = channel::<bool>(1);
+    // serve http server in its own thread
     tokio::task::spawn(async move {
         let server = GitServer(Configuration {
             address: address_thread,
@@ -183,7 +255,7 @@ pub async fn spawn_test_server(
             auth: Some((USERNAME.to_string(), PASSWORD.to_string())),
         });
         tx.send(true).await.unwrap();
-        server.serve().await.unwrap();
+        server.serve(listener).await.unwrap();
     });
     rx.recv().await.unwrap();
     Ok(address)
