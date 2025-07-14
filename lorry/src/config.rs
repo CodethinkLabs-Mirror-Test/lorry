@@ -217,6 +217,7 @@ pub struct Smtp {
     pub base_url: Option<String>,
     /// Number of failed runs before notification
     pub alert_threshold: Option<u32>,
+    pub batched: Option<bool>,
 }
 
 impl Smtp {

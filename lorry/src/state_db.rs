@@ -89,7 +89,7 @@ pub mod models {
     }
 
     /// The status of a given Job after it has executed
-    #[derive(Default, Debug, Clone)]
+    #[derive(Default, Debug, Clone, PartialEq)]
     pub enum JobStatus {
         /// No job has been run
         #[default]

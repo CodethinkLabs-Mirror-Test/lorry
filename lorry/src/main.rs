@@ -587,6 +587,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         if let Some(username) = smtp_config.username {
             notifier = notifier.credentials(&username, &smtp_config.password.unwrap());
         }
+        // FIXME if let chains are unstable
+        if let Some(batched) = smtp_config.batched {
+            if batched {
+                notifier = notifier.batched();
+            }
+        }
         let notifier = notifier.build()?;
         let notifier = DbNotifier(db.clone(), notifier);
         // FIXME: Wire in shutdown
