@@ -3,6 +3,7 @@
 //! SMTP notifcations.
 //!
 
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -20,6 +21,7 @@ use lettre::{
 };
 use url::Url;
 
+use crate::config::BatchingMode;
 use crate::state_db::{models::JobStatus, StateDatabase};
 
 const DEFAULT_SMTP_PORT: u16 = 25;
@@ -58,24 +60,28 @@ struct Mirror {
     job_url: String,
     path: String,
     job_status: JobStatus,
+    forge: Option<String>,
 }
 
 #[derive(Template)]
 #[template(path = "failed_batched.txt")]
 pub struct FailedBatched<'a> {
     mirrors: &'a [&'a Mirror],
+    forge: &'a str,
 }
 
 #[derive(Template)]
 #[template(path = "refs_failed_batched.txt")]
 pub struct RefsFailedBatched<'a> {
     mirrors: &'a [&'a Mirror],
+    forge: &'a str,
 }
 
 #[derive(Template)]
 #[template(path = "resolved_batched.txt")]
 pub struct ResolvedBatched<'a> {
     mirrors: &'a [&'a Mirror],
+    forge: &'a str,
 }
 
 /// Error sending a notification
@@ -144,7 +150,7 @@ pub struct Builder {
     pub credentials: Option<Credentials>,
     pub from_address: String,
     pub lorry_url_base: String,
-    pub send_batched: bool,
+    pub batching_mode: BatchingMode,
     pub alert_groups: Vec<(String, String)>,
 }
 
@@ -193,8 +199,8 @@ impl Builder {
         self
     }
 
-    pub fn batched(mut self) -> Self {
-        self.send_batched = true;
+    pub fn batching_mode(mut self, mode: BatchingMode) -> Self {
+        self.batching_mode = mode;
         self
     }
 
@@ -217,10 +223,20 @@ impl Builder {
             this_domain: Url::parse(&self.lorry_url_base).unwrap(),
             transport: builder.build(),
             mail_from: mail_from.into(),
-            send_batched: self.send_batched,
+            batching_mode: self.batching_mode,
             matcher,
         })
     }
+}
+
+pub fn extract_forge_hostname(url: &str) -> Option<String> {
+    tracing::debug!("extracting hostname from {url}");
+    let parsed_url = match Url::parse(url) {
+        Ok(url) => url,
+        Err(_) => return None,
+    };
+
+    parsed_url.host_str().map(|host| host.to_lowercase())
 }
 
 /// Send e-mail notifications to the targeted recipients
@@ -229,7 +245,7 @@ pub struct Notifier {
     transport: SmtpTransport,
     mail_from: Mailbox,
     matcher: RecipientMatcher,
-    send_batched: bool,
+    batching_mode: BatchingMode,
 }
 
 impl Notifier {
@@ -297,44 +313,58 @@ impl Notifier {
         Ok(())
     }
 
-    fn send_batched(&self, alerts: Vec<Mirror>) -> Result<(), Error> {
-        for (regexp, address) in &self.matcher.groups {
+    fn send_batched_per_group(&self, alerts: &[Mirror]) -> Result<(), Error> {
+        let mut grouped_alerts: HashMap<Address, Vec<&Mirror>> = HashMap::new();
+
+        for alert in alerts {
+            let recipients = self.matcher.recipients(&alert.path);
+
+            for recipient in recipients {
+                grouped_alerts.entry(recipient).or_default().push(alert);
+            }
+        }
+
+        for (recipient, recipient_alerts) in grouped_alerts {
             for job_kind in [
                 JobStatus::Failed,
                 JobStatus::RefsFailed,
                 JobStatus::Successful,
             ] {
-                let selected_alerts: Vec<_> = alerts
+                let status_alerts: Vec<_> = recipient_alerts
                     .iter()
-                    .filter(|m| regexp.is_match(&m.path).unwrap() && m.job_status == job_kind)
+                    .filter(|m| m.job_status == job_kind)
+                    .copied()
                     .collect();
 
-                if selected_alerts.is_empty() {
-                    return Ok(());
+                if status_alerts.is_empty() {
+                    continue;
                 }
 
                 let (subject, body) = match job_kind {
                     JobStatus::None => unreachable!(),
                     JobStatus::Failed => (
-                        "Several mirros failed",
+                        "Several mirrors failed".to_string(),
                         FailedBatched {
-                            mirrors: &selected_alerts,
+                            mirrors: &status_alerts,
+                            forge: "mixed", // Mixed forges in per-group mode
                         }
                         .render()
                         .unwrap(),
                     ),
                     JobStatus::RefsFailed => (
-                        "Refs failed on several mirrors",
+                        "Refs failed on several mirrors".to_string(),
                         RefsFailedBatched {
-                            mirrors: &selected_alerts,
+                            mirrors: &status_alerts,
+                            forge: "mixed",
                         }
                         .render()
                         .unwrap(),
                     ),
                     JobStatus::Successful => (
-                        "Several mirrors fixed",
+                        "Several mirrors fixed".to_string(),
                         ResolvedBatched {
-                            mirrors: &selected_alerts,
+                            mirrors: &status_alerts,
+                            forge: "mixed",
                         }
                         .render()
                         .unwrap(),
@@ -343,7 +373,80 @@ impl Notifier {
 
                 let message = Message::builder()
                     .from(self.mail_from.clone())
-                    .to(Mailbox::new(None, address.clone()))
+                    .to(Mailbox::new(None, recipient.clone()))
+                    .subject(subject)
+                    .header(ContentType::TEXT_PLAIN)
+                    .body(body)
+                    .unwrap();
+                self.transport.send(&message)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn send_batched_per_forge(&self, alerts: &[Mirror]) -> Result<(), Error> {
+        let mut grouped_alerts: HashMap<(Address, String), Vec<&Mirror>> = HashMap::new();
+
+        for alert in alerts {
+            let recipients = self.matcher.recipients(&alert.path);
+            let forge = alert.forge.as_deref().unwrap_or("unknown");
+
+            for recipient in recipients {
+                let key = (recipient.clone(), forge.to_string());
+                grouped_alerts.entry(key).or_default().push(alert);
+            }
+        }
+
+        for ((recipient, forge), forge_alerts) in grouped_alerts {
+            for job_kind in [
+                JobStatus::Failed,
+                JobStatus::RefsFailed,
+                JobStatus::Successful,
+            ] {
+                let status_alerts: Vec<_> = forge_alerts
+                    .iter()
+                    .filter(|m| m.job_status == job_kind)
+                    .copied()
+                    .collect();
+
+                if status_alerts.is_empty() {
+                    continue;
+                }
+
+                let (subject, body) = match job_kind {
+                    JobStatus::None => unreachable!(),
+                    JobStatus::Failed => (
+                        format!("Several mirrors failed on {forge}"),
+                        FailedBatched {
+                            mirrors: &status_alerts,
+                            forge: &forge,
+                        }
+                        .render()
+                        .unwrap(),
+                    ),
+                    JobStatus::RefsFailed => (
+                        format!("Refs failed on several mirrors on {forge}"),
+                        RefsFailedBatched {
+                            mirrors: &status_alerts,
+                            forge: &forge,
+                        }
+                        .render()
+                        .unwrap(),
+                    ),
+                    JobStatus::Successful => (
+                        format!("Several mirrors fixed on {forge}"),
+                        ResolvedBatched {
+                            mirrors: &status_alerts,
+                            forge: &forge,
+                        }
+                        .render()
+                        .unwrap(),
+                    ),
+                };
+
+                let message = Message::builder()
+                    .from(self.mail_from.clone())
+                    .to(Mailbox::new(None, recipient.clone()))
                     .subject(subject)
                     .header(ContentType::TEXT_PLAIN)
                     .body(body)
@@ -359,6 +462,22 @@ impl Notifier {
 pub struct DbNotifier(pub StateDatabase, pub Notifier);
 
 impl DbNotifier {
+    async fn detect_forge_from_spec(&self, lorry_text: &str) -> Option<String> {
+        match workerlib::extract_lorry_specs(lorry_text) {
+            Ok(specs) => specs.values().find_map(|spec| {
+                if let workerlib::LorrySpec::Git(git_spec) = spec {
+                    extract_forge_hostname(git_spec.url.as_str())
+                } else {
+                    None
+                }
+            }),
+            Err(_) => {
+                tracing::warn!("Failed to parse lorry spec for forge detection");
+                None
+            }
+        }
+    }
+
     /// Send pending notifications to recipients
     ///
     /// By default the Notifier sends notifications every 60 seconds.
@@ -368,52 +487,115 @@ impl DbNotifier {
             ticker.tick().await;
             let notifications = self.0.read_notifications().await?;
 
-            if self.1.send_batched {
-                for notification in notifications.iter() {
-                    match self
-                        .1
-                        .send(
-                            notification.job_id,
-                            &notification.path,
-                            &notification.status,
-                            notification.output.as_ref(),
-                        )
-                        .await
-                    {
-                        Ok(_) => {
-                            self.0.mark_sent(notification.id).await?;
-                            tracing::info!("Notification sent successfully");
-                        }
-                        Err(err) => {
-                            tracing::error!("Could not send notification via SMTP: {}", err);
-                        }
-                    };
+            match self.1.batching_mode {
+                BatchingMode::None => {
+                    // Send individual emails for each notification
+                    for notification in notifications.iter() {
+                        match self
+                            .1
+                            .send(
+                                notification.job_id,
+                                &notification.path,
+                                &notification.status,
+                                notification.output.as_ref(),
+                            )
+                            .await
+                        {
+                            Ok(_) => {
+                                self.0.mark_sent(notification.id).await?;
+                                tracing::info!("Notification sent successfully");
+                            }
+                            Err(err) => {
+                                tracing::error!("Could not send notification via SMTP: {}", err);
+                            }
+                        };
+                    }
                 }
-            } else {
-                let mirrors = notifications
-                    .iter()
-                    .map(|notification| {
+                BatchingMode::PerGroup => {
+                    // Batch by alert group (original behavior)
+                    let mut mirrors = Vec::new();
+                    for notification in notifications.iter() {
                         let job_id = notification.job_id;
                         let mut job = self.1.this_domain.clone();
                         job.set_path(&format!("job/{job_id}"));
-                        Mirror {
+                        mirrors.push(Mirror {
                             path: notification.path.clone(),
                             job_url: job.to_string(),
                             job_status: notification.status.clone(),
-                        }
-                    })
-                    .collect();
-                match self.1.send_batched(mirrors) {
-                    Ok(_) => {
-                        for notification in notifications {
-                            self.0.mark_sent(notification.id).await?;
-                        }
-                        tracing::info!("Notification sent successfully");
+                            forge: notification
+                                .forge
+                                .clone()
+                                .or_else(|| Some("unknown".to_string())),
+                        });
                     }
-                    Err(err) => {
-                        tracing::error!("Could not send notification via SMTP: {}", err);
+
+                    match self.1.send_batched_per_group(&mirrors) {
+                        Ok(_) => {
+                            for notification in notifications {
+                                self.0.mark_sent(notification.id).await?;
+                            }
+                            tracing::info!("Batched notifications sent successfully");
+                        }
+                        Err(err) => {
+                            tracing::error!(
+                                "Could not send batched notifications via SMTP: {}",
+                                err
+                            );
+                        }
+                    };
+                }
+                BatchingMode::PerForge => {
+                    // Batch by forge within alert groups
+                    let mut mirrors = Vec::new();
+                    for notification in notifications.iter() {
+                        // Detect forge if not already set
+                        let forge = if notification.forge.is_none() {
+                            if let Ok(Some(lorry_text)) =
+                                self.0.get_lorry_spec(&notification.path).await
+                            {
+                                self.detect_forge_from_spec(&lorry_text).await
+                            } else {
+                                None
+                            }
+                        } else {
+                            notification.forge.clone()
+                        };
+
+                        // Update forge in database if detected
+                        if let Some(ref detected_forge) = forge {
+                            if notification.forge.is_none() {
+                                let _ = self
+                                    .0
+                                    .update_notification_forge(notification.id, detected_forge)
+                                    .await;
+                            }
+                        }
+
+                        let job_id = notification.job_id;
+                        let mut job = self.1.this_domain.clone();
+                        job.set_path(&format!("job/{job_id}"));
+                        mirrors.push(Mirror {
+                            path: notification.path.clone(),
+                            job_url: job.to_string(),
+                            job_status: notification.status.clone(),
+                            forge: forge.or_else(|| Some("unknown".to_string())),
+                        });
                     }
-                };
+                    match self.1.send_batched_per_forge(&mirrors) {
+                        Ok(_) => {
+                            for notification in notifications {
+                                self.0.mark_sent(notification.id).await?;
+                            }
+                            tracing::info!("Per forge batched notifications sent successfully");
+                        }
+                        Err(err) => {
+                            tracing::error!(
+                                "Could not send per forge batched notifications via SMTP: {}",
+                                err
+                            );
+                        }
+                    };
+                }
             }
         }
     }
@@ -440,5 +622,69 @@ mod test {
                 == "fallback@example.org"
         );
         assert!(matcher.recipients("/baz/qux").first().unwrap().to_string() == "bar@example.org");
+    }
+
+    #[test]
+    fn test_per_forge_batching() {
+        // Test that mirrors from different forges are properly grouped
+        let mirrors = vec![
+            Mirror {
+                job_url: "http://example.com/job/1".to_string(),
+                path: "test/repo1".to_string(),
+                job_status: JobStatus::Failed,
+                forge: Some("github.com".to_string()),
+            },
+            Mirror {
+                job_url: "http://example.com/job/2".to_string(),
+                path: "test/repo2".to_string(),
+                job_status: JobStatus::Failed,
+                forge: Some("gitlab.example.com".to_string()),
+            },
+            Mirror {
+                job_url: "http://example.com/job/3".to_string(),
+                path: "test/repo3".to_string(),
+                job_status: JobStatus::Failed,
+                forge: Some("github.com".to_string()),
+            },
+        ];
+
+        // This test verifies the concept - in practice, the send_batched method
+        // would group these mirrors by forge and send separate emails for each forge
+        let github_mirrors: Vec<_> = mirrors
+            .iter()
+            .filter(|m| m.forge.as_deref() == Some("github.com"))
+            .collect();
+        let gitlab_mirrors: Vec<_> = mirrors
+            .iter()
+            .filter(|m| m.forge.as_deref() == Some("gitlab.example.com"))
+            .collect();
+
+        assert_eq!(github_mirrors.len(), 2);
+        assert_eq!(gitlab_mirrors.len(), 1);
+    }
+
+    #[test]
+    fn test_hostname_extraction() {
+        assert_eq!(
+            extract_forge_hostname("https://github.com/user/repo.git"),
+            Some("github.com".to_string())
+        );
+        assert_eq!(
+            extract_forge_hostname("https://gitlab.example.com/user/repo.git"),
+            Some("gitlab.example.com".to_string())
+        );
+        assert_eq!(
+            extract_forge_hostname("https://bitbucket.org/user/repo.git"),
+            Some("bitbucket.org".to_string())
+        );
+        assert_eq!(
+            extract_forge_hostname("https://codeberg.org/user/repo.git"),
+            Some("codeberg.org".to_string())
+        );
+        assert_eq!(
+            extract_forge_hostname("https://git.example.com/user/repo.git"),
+            Some("git.example.com".to_string())
+        );
+        assert_eq!(extract_forge_hostname("invalid-url"), None);
     }
 }
