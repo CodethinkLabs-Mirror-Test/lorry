@@ -7,7 +7,7 @@ edition = "2021"
 
 [dependencies]
 chrono = "0.4.23"
-reqwest = { version = "0.12.12", features = ["stream"] }
+reqwest = { version = "0.12.22", features = ["stream"] }
 futures-util = "0.3.31"
 relative-path = { version = "2.0.1", features = ["serde"] }
 serde = { version = "1.0.160", features = ["derive"] }
@@ -19,7 +19,6 @@ walkdir = "2.3.3"
 tokio = { version = "1.27.0", features = ["rt", "macros", "time", "io-util"] }
 futures = "0.3.28"
 clap = { version = "4.1.8", features = ["derive"] }
-mockito = "1.4.0"
 tempfile = "3.4.0"
 tracing = "0.1.40"
 serde_with = "3.6.1"
@@ -30,5 +29,6 @@ sha2 = "0.10.8"
 
 
 [dev-dependencies]
+mockito = "1.4.0"
 tempfile = "3.4.0"
 git-server = {path = "../git-server"}

@@ -34,7 +34,7 @@ pub(crate) async fn handle_post_schedule_failed(
     Ok(Redirect::to(target))
 }
 
-#[axum_macros::debug_handler]
+#[axum::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn handle_get_failed(
     State(state): State<ControllerState>,

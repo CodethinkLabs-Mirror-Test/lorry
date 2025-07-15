@@ -23,7 +23,7 @@ pub struct Index<'a> {
 ///
 /// Handle a GET request to `/`
 ///
-#[axum_macros::debug_handler]
+#[axum::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn handle_get_home(
     State(state): State<ControllerState>,
