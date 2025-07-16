@@ -54,7 +54,7 @@ pub(crate) async fn download_file(
     let client = reqwest::Client::builder()
         .user_agent(LORRY_VERSION_HEADER)
         .redirect(reqwest::redirect::Policy::limited(
-            (arguments.maximum_redirects + 1) as usize,
+            arguments.maximum_redirects as usize,
         ))
         .danger_accept_invalid_certs(arguments.check_ssl_certificates && check_certs)
         .referer(false)

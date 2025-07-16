@@ -36,7 +36,7 @@ fn read_threads(state: ControllerState) -> Vec<Thread> {
 }
 
 /// Handle a GET request to `/debug`
-#[axum_macros::debug_handler]
+#[axum::debug_handler]
 #[tracing::instrument(skip_all)]
 pub(crate) async fn handle_get_debug(
     State(state): State<ControllerState>,
