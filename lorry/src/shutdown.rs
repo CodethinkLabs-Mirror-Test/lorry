@@ -94,7 +94,7 @@ impl ShutdownHandle {
 
 /// Receive SIGINT and SIGTERM, sending a bool to the shutdown function
 /// on interrupt.
-async fn signal_handler(tx: Sender<bool>) {
+pub async fn signal_handler(tx: Sender<bool>) {
     let mut interrupt_future =
         signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
     let mut terminate_future =
@@ -112,7 +112,7 @@ async fn signal_handler(tx: Sender<bool>) {
 }
 
 /// Gracefully shutdown the axum server when a signal is received
-pub async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
+pub async fn graceful_shutdown(shutdown_func: Option<ShutdownHandle>) {
     let (tx, mut rx) = mpsc::channel::<bool>(1);
 
     // Handle signals
@@ -122,8 +122,10 @@ pub async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
 
     rx.recv().await;
     tracing::info!("caught interrupt, shutting down lorry, peacefully.");
+    if let Some(shutdown_func) = shutdown_func {
+        shutdown_func.shutdown(rx).await;
+    }
 
-    shutdown_func.shutdown(rx).await;
     signal_handle.abort();
     tracing::info!("Successfully shut down Lorry");
 }

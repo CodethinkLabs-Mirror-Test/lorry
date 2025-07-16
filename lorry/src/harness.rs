@@ -24,6 +24,7 @@ use crate::state_db::{self, StateDatabase};
 use crate::url_builder::UrlBuilder;
 use crate::web::ControllerSettings;
 use crate::{init_config, parse_hostname, web};
+use tokio::sync::watch::{channel as watch, Sender as WatchSender};
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -253,8 +254,7 @@ impl<'a> Harness<'a> {
         db: StateDatabase,
         settings: &ControllerSettings,
         tracker: Option<Tracker>,
-        shutdown: Option<ShutdownHandle>,
-    ) -> Result<(), Error> {
+    ) -> Result<WatchSender<i32>, Error> {
         // Run/serve the web UI
         tracing::info!(
             "Launching http server listening on port {}",
@@ -271,11 +271,14 @@ impl<'a> Harness<'a> {
             msg: e.to_string(),
             addr,
         })?;
-        serve(listener, app.router)
-            .with_graceful_shutdown(graceful_shutdown(shutdown.unwrap()))
-            .await
-            .expect("Failed to run server..");
-        Ok(())
+        let (tx, mut web_rx) = watch(1);
+        tokio::task::spawn(async move {
+            serve(listener, app.router)
+                .with_graceful_shutdown(async move { web_rx.changed().await.unwrap() })
+                .await
+                .expect("Failed to run server..");
+        });
+        Ok(tx)
     }
 
     /// Run Lorry components configurable via cli flags. Return shutdown handle
@@ -328,6 +331,7 @@ impl<'a> Harness<'a> {
 
         let mut shutdown: Option<ShutdownHandle> = None;
         let mut tracker: Option<Tracker> = None;
+        let mut web_tx: Option<WatchSender<i32>> = None;
 
         // Initialize config reader
         let config_reader = self.run_config_reader(&db).await?;
@@ -347,11 +351,14 @@ impl<'a> Harness<'a> {
         };
 
         if self.enable_http {
-            self.run_http(db, &settings, tracker, shutdown).await?;
-        } else {
-            loop {
-                tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
-            }
+            let tx = self.run_http(db, &settings, tracker).await?;
+            web_tx = Some(tx);
+        }
+
+        // Sleep forever and attempt to shutdown gracefully
+        graceful_shutdown(shutdown).await;
+        if let Some(web_tx) = web_tx {
+            web_tx.send(1).unwrap();
         }
         Ok(())
     }

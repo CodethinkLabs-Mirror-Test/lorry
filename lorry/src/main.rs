@@ -413,8 +413,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     // Sleep forever
-    harness.run().await?;
-    Ok(())
+    match harness.run().await {
+        Ok(_) => std::process::exit(0),
+        Err(_) => {
+            tracing::error!("Lorry has crashed unexpectedly");
+            std::process::exit(1)
+        }
+    }
 }
 #[cfg(test)]
 mod tests {
