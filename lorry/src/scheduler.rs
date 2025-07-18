@@ -9,6 +9,7 @@
 use crate::comms::Job;
 use crate::executor::Executor;
 use crate::read_config::ReadConfigError;
+use crate::shutdown::ShutdownHandle;
 use crate::state_db::LorryEntry;
 use crate::url_builder::UrlBuilder;
 use crate::worker::{DefaultWorker, JobAccepted, JobReady, JobResult, State, ThreadId, Worker};
@@ -71,49 +72,6 @@ impl Default for Timing {
             config_reader_interval: Duration::from_millis(5000),
             worker_interval: Duration::from_millis(1500),
         }
-    }
-}
-
-/// Handles the shutdown of all running threads
-///  
-/// All components and workers have an associated cancellation token used to
-/// signal shutdown. Currently, components cannot be targetted for shutdown -
-/// all components must be shutdown simultaneously.
-///
-/// Components shutdown:
-///
-/// * Job Poller
-/// * Workers
-/// * DB recorder
-/// * Config reader
-/// * Scheduler
-pub struct ShutdownHandle {
-    handles: Vec<JoinHandle<()>>,
-    cancellation_tokens: Vec<CancellationToken>,
-}
-
-impl ShutdownHandle {
-    /// Shutdown Lorry2
-    ///
-    /// 1. Log the number of running tokio tasks
-    /// 2. Call [`CancellationToken::cancel()`] on each [`CancellationToken`]
-    /// 3. Wait for all tasks to end
-    #[tracing::instrument(name = "shutdown", skip_all, fields(num_threads))]
-    pub async fn shutdown(self) {
-        let num_threads = self
-            .handles
-            .iter()
-            .filter(|handle| !handle.is_finished())
-            .count();
-        tracing::Span::current().record("num_threads", num_threads);
-        tracing::warn!("shutting down scheduler threads");
-
-        tracing::trace!("running threads: {}", num_threads);
-        tracing::trace!("cancelling {} tokens", self.cancellation_tokens.len());
-        self.cancellation_tokens
-            .iter()
-            .for_each(|token| token.cancel());
-        futures::future::join_all(self.handles).await;
     }
 }
 

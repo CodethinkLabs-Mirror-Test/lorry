@@ -18,13 +18,12 @@ use crate::executor::DefaultExecutor;
 use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::notify::{DbNotifier, Notifier};
 use crate::read_config::{ConfigSource, DBConfigReader};
-use crate::scheduler::{
-    self, component, IntervalConfigReader, SchedulerBuilder, ShutdownHandle, Tracker,
-};
+use crate::scheduler::{self, component, IntervalConfigReader, SchedulerBuilder, Tracker};
+use crate::shutdown::{graceful_shutdown, ShutdownHandle};
 use crate::state_db::{self, StateDatabase};
 use crate::url_builder::UrlBuilder;
 use crate::web::ControllerSettings;
-use crate::{graceful_shutdown, init_config, parse_hostname, web};
+use crate::{init_config, parse_hostname, web};
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -95,7 +94,7 @@ impl<'a> Harness<'a> {
         let config_reader = match ConfigPoller::from(self) {
             ConfigPoller::Standalone => {
                 tracing::info!("Running standalone config poller");
-                init_config(&self.config_src, &db)
+                init_config(self.config_src, db)
                     .await
                     .map_err(|e| Error::ConfigReader(e.to_string()))?;
                 let db = db.clone();
@@ -116,7 +115,7 @@ impl<'a> Harness<'a> {
             }
             ConfigPoller::Worker => {
                 tracing::info!("Launching config poller with multi-threaded worker");
-                init_config(&self.config_src, &db)
+                init_config(self.config_src, db)
                     .await
                     .map_err(|e| Error::ConfigReader(e.to_string()))?;
                 Some(DBConfigReader {
@@ -233,7 +232,7 @@ impl<'a> Harness<'a> {
             notifier = notifier.port(port);
         }
         if let Some(username) = &smtp_config.username {
-            notifier = notifier.credentials(&username, &smtp_config.password.clone().unwrap());
+            notifier = notifier.credentials(username, &smtp_config.password.clone().unwrap());
         }
         let notifier = notifier
             .build()
@@ -347,9 +346,8 @@ impl<'a> Harness<'a> {
             }
         };
 
-        // Sleep forever
         if self.enable_http {
-            let tx = self.run_http(db, &settings, tracker, shutdown).await?;
+            self.run_http(db, &settings, tracker, shutdown).await?;
         } else {
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;

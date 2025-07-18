@@ -55,11 +55,9 @@ use clap::{arg, Parser};
 use config::{load_raw, Downstream as DownstreamConfig, DEFAULT_INSECURE_HTTP};
 use config::{verify_cfg, Configuration};
 use read_config::ConfigSource;
-use scheduler::ShutdownHandle;
 use std::error::Error;
 use std::panic::set_hook;
 use std::path::PathBuf;
-use tokio::signal::unix::{signal, SignalKind};
 use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
@@ -70,12 +68,13 @@ mod config;
 mod downstream;
 mod executor;
 mod give_job;
-// mod harness;
+mod harness;
 mod linter;
 mod logging;
 mod notify;
 mod read_config;
 mod scheduler;
+mod shutdown;
 mod state_db;
 mod url_builder;
 mod validator;
@@ -83,6 +82,7 @@ mod web;
 mod worker;
 
 use crate::config::make_workspace_name;
+use crate::harness::Harness;
 use crate::read_config::DBConfigReader;
 use crate::state_db::StateDatabase;
 
@@ -194,23 +194,6 @@ async fn init_config(sources: &[ConfigSource], db: &StateDatabase) -> Result<(),
     }
 
     Ok(())
-}
-
-/// Gracefully shutdown the axum server when a signal is received
-async fn graceful_shutdown(shutdown_func: ShutdownHandle) {
-    let mut interrupt_future =
-        signal(SignalKind::interrupt()).expect("Failed to setup interrupt signal");
-    let mut terminate_future =
-        signal(SignalKind::terminate()).expect("Failed to setup terminate signal");
-
-    tokio::select! {
-        _ = interrupt_future.recv() => {},
-        _ = terminate_future.recv() => {},
-    }
-
-    tracing::info!("caught interrupt, shutting down lorry, peacefully.");
-    shutdown_func.shutdown().await;
-    // Tracing guard dropped and flushed
 }
 
 /// Load Lorry's configuration either from a remote or local source
@@ -418,6 +401,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
         &config.git_config.askpass_program,
         config.git_config.credentials_file.as_deref(),
     )?;
+
+    // Build harness
+    let harness = Harness {
+        enable_http: args.enable_http.unwrap_or(true),
+        enable_scheduler: args.process_jobs.unwrap_or(true),
+        enable_config_poller: args.poll_config.unwrap_or(true),
+        enable_notifier: config.smtp.as_ref().is_some_and(|_| true),
+        config: &config,
+        config_src: &config_src,
+    };
+
+    // Sleep forever
+    harness.run().await?;
+    Ok(())
 }
 #[cfg(test)]
 mod tests {
