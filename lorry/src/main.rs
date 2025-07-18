@@ -50,26 +50,16 @@
 #![deny(missing_docs)]
 
 use ansi_term::Colour::{Green, Red, Yellow};
-use axum::serve;
 use backoff::ExponentialBackoff;
 use clap::{arg, Parser};
-use config::{
-    load_raw, Downstream as DownstreamConfig, DEFAULT_ALERT_THRESHOLD, DEFAULT_INSECURE_HTTP,
-};
+use config::{load_raw, Downstream as DownstreamConfig, DEFAULT_INSECURE_HTTP};
 use config::{verify_cfg, Configuration};
-use downstream::git_lab::GitLabDownstream;
-use downstream::local::LocalDownstream;
-use downstream::Downstream;
-use notify::{DbNotifier, Notifier};
 use read_config::ConfigSource;
 use scheduler::ShutdownHandle;
 use std::error::Error;
 use std::panic::set_hook;
-use std::sync::Arc;
-use std::{net::SocketAddr, path::PathBuf};
-use tokio::net::TcpListener;
+use std::path::PathBuf;
 use tokio::signal::unix::{signal, SignalKind};
-use tokio::sync::Mutex;
 use tracing::Level;
 use url::Url;
 use url_builder::UrlBuilder;
@@ -93,8 +83,6 @@ mod web;
 mod worker;
 
 use crate::config::make_workspace_name;
-use crate::executor::DefaultExecutor;
-use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::read_config::DBConfigReader;
 use crate::state_db::StateDatabase;
 
@@ -430,197 +418,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         &config.git_config.askpass_program,
         config.git_config.credentials_file.as_deref(),
     )?;
-
-    // Setup the DB and run any migrations
-    state_db::init_and_migrate(&config.state_db).await?;
-    let db = StateDatabase::connect(&config.state_db, false).await?;
-    tracing::info!("Database initialized");
-
-    // Initialize downstream
-    let downstream = match &config.downstream {
-        DownstreamConfig::Gitlab {
-            hostname,
-            insecure,
-            gitlab_private_token,
-            gitlab_private_token_file,
-            ..
-        } => {
-            // Get the hostname (and optional port) of the downstream mirror host
-            let hostname = match parse_hostname(hostname, *insecure) {
-                Ok(hostname) => hostname,
-                Err(err) => panic!("failed to load controller config:\n{err}"),
-            };
-            Downstream::GitLab(GitLabDownstream::new(
-                hostname,
-                config.visibility,
-                gitlab_private_token.clone(),
-                gitlab_private_token_file.clone(),
-                *insecure,
-            ))
-        }
-        DownstreamConfig::Local { base_dir } => Downstream::Local(LocalDownstream {
-            base_dir: base_dir.into(),
-        }),
-    };
-
-    // Lookup the hostname of this system
-    let resolved_hostname = hostname::get()?.into_string().unwrap();
-    tracing::info!("Initializing Lorry controller {}", resolved_hostname);
-
-    // Set the web UI settings
-    let settings = web::ControllerSettings {
-        downstream,
-        configuration_directory: config_src.iter().map(|source| source.path()).collect(),
-        hostname: resolved_hostname,
-        current_pid: std::process::id(),
-        namespace_depth: config.namespace_depth,
-    };
-    let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
-
-    // Setup the workerlib
-    let mut workerlib_args = workerlib::Arguments {
-        pack_threads: Some(config.clone.n_threads),
-        use_git_binary: matches!(config.clone.engine, config::CloneEngine::GitBinary).into(),
-        git_config_path: config.git_config.path,
-        sha256sum_required: config.sha256sums_required.is_some_and(|required| required),
-        ..Default::default()
-    };
-    workerlib_args.working_area.clone_from(&config.working_area);
-    if let Some(maximum_redirects) = config.maximum_redirects {
-        workerlib_args.maximum_redirects = maximum_redirects
-    };
-
-    workerlib_args.check_ssl_certificates = !insecure;
-
-    let mut tracker: Option<scheduler::Tracker> = None;
-    let mut shutdown: Option<ShutdownHandle> = None;
-
-    if args.poll_config.is_some_and(|poll| poll)
-        && (args.process_jobs.is_none() || args.process_jobs.is_some_and(|process| !process))
-    {
-        tracing::info!("Running standalone config poller");
-        init_config(&config_src, &db).await?;
-        let db = db.clone();
-        tokio::task::spawn(async move {
-            let reader = scheduler::IntervalConfigReader {
-                config_reader: scheduler::component(DBConfigReader {
-                    db,
-                    config: config_src.clone(),
-                }),
-                interval: std::time::Duration::from_secs(60), // FIXME
-                db_lock: Arc::new(Mutex::new(())),
-            };
-            reader.read().await.expect("Error refreshing configuration");
-        });
-    } else if args.process_jobs.is_some_and(|process| process) {
-        let mut config_reader: Option<DBConfigReader> = None;
-        if args.poll_config.is_some_and(|poll| poll) {
-            tracing::info!("Launching config poller with multi-threaded worker");
-            init_config(&config_src, &db).await?;
-            config_reader = Some(DBConfigReader {
-                db: db.clone(),
-                config: config_src.clone(),
-            });
-        } else {
-            tracing::info!("Launching standalone multi-threaded worker");
-        };
-
-        let url_builder = match config.downstream {
-            DownstreamConfig::Gitlab {
-                hostname,
-                username,
-                insecure,
-                gitlab_private_token,
-                gitlab_private_token_file,
-            } => UrlBuilder::default()
-                .hostname(&hostname)
-                .username(username)
-                .insecure(insecure)
-                .private_token(gitlab_private_token)
-                .token_file(gitlab_private_token_file),
-            DownstreamConfig::Local { base_dir } => {
-                UrlBuilder::default().base_dir(base_dir.to_str().unwrap())
-            }
-        };
-        // Build the scheduler
-        let scheduler = scheduler::SchedulerBuilder::default()
-            .url_builder(url_builder)
-            .threads(config.n_threads)
-            .config_reader_interval(config.configuration_update_period.into())
-            .build(
-                &workerlib_args,
-                DBJobAllocator(db.clone(), settings.clone()),
-                DBRecorder(db.clone()),
-                config_reader,
-                DefaultExecutor {},
-            );
-
-        // Run the scheduler
-        let (_shutdown, _tracker) = scheduler.schedule_all().await?;
-        shutdown = Some(_shutdown);
-        tracker = Some(_tracker);
-    };
-
-    if let Some(smtp_config) = config.smtp {
-        db.write_notification_threshold(
-            smtp_config
-                .alert_threshold
-                .unwrap_or(DEFAULT_ALERT_THRESHOLD)
-                .into(),
-        )
-        .await
-        .expect("Unable to write notification threshold");
-
-        let mut notifier = Notifier::builder()
-            .endpoint(&smtp_config.endpoint)
-            .tls(smtp_config.tls_config())
-            .from_address(&smtp_config.from_address)
-            .alert_groups(&config.alert_groups.map_or(Vec::new(), |alert_config| {
-                alert_config
-                    .iter()
-                    .map(|group| (group.recipient.to_string(), group.pattern.to_string()))
-                    .collect()
-            }))
-            .lorry_url_base(&smtp_config.base_url.unwrap()); // set in config.rs
-        if let Some(port) = smtp_config.port {
-            notifier = notifier.port(port);
-        }
-        if let Some(username) = smtp_config.username {
-            notifier = notifier.credentials(&username, &smtp_config.password.unwrap());
-        }
-        let notifier = notifier.build()?;
-        let notifier = DbNotifier(db.clone(), notifier);
-        // FIXME: Wire in shutdown
-        tokio::spawn(async move {
-            tracing::info!("Launching SMTP Notifier");
-            notifier.poll().await
-        });
-    }
-
-    // Run/serve the web UI
-    if args.enable_http.is_some_and(|http| http) {
-        tracing::info!("Launching http server listening on port {}", config.port);
-        let app = web::app(
-            db.into(),
-            settings.clone(),
-            tracker.unwrap_or(scheduler::tracker()),
-        )
-        .await;
-
-        let listener = TcpListener::bind(addr).await?;
-
-        serve(listener, app.router)
-            .with_graceful_shutdown(graceful_shutdown(shutdown.unwrap()))
-            .await
-            .expect("Failed to run server..");
-
-        Ok(())
-    } else {
-        loop {
-            // FIXME FIXME FIXME
-            tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
-        }
-    }
 }
 #[cfg(test)]
 mod tests {
