@@ -43,7 +43,7 @@ the ground up. More details can be found at [lorry.software](https://lorry.softw
 
 ### Notable Features
 
-* Replaced distributed architecture with a monolithic thread based system 
+* Replaced distributed architecture with a monolithic thread based system
 * Re-wrote the work directory to use a single on-disk copy of bare git repositories
 * Re-wrote raw-file support entirely and added SHA256SUM verficiation
 * Added individual ref monitoring
@@ -79,7 +79,7 @@ Lots of code cleanup
 New Failed Lorry UI
 Validation of Lorry path names
 
-### New Contributors 
+### New Contributors
 
 New contributors (Welcome!):
 
@@ -224,3 +224,13 @@ https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/208)
 ## 2.6.1
 
 Lorry 2.6.1 contains no changes other than a fix to the version of rust that is used to build the container.
+
+## 2.7.0
+
+Lorry 2.7.0 introduces several key changes, including:
+- New distributed configuration format! Lorry now supports multiple configuration formats. Refer to the
+configuration example to see how to set an array of configuration sources and how they are resolved.
+This is not a breaking change as old configuration sources should still be supported.
+- New lints for missing ref patterns
+- Better handling of failed connections
+- Various improvements to tests
