@@ -348,6 +348,21 @@ impl Default for ConfigSource {
     }
 }
 
+// hacks to support old config map
+#[serde_as]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct ConfigSourceArray {
+    pub config_source: Vec<ConfigSource>,
+}
+
+#[serde_as]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct ConfigSourceMap {
+    pub config_source: ConfigSource,
+}
+
 /// Settings for Lorry's Git config
 ///
 /// # Configuration
@@ -567,6 +582,7 @@ pub struct Configuration {
 
     /// Source to load Lorry configuration from, either a directory or a git
     /// repository.
+    #[serde(skip)]
     pub config_source: Vec<ConfigSource>,
 }
 
@@ -849,13 +865,28 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     Ok(cfg)
 }
 
+fn deserialize_raw(input: &str) -> Result<Configuration, Error> {
+    // HACK: Try loading the config array first
+    let sources = match toml::from_str::<ConfigSourceArray>(input) {
+        Ok(new_cfg) => new_cfg.config_source,
+        Err(_) => {
+            // then fall back to a map
+            let old_source = toml::from_str::<ConfigSourceMap>(input)?;
+            vec![old_source.config_source]
+        }
+    };
+    let mut cfg_raw: Configuration = toml::from_str(input)?;
+    cfg_raw.config_source = sources;
+    Ok(cfg_raw)
+}
+
 /// Load the raw Lorry TOML config at the specified path
 ///
 /// Parses the toml and causes Lorry to panic if there are any errors during
 /// serialization.
 pub fn load_raw(path: &Path) -> Result<Configuration, Error> {
     let cfg_str = read_to_string(path)?;
-    let cfg_raw = toml::from_str(&cfg_str)?;
+    let cfg_raw = deserialize_raw(&cfg_str)?;
     Ok(cfg_raw)
 }
 
@@ -919,7 +950,7 @@ mod tests {
             confgit-token = "yet-another-token"
         "#;
 
-        let mut raw_config = toml::from_str(config).unwrap();
+        let mut raw_config = deserialize_raw(config).unwrap();
         raw_config = validate_logging(raw_config).unwrap();
         let config = verify_cfg(raw_config).unwrap();
 
@@ -982,7 +1013,7 @@ mod tests {
             confgit-token = 'hahasosecure'
         "#;
 
-        let raw_config = toml::from_str(config).unwrap();
+        let raw_config = deserialize_raw(config).unwrap();
         let config = verify_cfg(raw_config).unwrap();
 
         match config.downstream {
