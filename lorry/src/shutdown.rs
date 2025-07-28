@@ -12,6 +12,10 @@
 
 use std::collections::HashMap;
 
+use crate::{
+    scheduler::{Tracker, CONFIG_READER_ID, POLLER_ID},
+    worker::{State, ThreadId},
+};
 use tokio::{
     signal::unix::{signal, SignalKind},
     sync::mpsc::{self, Receiver, Sender},
@@ -19,10 +23,31 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    scheduler::{Tracker, CONFIG_READER_ID, POLLER_ID},
-    worker::{State, ThreadId},
-};
+#[derive(thiserror::Error, Debug)]
+enum Error {
+    #[error("Failed to cancel id: {0}")]
+    Cancellation(usize),
+}
+trait Cancel: Send + Sync {
+    fn cancel(&self, id: usize) -> Result<(), Error>;
+
+    fn cancel_all(&self);
+}
+
+impl Cancel for HashMap<ThreadId, CancellationToken> {
+    /// Cancel a tracked running task
+    fn cancel(&self, id: usize) -> Result<(), Error> {
+        self.get(&ThreadId(id))
+            .ok_or(Error::Cancellation(id))?
+            .cancel();
+        Ok(())
+    }
+
+    /// Cancel all tasks
+    fn cancel_all(&self) {
+        self.iter().for_each(|(_, token)| token.cancel());
+    }
+}
 
 pub struct ShutdownHandle {
     pub handles: Vec<JoinHandle<()>>,
@@ -31,6 +56,12 @@ pub struct ShutdownHandle {
 }
 
 impl ShutdownHandle {
+    fn get_num_threads(&self) -> usize {
+        self.handles
+            .iter()
+            .filter(|handle| !handle.is_finished())
+            .count()
+    }
     /// Shutdown Lorry2
     ///
     /// 1. Log the number of running tokio tasks
@@ -41,26 +72,17 @@ impl ShutdownHandle {
     ///    and clear global tracker.
     #[tracing::instrument(name = "shutdown", skip_all, fields(num_threads))]
     pub async fn shutdown(self, mut force_shutdown: Receiver<bool>) {
-        let num_threads = self
-            .handles
-            .iter()
-            .filter(|handle| !handle.is_finished())
-            .count();
-        tracing::Span::current().record("num_threads", num_threads);
+        tracing::Span::current().record("num_threads", self.get_num_threads());
         tracing::warn!("Shutting down idle workers...");
+
+        self.cancellation_tokens
+            .cancel(POLLER_ID)
+            .expect("Failed to shut down poller gracefully");
+        self.cancellation_tokens
+            .cancel(CONFIG_READER_ID)
+            .expect("Failed to shut down config reader gracefully");
         let tokens_thread = self.cancellation_tokens.clone();
         let tracker_thread = self.tracker.clone();
-
-        // Shut down job poller
-        self.cancellation_tokens
-            .get(&ThreadId(POLLER_ID))
-            .expect("Failed to shut down poller gracefully")
-            .cancel();
-        // Shut down config reader
-        self.cancellation_tokens
-            .get(&ThreadId(CONFIG_READER_ID))
-            .expect("Failed to shut down config reader gracefully")
-            .cancel();
         // Remove idle threads from tracker and cancel
         let handle = tokio::task::spawn(async move {
             loop {
@@ -68,7 +90,7 @@ impl ShutdownHandle {
                     .write()
                     .unwrap()
                     .extract_if(|_, state| matches!(state, State::Idle))
-                    .for_each(|(id, _)| tokens_thread.get(&id).unwrap().cancel());
+                    .for_each(|(id, _)| tokens_thread.cancel(id.0).unwrap());
 
                 if tracker_thread.read().unwrap().is_empty() {
                     break;
@@ -83,11 +105,10 @@ impl ShutdownHandle {
             _ = handle => {},
         }
         tracing::warn!("shutting down scheduler threads");
-        // Cancel all running threads
-        self.cancellation_tokens
-            .iter()
-            .for_each(|(_, token)| token.cancel());
+        // Cancel all running threads and clear tracker
+        self.cancellation_tokens.cancel_all();
         self.tracker.write().unwrap().clear();
+
         futures::future::join_all(self.handles).await;
     }
 }
