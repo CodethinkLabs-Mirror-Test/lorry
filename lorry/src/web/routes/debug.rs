@@ -18,6 +18,9 @@ pub struct Index<'a> {
     stylesheet: &'static str,
     logo: &'static str,
     threads: Vec<Thread>,
+    version: &'a str,
+    commit: Option<&'a str>,
+    toolchain_ver: &'a str,
 }
 
 fn read_threads(state: ControllerState) -> Vec<Thread> {
@@ -47,5 +50,8 @@ pub(crate) async fn handle_get_debug(
         threads,
         stylesheet: include_str!("../../../assets/pico.min.css"),
         logo: include_str!("../../../assets/codethink-logo.svg"),
+        version: env!("CARGO_PKG_VERSION"),
+        toolchain_ver: env!("LORRY_TOOLCHAIN_VERSION"),
+        commit: option_env!("LORRY_COMMIT").map(|s| &s[0..7]),
     })
 }

@@ -7,6 +7,10 @@
 <p>
 <a href="/1.0/metrics">prometheus metrics</a>
 </p>
+<p>
+Lorry version: {{ version }} {% if let Some(commit_sha) = commit %} ({{ commit_sha }}) {% endif %} <br />
+Built with rust {{ toolchain_ver }}
+</p>
 <h2> Threads </h2>
 <table>
   <tr>
