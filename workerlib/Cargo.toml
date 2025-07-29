@@ -6,29 +6,30 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-chrono = "0.4.23"
-reqwest = { version = "0.12.22", features = ["stream"] }
+chrono = { workspace = true }
+reqwest = { workspace = true }
+fancy-regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+clap = { workspace = true }
+tracing = { workspace = true }
+serde_with = { workspace = true }
+glob = { workspace = true }
+tempfile = { workspace = true }
+
 futures-util = "0.3.31"
 relative-path = { version = "2.0.1", features = ["serde"] }
-serde = { version = "1.0.160", features = ["derive"] }
-serde_json = "1.0.93"
-serde_yaml = "0.9.17"
-thiserror = "2.0.12"
-url = { version = "2.3.1", features = ["serde"] }
 walkdir = "2.3.3"
-tokio = { version = "1.27.0", features = ["rt", "macros", "time", "io-util"] }
-futures = "0.3.28"
-clap = { version = "4.1.8", features = ["derive"] }
-tempfile = "3.4.0"
-tracing = "0.1.40"
-serde_with = "3.6.1"
 git2 = "0.20.1"
-glob = "0.3.1"
-fancy-regex = "0.14.0"
 sha2 = "0.10.8"
 
 
 [dev-dependencies]
-mockito = "1.4.0"
-tempfile = "3.4.0"
+mockito = { workspace = true }
+tempfile = { workspace = true }
 git-server = {path = "../git-server"}

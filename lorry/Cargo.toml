@@ -9,32 +9,33 @@ edition = "2021"
 name = "lorry"
 
 [dependencies]
-serde = { version = "1.0.160", features = ["derive"] }
-axum = { version = "0.8.3", features = ["macros"] }
-clap = "4.1.14"
+serde = { workspace = true }
+serde_yaml = { workspace = true }
+serde_with = { workspace = true }
+axum = { workspace = true }
+clap = { workspace = true }
+glob = { workspace = true }
+futures = { workspace = true }
+fancy-regex = { workspace = true }
+reqwest = { workspace = true }
+url = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
 sqlx = { version = "0.8.5", features = ["runtime-tokio-native-tls", "sqlite", "macros"] }
-tokio = { version = "1.27.0", features = ["full"] }
-chrono = { version = "0.4.35", features = ["serde", "now"] }
-tracing = "0.1.41"
-thiserror = "2.0.12"
-tracing-subscriber = "0.3.19"
-reqwest = { version = "0.12.22", features = ["json"] }
-url = "2.3.1"
 workerlib = { path = "../workerlib" }
-glob = "0.3.1"
-futures = "0.3.28"
-fancy-regex = "0.14.0"
 gitlab = "0.1801.0"
 iso8601 = { version = "0.6.1", features = ["serde"] }
 toml = "0.8.20"
-serde_yaml = "0.9.22"
 prometheus-client = "0.23.1"
-serde_with = "3.6.1"
 askama = "0.14.0"
 work-queue = "0.1.4"
 async-trait = "0.1.80"
 hostname = "0.4.0"
-tokio-util = "0.7.11"
 ansi_term = "0.12.1"
 lettre = { version = "0.11.11", default-features = false, features = ["tokio1-rustls-tls", "rustls-tls", "smtp-transport", "pool", "builder", "hostname"] }
 askama_web = { version = "0.14.0", features = ["axum-0.8"] }
@@ -45,16 +46,15 @@ backoff = { version = "0.4.0", features = ["tokio"] }
 
 
 [dev-dependencies]
-tempfile = "3.4.0"
+mockito = { workspace = true }
+tempfile = { workspace = true }
 axum-test = "17.3.0"
 indoc = "2.0.5"
-mockito = "1.4.0"
 serial_test = "3.2.0"
 
 # We inherit the features from above
 [build-dependencies]
-sqlx = "0.8.5"
-tokio = "1.27"
-anyhow = "1.0.70"
+# sqlx = "0.8.5"
+# tokio = "1.27"
 git2 = "0.20.1"
 rustc_version = "0.2"

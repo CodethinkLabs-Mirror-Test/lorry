@@ -1878,7 +1878,6 @@ name = "lorry"
 version = "2.7.0"
 dependencies = [
  "ansi_term",
- "anyhow",
  "askama",
  "askama_web",
  "async-trait",
