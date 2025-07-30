@@ -57,7 +57,7 @@ use config::{
     load_raw, Downstream as DownstreamConfig, DEFAULT_ALERT_THRESHOLD, DEFAULT_INSECURE_HTTP,
 };
 use config::{verify_cfg, Configuration};
-use downstream::git_lab::GitLabDownstream;
+use downstream::gitlab::GitLabDownstream;
 use downstream::local::LocalDownstream;
 use downstream::Downstream;
 use notify::{DbNotifier, Notifier};

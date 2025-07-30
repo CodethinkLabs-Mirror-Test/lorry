@@ -3,11 +3,10 @@
 //! local GitLab server that mirrors are pushed to.
 //!
 
-pub mod git_lab;
+pub mod gitlab;
 pub mod local;
 
 use crate::comms;
-use git_lab::PrepareRepoError;
 use local::PrepareLocalRepoError;
 
 /// Metadata about the mirrored repo. Should be reasonably lowest common denominator
@@ -28,7 +27,7 @@ pub struct RepoMetadata {
 #[allow(dead_code)]
 pub enum Downstream {
     /// Prepare a Gitlab downstream repository
-    GitLab(git_lab::GitLabDownstream),
+    GitLab(gitlab::GitLabDownstream),
 
     /// Prepare a local downstream repository
     Local(local::LocalDownstream),
@@ -38,7 +37,7 @@ pub enum Downstream {
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum DownstreamError {
     #[error("Failure preparing Gitlab repo: {0}")]
-    PrepareGitlabRepo(#[from] PrepareRepoError),
+    PrepareGitlabRepo(#[from] gitlab::PrepareRepoError),
 
     #[error("Failure preparing local repo: {0}")]
     PrepareLocalRepo(#[from] PrepareLocalRepoError),
@@ -77,12 +76,12 @@ pub enum Visibility {
     Private,
 }
 
-impl From<Visibility> for gitlab::api::common::VisibilityLevel {
+impl From<Visibility> for ::gitlab::api::common::VisibilityLevel {
     fn from(value: Visibility) -> Self {
         match value {
-            Visibility::Public => gitlab::api::common::VisibilityLevel::Public,
-            Visibility::Internal => gitlab::api::common::VisibilityLevel::Internal,
-            Visibility::Private => gitlab::api::common::VisibilityLevel::Private,
+            Visibility::Public => ::gitlab::api::common::VisibilityLevel::Public,
+            Visibility::Internal => ::gitlab::api::common::VisibilityLevel::Internal,
+            Visibility::Private => ::gitlab::api::common::VisibilityLevel::Private,
         }
     }
 }
