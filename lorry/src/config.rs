@@ -190,6 +190,24 @@ pub enum SmtpSecurity {
     None,
 }
 
+/// Batching mode for email notifications
+///
+/// # Arguments
+///
+/// * None: Send individual emails for each notification
+/// * PerGroup: Batch notifications by alert group (original batching behavior)
+/// * PerForge: Batch notifications by forge hostname within each alert group
+#[derive(Default, Debug, Deserialize, Copy, Clone)]
+pub enum BatchingMode {
+    /// Send individual emails for each notification
+    #[default]
+    None,
+    /// Batch notifications by alert group (original batching behavior)
+    PerGroup,
+    /// Batch notifications by forge hostname within each alert group
+    PerForge,
+}
+
 /// Configuration for SMTP notifications
 ///
 /// # Configuration
@@ -217,6 +235,9 @@ pub struct Smtp {
     pub base_url: Option<String>,
     /// Number of failed runs before notification
     pub alert_threshold: Option<u32>,
+    /// Batching mode for notifications
+    #[serde(default)]
+    pub batching: BatchingMode,
 }
 
 impl Smtp {
@@ -1030,5 +1051,69 @@ mod tests {
         // ensure that the example configuration shipped with Lorry is valid
         std::env::set_var("LORRY_GITLAB_PRIVATE_TOKEN", "supersecuretoken");
         verify_cfg(toml::from_str(EXAMPLE_CONFIG).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn test_batching_mode_configuration() {
+        let config_with_per_forge = r#"
+            statedb = "/db/go/here"
+            port = 20
+
+            [downstream]
+            kind = "gitlab"
+            hostname = "localhost"
+            username = "oauth2"
+            private-token = "token"
+
+            [smtp]
+            endpoint = "127.0.0.1"
+            port = 2525
+            security = "None"
+            from-address = "lorry@example.org"
+            batching = "PerForge"
+
+            [[config-source]]
+            kind = "local"
+            path = "./example"
+        "#;
+
+        let raw_config = deserialize_raw(config_with_per_forge).unwrap();
+        let config = verify_cfg(raw_config).unwrap();
+
+        if let Some(smtp) = config.smtp {
+            assert!(matches!(smtp.batching, BatchingMode::PerForge));
+        } else {
+            panic!("SMTP config should be present");
+        }
+
+        let config_with_none = r#"
+            statedb = "/db/go/here"
+            port = 20
+            [downstream]
+            kind = "gitlab"
+            hostname = "localhost"
+            username = "oauth2"
+            private-token = "token"
+
+            [smtp]
+            endpoint = "127.0.0.1"
+            port = 2525
+            security = "None"
+            from-address = "lorry@example.org"
+            batching = "None"
+
+            [[config-source]]
+            kind = "local"
+            path = "./example"
+        "#;
+
+        let raw_config = deserialize_raw(config_with_none).unwrap();
+        let config = verify_cfg(raw_config).unwrap();
+
+        if let Some(smtp) = config.smtp {
+            assert!(matches!(smtp.batching, BatchingMode::None));
+        } else {
+            panic!("SMTP config should be present");
+        }
     }
 }

@@ -89,7 +89,7 @@ pub mod models {
     }
 
     /// The status of a given Job after it has executed
-    #[derive(Default, Debug, Clone)]
+    #[derive(Default, Debug, Clone, PartialEq)]
     pub enum JobStatus {
         /// No job has been run
         #[default]
@@ -252,6 +252,7 @@ pub mod models {
         pub path: String,
         pub output: Option<String>,
         pub status: JobStatus,
+        pub forge: Option<String>,
     }
 }
 
@@ -1284,7 +1285,8 @@ INSERT INTO warnings (
                 jobs.id AS job_id,
                 jobs.path AS "path!: String",
                 jobs.output,
-                jobs.status AS "status!: String"
+                jobs.status AS "status!: String",
+                notifications.forge
             FROM notifications 
             LEFT JOIN jobs on notifications.last_job = jobs.id
             WHERE notifications.sent = 0
@@ -1304,6 +1306,31 @@ INSERT INTO warnings (
         .execute(&self.0)
         .await?;
         Ok(())
+    }
+
+    /// Update forge information for notifications that don't have it set
+    pub(crate) async fn update_notification_forge(
+        &self,
+        notification_id: i64,
+        forge: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE notifications SET forge = ? WHERE id = ? AND forge IS NULL",
+            forge,
+            notification_id
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    /// Get lorry spec text for a given path to detect forge
+    pub(crate) async fn get_lorry_spec(&self, path: &str) -> Result<Option<String>, sqlx::Error> {
+        let result = sqlx::query!("SELECT text FROM lorries WHERE path = ?", path)
+            .fetch_optional(&self.0)
+            .await?;
+
+        Ok(result.map(|row| row.text))
     }
 
     /// Check the DB connection

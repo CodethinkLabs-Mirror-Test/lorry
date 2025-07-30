@@ -1,0 +1,6 @@
+{% if forge == "mixed" %}The following mirrors have failed:{% else %}The following mirrors on {{ forge }} have failed:{% endif %}
+
+{% for mirror in mirrors %}
+  - {{ mirror.path }} - {{ mirror.job_url }}
+{% endfor %}
+

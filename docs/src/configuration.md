@@ -116,7 +116,7 @@ statedb = "./db/lorries.sqlite"
 # the mirrors be re-created causing extra CPU and network utilization.
 working-area = "./workd"
 
-# The maximum number of redirections Lorry should follow when resolving 
+# The maximum number of redirections Lorry should follow when resolving
 # raw-file mirrors.
 maximum-redirects = 1
 # Interval at which the remote confgit source will be updated
@@ -130,8 +130,8 @@ maximum-redirects = 1
 # http-version = "HTTP/2"
 
 
-# The number of threads that Lorry will spawn to mirror individual 
-# repositories. It will default to the number of cores available on the 
+# The number of threads that Lorry will spawn to mirror individual
+# repositories. It will default to the number of cores available on the
 # currently running system.
 # n-threads = 8
 
@@ -173,7 +173,7 @@ email = "lorry@example.org"
 # for Git push operations.
 askpass-program = "./contrib/lorry-askpass"
 # An optional path to the gitconfig configuration file to use during commands
-# where Lorry shells out to the git binary such as fetch operations when 
+# where Lorry shells out to the git binary such as fetch operations when
 # engine = GitBinary. Lorry will dynamically modify this file changing settings
 # that are required for it's normal operation but will not clobber it.
 # config-path = "/etc/lorry/.gitconfig"
@@ -195,7 +195,7 @@ path = "./example"
 # working directory called $working-dir/$hostname[:port][/path]
 # [[config-source]]
 # kind = "repository"
-# # URL to clone your repository from, it will check out the sources into 
+# # URL to clone your repository from, it will check out the sources into
 # url = "https://127.0.0.1:9999/root/config.git"
 # Timeout allocated for retrying the connection to a remote confgit
 # connection-timeout = "PT5S"
@@ -217,7 +217,7 @@ path = "./example"
 # [[config-source]]
 # kind = "repository"
 # url = "http://localhost:9999/root/mirror-cfg-1"
-# 
+#
 # [[config-source]]
 # kind = "repository"
 # url = "http://localhost:9999/root/mirror-cfg-2"
@@ -247,7 +247,7 @@ insecure-http = true
 # private-token = "GPLAT..."
 # Optional path to a gitlab GPLAT token file
 # private-token-file = ".token"
-# 
+#
 # Lorry prioritises private token sources in this order:
 # Environment Variable (LORRY_GITLAB_PRIVATE_TOKEN) -> Config (private-token)
 # -> Config (private-token-file).
@@ -258,10 +258,10 @@ insecure-http = true
 # Git clone related configuration
 [clone]
 # The engine to use for cloning, remote connections (and fetching) operations.
-# This setting can either be GitBinary or Libgit2. NOTE that using the 
+# This setting can either be GitBinary or Libgit2. NOTE that using the
 # Git Binary for cloning large repositories has considerably better performance
 # than using the libgit2 bindings. Some self-hosted git servers do not support
-# libgit2 bindings.  
+# libgit2 bindings.
 engine = "GitBinary"
 
 # The number of threads to use for cloning remote repositories. NOTE that this
@@ -275,7 +275,7 @@ n-threads = 1
 # errors during mirroring operations. If not configured no notifications will
 # be sent.
 # [smtp]
-# # # STARTTLS enabled SMTP endpoint 
+# # # STARTTLS enabled SMTP endpoint
 # endpoint = "127.0.0.1"
 # # # Port used to communicate over SMTP with
 # port = 2525
@@ -302,8 +302,13 @@ n-threads = 1
 # # prevent notification spam of larger configs by allowing n reruns of the
 # # mirror to fail before sending notification. (Default is 3)
 # alert-threshold = 1
+# # Batching mode for email notifications:
+# # - "None": Send individual emails for each notification
+# # - "PerGroup": Batch notifications by alert group (default, original behavior)
+# # - "PerForge": Batch notifications by forge hostname within each alert group
+# batching = "PerForge"
 # # Alert Groups allow you to specify alert recipients for particular mirrors,
-# # for example you can assign different individuals or mailing lists 
+# # for example you can assign different individuals or mailing lists
 # # notifications for certain groups of mirrors.
 # [[alert-groups]]
 # # Send notifications for all mirrors to fuu@example.org

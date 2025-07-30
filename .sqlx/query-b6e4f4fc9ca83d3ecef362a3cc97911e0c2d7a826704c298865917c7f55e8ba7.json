@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notifications SET forge = ? WHERE id = ? AND forge IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b6e4f4fc9ca83d3ecef362a3cc97911e0c2d7a826704c298865917c7f55e8ba7"
+}
