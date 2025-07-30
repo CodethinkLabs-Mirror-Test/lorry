@@ -69,8 +69,9 @@ askpass-program = "./contrib/lorry-askpass"
 # that are required for it's normal operation but will not clobber it.
 # config-path = "/etc/lorry/.gitconfig"
 # A path to the git [credential file](https://git-scm.com/docs/git-credential-store)
-# that stores passwords in plaintext. This defaults to not having a credential
-# helper
+# that stores passwords in plaintext. This defaults to not having a credential helper
+# Example of use GitLab access token through https without additional settings:
+# https://oauth2:glpat-<CHANGE_TO_PAT>@<HOST_NAME>
 # credentials-file = "./.gitcredentials"
 
 # ConfigSource is the location that Lorry loads configuration files from. It can
