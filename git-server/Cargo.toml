@@ -4,20 +4,21 @@ version = "2.7.0"
 edition = "2021"
 
 [dependencies]
-axum = "0.8.3"
-axum-extra = { version = "0.10.1", features = ["typed-header"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+axum = { workspace = true }
+axum-extra = { workspace = true }
+clap = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tokio-util = { workspace = true }
+
 bytes = "1.6.1"
-clap = { version = "4.5.11", features = ["derive"] }
-futures = "0.3.30"
 headers = "0.4.0"
 httparse = "1.9.4"
 rand = "0.9.0"
-tokio = { version = "1.39.2", features = ["full"] }
-tokio-stream = "0.1.15"
-tokio-util = { version = "0.7.11", features = ["io"] }
 tower-http = { version = "0.6.2", features = ["trace"] }
-tracing = { version = "0.1.40", features = ["log"] }
-tracing-subscriber = "0.3.18"
 
 [[bin]]
 name = "git-server"
