@@ -2,8 +2,6 @@
 //! This is the workerlib crate
 //!
 
-#![deny(missing_docs)]
-
 mod arguments;
 mod download;
 pub mod fetch;
@@ -40,6 +38,7 @@ use url::Url;
 pub use arguments::Arguments;
 pub use lorry_specs::extract_lorry_specs;
 pub use lorry_specs::LorrySpec;
+pub use push::RefStatus;
 
 /// Extra header exposed on Git fetch uperations to upstream servers and
 /// push operations on downstream.
@@ -93,7 +92,7 @@ impl Warning {
 /// git push --porcelain origin 'refs/heads/*' 2>/dev/null`
 /// ```
 #[derive(Clone, Debug, Default)]
-pub struct PushRefs(pub Vec<(String, String)>, pub Vec<(String, String)>);
+pub struct PushRefs(pub Vec<(String, RefStatus)>);
 
 /// Contains the status of a single mirror operation
 #[derive(Default)]
@@ -247,16 +246,21 @@ impl Error {
 fn get_refs(n_refs: usize, stdout: &str) -> Result<PushRefs, Error> {
     match crate::push::Push::parse_output(stdout) {
         Ok(results) => {
-            if results.1.len() == n_refs {
+            let n_failed = results
+                .0
+                .iter()
+                .filter(|r| matches!(r.1, RefStatus::Rejected))
+                .count();
+            if n_failed == n_refs {
                 return Err(Error::AllRefspecsFailed {
                     refs: results.clone(),
                     n_attempted: n_refs as i64,
                 });
             }
-            if !results.1.is_empty() {
+            if n_failed > 0 {
                 Err(Error::SomeRefspecsFailed {
                     refs: results.clone(),
-                    n_failed: results.1.len() as i64,
+                    n_failed: n_failed as i64,
                 })
             } else {
                 Ok(results)
@@ -660,13 +664,7 @@ pub async fn try_mirror(
             // LFS breaks porcelain git output so we just fake it since we only
             // supporting syncing to a single branch anyway.
             Ok(MirrorStatus {
-                push_refs: PushRefs(
-                    vec![(
-                        DEFAULT_BRANCH_NAME.to_string(),
-                        String::from("raw files pushed successfully"),
-                    )],
-                    vec![],
-                ),
+                push_refs: PushRefs(vec![(DEFAULT_BRANCH_NAME.to_string(), RefStatus::NoPush)]),
                 warnings: vec![],
             })
         }

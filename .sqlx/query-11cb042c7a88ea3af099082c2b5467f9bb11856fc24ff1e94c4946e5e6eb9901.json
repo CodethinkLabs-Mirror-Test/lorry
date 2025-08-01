@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "\nINSERT INTO refs (path, name)\nVALUES (?, ?) ON CONFLICT DO UPDATE SET path = ?, name = ? RETURNING id\n",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "11cb042c7a88ea3af099082c2b5467f9bb11856fc24ff1e94c4946e5e6eb9901"
+}
