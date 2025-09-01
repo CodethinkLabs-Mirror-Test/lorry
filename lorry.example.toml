@@ -10,8 +10,6 @@ working-area = "./workd"
 # The maximum number of redirections Lorry should follow when resolving
 # raw-file mirrors.
 maximum-redirects = 1
-# Interval at which the remote confgit source will be updated
-# confgit-update-period = "PT2M"
 
 
 # The version of HTTP Lorry uses when cloning with Git binary. Note that
