@@ -188,7 +188,7 @@ askpass-program = "./contrib/lorry-askpass"
 [[config-source]]
 # directory | repository
 kind = "local"
-# Path on disk to a directory of Lorry configuyration
+# Path on disk to a directory of Lorry configuration
 path = "./example"
 
 # Or you can specify a Git repository, Lorry will clone the sources into your
