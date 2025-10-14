@@ -11,6 +11,7 @@ use axum::{
     extract::{Path, Query, Request, State},
     response::Redirect,
 };
+use url::Url;
 
 #[derive(Template, WebTemplate)]
 #[template(path = "jobs.html")]
@@ -21,6 +22,7 @@ pub struct Jobs<'a> {
     name: String,
     jobs: Vec<Job>,
     this_url: String,
+    downstream_url: Option<String>,
     pagination: Pagination,
 }
 /// Handle a GET request to `/jobs/{job-path}`.
@@ -34,6 +36,24 @@ pub(crate) async fn handle_get_job_by_name(
 ) -> Result<Jobs<'static>, WebError> {
     let jobs = pagination.paginate_jobs(&state.db, &name).await?;
     let this_url = request.uri().path().to_string();
+    // NOTE: Due to poor database choices early on we rely on the
+    // string value of a job path to determine how to construct the
+    // downstream URL so we can only do our best here.
+    let downstream_url = match jobs.last() {
+        Some(last_job) => match state.app_settings.downstream {
+            crate::downstream::Downstream::GitLab(git_lab_downstream) => {
+                git_lab_downstream.git_url.join(&last_job.path).ok()
+            }
+            crate::downstream::Downstream::Local(local_downstream) => {
+                let target = local_downstream
+                    .base_dir
+                    .join(std::path::Path::new(&last_job.path));
+                let target = target.to_string_lossy();
+                Url::parse(&format!("file://{target}")).ok()
+            }
+        },
+        None => None,
+    };
     Ok(Jobs {
         title: "Job History",
         name: name.clone(),
@@ -42,6 +62,7 @@ pub(crate) async fn handle_get_job_by_name(
         jobs,
         this_url,
         pagination,
+        downstream_url: downstream_url.map(|downstream| downstream.to_string()),
     })
 }
 

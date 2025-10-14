@@ -6,6 +6,9 @@
 {% block content %}
 
 <h5> Mirror: {{ name }} ▪️ <a href="/spec/{{name}}">spec</a> </h5>
+{%- if let Some(downstream) = downstream_url -%}
+<h5> Downstream: ▪️ <a href="{{ downstream }}"> {{ downstream }} </a> </h5>
+{%- endif -%}
 
 <form action="{{this_url}}" method="post">
   <button type="submit">Schedule Run</button>
