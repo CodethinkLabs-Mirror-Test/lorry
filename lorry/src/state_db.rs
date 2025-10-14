@@ -16,7 +16,7 @@ use std::cmp::min;
 use std::collections::HashSet;
 use std::ops::Deref;
 use std::str::FromStr;
-use workerlib::{PushRefs, Warning}; // FIXME: these abstractions leak
+use workerlib::{PushRefs, RefStatus, Warning}; // FIXME: these abstractions leak
 
 /// SQLite database
 #[derive(Debug, Clone)]
@@ -41,7 +41,7 @@ pub mod models {
     use serde::{Deserialize, Serialize};
     use std::fmt::Display;
     use std::time::{SystemTime, UNIX_EPOCH};
-    use workerlib::PushRefs;
+    use workerlib::{PushRefs, RefStatus};
 
     /// Wrapper for time since unix epoch
     pub struct UnixTime(pub i64);
@@ -108,14 +108,19 @@ pub mod models {
     impl JobStatus {
         /// Determine job status for display from push refs
         pub fn from_push_refs(refs: &PushRefs) -> Self {
-            if !refs.0.is_empty() && refs.1.is_empty() {
-                JobStatus::Successful
-            } else if refs.0.is_empty() && !refs.1.is_empty() {
+            let n_failed = refs
+                .0
+                .iter()
+                .filter(|r| matches!(r.1, RefStatus::Rejected))
+                .count();
+            if refs.0.is_empty() {
+                JobStatus::None
+            } else if refs.0.len() == n_failed {
                 JobStatus::Failed
-            } else if !refs.0.is_empty() && !refs.1.is_empty() {
+            } else if n_failed > 0 {
                 JobStatus::RefsFailed
             } else {
-                JobStatus::None
+                JobStatus::Successful
             }
         }
     }
@@ -712,8 +717,8 @@ DESC LIMIT 1
     pub async fn get_job_refs(&self, job_id: i64) -> Result<Vec<models::Ref>, sqlx::Error> {
         Ok(sqlx::query!(
             r#"
-SELECT id, name, message, successful
-FROM refs WHERE job_id = ?
+SELECT refs.id, refs.name, ref_state.status, ref_state.successful
+FROM refs LEFT JOIN ref_state ON (refs.id = ref_state.ref_id) WHERE job_id = ?
             "#,
             job_id
         )
@@ -723,7 +728,7 @@ FROM refs WHERE job_id = ?
         .map(|r| models::Ref {
             id: r.id,
             name: r.name.clone(),
-            message: r.message.clone(),
+            message: r.status.clone(),
             successful: r.successful,
         })
         .collect())
@@ -1223,24 +1228,41 @@ SELECT
         .execute(&mut *tx)
         .await?;
         if let Some(push_refs) = push_refs {
-            let successful: Vec<(bool, (&String, &String))> =
-                push_refs.0.iter().map(|r| (true, (&r.0, &r.1))).collect();
-            let failed: Vec<(bool, (&String, &String))> =
-                push_refs.1.iter().map(|r| (false, (&r.0, &r.1))).collect();
-            for (successful, (name, message)) in [successful, failed].concat().iter() {
+            let successful: Vec<(bool, (String, String))> = push_refs
+                .0
+                .iter()
+                .filter(|r| !matches!(r.1, RefStatus::Rejected))
+                .map(|r| (true, (r.0.clone(), r.1.to_string())))
+                .collect();
+            let failed: Vec<(bool, (String, String))> = push_refs
+                .0
+                .iter()
+                .filter(|r| matches!(r.1, RefStatus::Rejected))
+                .map(|r| (false, (r.0.clone(), r.1.to_string())))
+                .collect();
+            for (successful, (name, status)) in [successful, failed].concat().iter() {
+                let ref_id = sqlx::query!(
+                    r#"
+INSERT INTO refs (path, name)
+VALUES (?, ?) ON CONFLICT DO UPDATE SET path = ?, name = ? RETURNING id
+"#,
+                    path,
+                    name,
+                    path,
+                    name
+                )
+                .fetch_one(&mut *tx)
+                .await?
+                .id;
                 sqlx::query!(
                     r#"
-INSERT INTO refs (
-    job_id,
-    name,
-    message,
-    successful
-) VALUES (?, ?, ?, ?)
+INSERT INTO ref_state (job_id, ref_id, status, successful)
+VALUES (?, ?, ?, ?)
 "#,
                     job_id,
-                    name,
-                    message,
-                    successful,
+                    ref_id,
+                    status,
+                    successful
                 )
                 .execute(&mut *tx)
                 .await?;

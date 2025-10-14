@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::git_config::DEFAULT_GIT_BRANCH;
 
+#[allow(dead_code)]
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum PrepareLocalRepoError {
     #[error("libgit2 Error {0}")]

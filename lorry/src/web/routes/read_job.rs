@@ -9,23 +9,6 @@ use askama::Template;
 use askama_web::WebTemplate;
 use axum::extract::{Path, State};
 
-/// Return a nicely formatted ref result with only the part at the end.
-///
-/// Example original line:
-///
-/// ```text
-/// refs/tags/v2.0.0-rc.1:refs/tags/v2.0.0-rc.1     [up to date]
-/// output: [up to date]
-/// ```
-fn clean_message(msg: &str) -> String {
-    let mut cleaned = String::default();
-    let mut split = msg.split('\t');
-    split.next();
-    split.next();
-    split.for_each(|chunk| cleaned.push_str(chunk));
-    cleaned
-}
-
 #[derive(Template, WebTemplate)]
 #[template(path = "job.html")]
 pub struct Job {
@@ -87,7 +70,7 @@ pub(crate) async fn handle_get_job_by_id(
         n_refs: refs.len(),
         refs: refs
             .iter()
-            .map(|r| (r.name.clone(), r.successful, clean_message(&r.message)))
+            .map(|r| (r.name.clone(), r.successful, r.message.clone()))
             .collect(),
         n_warnings: warnings.len(),
         warnings: warnings
