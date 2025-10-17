@@ -19,7 +19,7 @@ SELECT
     END,
     successful
 FROM refs_old
-LEFT JOIN jobs ON refs_old.job_id = jobs.id;
+INNER JOIN jobs ON refs_old.job_id = jobs.id;
 
 -- The refs old table may now be safely dropped and the user should
 -- run the VACUUM; statement to clean up the old data. The size of
