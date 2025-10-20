@@ -24,6 +24,9 @@ CREATE TABLE ref_state (
     FOREIGN KEY (job_id) REFERENCES jobs(id)
 );
 
+-- This table contains many many rows and thus needs an index
+CREATE INDEX idx_ref_state_ids ON ref_state(job_id, ref_id);
+
 -- Move all unique refs from the refs_old table into the new one,
 -- duplicates are ignored.
 INSERT OR IGNORE INTO refs (path, name)
