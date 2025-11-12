@@ -155,6 +155,7 @@ impl JobAllocator for DBJobAllocator {
                         head: None,
                         description: Some(format!("Mirror: {}", lorry.name)),
                     },
+                    matches!(lorry.spec, workerlib::LorrySpec::RawFiles(_)),
                 )
                 .await
                 .map_err(|e| JobGivingError::PreparingDownstreamError(e, lorry.path.clone()))

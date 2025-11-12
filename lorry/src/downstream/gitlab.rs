@@ -269,6 +269,7 @@ impl GitLabDownstream {
         metadata: downstream::RepoMetadata,
         gitlab_instance: &AsyncGitlab,
         path_components: Vec<&str>,
+        is_raw_file_mirror: bool,
     ) -> Result<types::Project, PrepareRepoError> {
         // create the group tree and return the id of the parent group for this project.
         let namespace_id = self
@@ -307,7 +308,7 @@ impl GitLabDownstream {
                     b.pages_access_level(gitlab::api::projects::FeatureAccessLevelPublic::Disabled)
                         .container_registry_access_level(FeatureAccessLevel::Disabled)
                         .autoclose_referenced_issues(false)
-                        .lfs_enabled(true)
+                        .lfs_enabled(is_raw_file_mirror)
                         .auto_devops_enabled(false);
 
                     b.build()
@@ -351,6 +352,7 @@ impl GitLabDownstream {
         &self,
         repo_path: &comms::LorryPath,
         metadata: downstream::RepoMetadata,
+        is_raw_file_mirror: bool,
     ) -> Result<(), PrepareRepoError> {
         let gitlab_instance = self.get_current_client().await?;
 
@@ -412,7 +414,13 @@ impl GitLabDownstream {
                 }
 
                 let created_project = self
-                    .create_project(repo_path, metadata, &gitlab_instance, path_components)
+                    .create_project(
+                        repo_path,
+                        metadata,
+                        &gitlab_instance,
+                        path_components,
+                        is_raw_file_mirror,
+                    )
                     .await?;
                 tracing::info!("Created {} project in local Gitlab.", repo_path);
 
@@ -571,6 +579,7 @@ mod tests {
                     head: Some(String::from("main")),
                     description: Some(String::from("some really great repo")),
                 },
+                false,
             )
             .await
             .unwrap();
@@ -647,6 +656,7 @@ mod tests {
                     head: Some(String::from("main")),
                     description: Some(String::from("some really great repo")),
                 },
+                false,
             )
             .await
             .unwrap();
@@ -737,6 +747,7 @@ mod tests {
                     head: Some(String::from("main")),
                     description: Some(String::from("some really great repo")),
                 },
+                false,
             )
             .await
             .unwrap();
