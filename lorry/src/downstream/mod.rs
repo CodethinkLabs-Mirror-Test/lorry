@@ -49,9 +49,13 @@ impl Downstream {
         &self,
         repo_path: &comms::LorryPath,
         metadata: RepoMetadata,
+        is_raw_file_mirror: bool,
     ) -> Result<(), DownstreamError> {
         match self {
-            Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata).await?,
+            Downstream::GitLab(g) => {
+                g.prepare_repo(repo_path, metadata, is_raw_file_mirror)
+                    .await?
+            }
             Downstream::Local(l) => l.prepare_repo(repo_path, metadata)?,
         }
         Ok(())
