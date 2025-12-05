@@ -1,6 +1,5 @@
 [book]
 authors = ["Kevin Schoon"]
 language = "en"
-multilingual = false
 src = "src"
 title = "Lorry"

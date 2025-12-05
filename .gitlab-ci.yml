@@ -75,20 +75,16 @@ lorry-lint-example:
 docs-test:
   stage: test
   image: $CI_IMAGE
-  before_script:
-    - cargo install mdbook
   script:
-    - PATH="$HOME/.cargo/bin:$PATH" scripts/gen_docs.sh
+    - scripts/gen_docs.sh
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 pages:
   stage: docs
   image: $CI_IMAGE
-  before_script:
-    - cargo install mdbook
   script:
-    - PATH="$HOME/.cargo/bin:$PATH" scripts/gen_docs.sh
+    - scripts/gen_docs.sh
   artifacts:
     paths:
       - public
