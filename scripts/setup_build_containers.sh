@@ -9,6 +9,7 @@ set -ex
 
 # Change this value to update the version of Rust used in builds.
 RUST_TOOLCHAIN_VERSION="1.88.0"
+HERMES_VERSION="0.3.0"
 
 REGISTRY="registry.gitlab.com"
 NAMESPACE="codethinklabs/lorry/lorry2"
