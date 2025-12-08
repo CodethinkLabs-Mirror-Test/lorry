@@ -3,7 +3,6 @@
 # more details.
 
 ARG BASE_BUILD_IMAGE
-ARG HERMES_VERSION
 
 # Stage 1: Build mdbook
 FROM registry.gitlab.com/codethinklabs/lorry/lorry2/rust:1.88.0-bookworm AS mdbook-builder
@@ -13,15 +12,17 @@ RUN cargo install mdbook@0.5.1 --locked
 # Stage 2: Final build image
 FROM $BASE_BUILD_IMAGE
 
+ARG HERMES_VERSION
+
 ARG RUST_TOOLCHAIN_VERSION
 
 RUN yum install -y rustup openssl-devel jq gcc git git-lfs; \
     rustup-init -y --default-toolchain=$RUST_TOOLCHAIN_VERSION;
 
+ENV PATH=/root/.cargo/bin:$PATH
+
 RUN cargo \
     install --git  https://gitlab.com/CodethinkLabs/hermes/hermes.git \
     --rev "$HERMES_VERSION" hermes && rm -rf /usr/local/cargo/registry
- 
-ENV PATH=/root/.cargo/bin:$PATH
 
 COPY --from=mdbook-builder /usr/local/cargo/bin/mdbook /root/.cargo/bin/mdbook
