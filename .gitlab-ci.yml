@@ -3,6 +3,7 @@ variables:
   CI_IMAGE: "registry.gitlab.com/codethinklabs/lorry/lorry2/ci:v5-1.88.0"
 
 stages:
+  - hermetic
   - lint
   - test
   - container
@@ -15,6 +16,31 @@ stages:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+hermes-check:
+  stage: hermetic
+  image: $CI_IMAGE
+  script:
+    - hermes lock --offline
+    - hermes show --remote --report report.html
+  artifacts:
+    paths:
+      - report.html
+  allow_failure: true
+  <<: *rules-all
+
+hermes-lock:
+  stage: hermetic
+  image: $CI_IMAGE
+  script:
+    - hermes lock
+    - hermes publish
+    - hermes show --remote --report report.html
+  when: manual
+  artifacts:
+    paths:
+      - report.html
+  <<: *rules-all
 
 cargo-lint:
   stage: lint
@@ -59,6 +85,9 @@ cargo-test:
 cargo-build:
   stage: test
   image: $CI_IMAGE
+  before_script:
+    - "$(hermes shell)"
+    - hermes serve --daemonize --remote
   script:
     - cargo build --release
   needs: ["cargo-test"]
