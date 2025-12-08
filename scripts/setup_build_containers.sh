@@ -9,7 +9,7 @@ set -ex
 
 # Change this value to update the version of Rust used in builds.
 RUST_TOOLCHAIN_VERSION="1.88.0"
-HERMES_VERSION="0.3.0"
+HERMES_VERSION="v0.3.0"
 
 REGISTRY="registry.gitlab.com"
 NAMESPACE="codethinklabs/lorry/lorry2"
@@ -32,6 +32,7 @@ echo "Setting up build image"
 
 podman build \
   --build-arg BASE_BUILD_IMAGE="$BASE_BUILD_IMAGE" \
+  --build-arg HERMES_VERSION="$HERMES_VERSION" \
   --build-arg RUST_TOOLCHAIN_VERSION="$RUST_TOOLCHAIN_VERSION" \
   -t $TARGET_BUILD_IMAGE \
   -f Containerfile.build
