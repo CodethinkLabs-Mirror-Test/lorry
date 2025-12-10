@@ -248,7 +248,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
 
                 match &config.downstream {
                     DownstreamConfig::Gitlab {
-                        gitlab_private_token,
+                        private_token: gitlab_private_token,
                         insecure,
                         username,
                         ..
@@ -256,11 +256,26 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                         // Look for confgit specific token then fall back to
                         // general private token if unspecified
                         if private_token.is_none() {
-                            private_token = gitlab_private_token.clone();
+                            private_token = gitlab_private_token.to_owned();
                         }
                         confgit_username = username.clone();
                         confgit_insecure = *insecure;
                     }
+                    #[cfg(feature = "github")]
+                    DownstreamConfig::GitHub {
+                        username,
+                        private_token: github_private_token,
+                        ..
+                    } => {
+                        // Look for confgit specific token then fall back to
+                        // general private token if unspecified
+                        if private_token.is_none() {
+                            private_token = github_private_token.to_owned();
+                        }
+                        confgit_username = Some(username.clone());
+                        confgit_insecure = DEFAULT_INSECURE_HTTP;
+                    }
+
                     DownstreamConfig::Local { base_dir: _ } => {}
                 }
 
@@ -398,7 +413,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // Parse and verify the configuration is valid
     //
-    // Also loads the GitLab PAT
+    // Also loads the GitHub/Lab PAT
     let config = match verify_cfg(raw_config) {
         Ok(config) => config,
         Err(err) => {
@@ -435,7 +450,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         DownstreamConfig::Gitlab {
             hostname,
             insecure,
-            gitlab_private_token,
+            private_token,
             username,
         } => {
             // Get the hostname (and optional port) of the downstream mirror host
@@ -449,7 +464,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 let env_gitlab_private_token = std::env::var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
                 if let Some(token) = env_gitlab_private_token {
                     TokenSource::Token(token)
-                } else if let Some(t) = gitlab_private_token {
+                } else if let Some(t) = private_token {
                     t.clone()
                 } else {
                     panic!("No gitlab private token supplied though env or config")
@@ -474,6 +489,36 @@ async fn main() -> Result<(), Box<dyn Error>> {
             let u = UrlBuilder::default().base_dir(base_dir.to_str().unwrap());
 
             (d, u)
+        }
+        #[cfg(feature = "github")]
+        DownstreamConfig::GitHub {
+            username,
+            private_token,
+            private_repo,
+        } => {
+            // Prefer env private token to explicitly set one
+            let env_github_private_token = std::env::var("LORRY_GITHUB_PRIVATE_TOKEN").ok();
+            let final_private_token = if let Some(token) = env_github_private_token {
+                TokenSource::Token(token)
+            } else if let Some(t) = private_token {
+                t.clone()
+            } else {
+                panic!("No github private token supplied though env or config")
+            };
+
+            let downstream = downstream::github::GitHubDownstream {
+                private_downstream: private_repo,
+                user_name: username.clone(),
+                token_source: final_private_token.clone(),
+            };
+
+            let url_builder: UrlBuilder = UrlBuilder::default()
+                .hostname(downstream::github::BASE_URL)
+                .username(Some(username))
+                .insecure(insecure)
+                .private_token(Some(final_private_token));
+
+            (Downstream::GitHub(downstream), url_builder)
         }
     };
 

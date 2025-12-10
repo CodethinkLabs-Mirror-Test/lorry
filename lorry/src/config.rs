@@ -106,7 +106,20 @@ pub enum Downstream {
         insecure: bool,
         #[serde(flatten)]
         #[serde(deserialize_with = "de_token")]
-        gitlab_private_token: Option<TokenSource>,
+        private_token: Option<TokenSource>,
+    },
+
+    #[cfg(feature = "github")]
+    /// GitHub downstream host
+    #[serde(rename = "github")]
+    GitHub {
+        username: String,
+        #[serde(flatten)]
+        #[serde(deserialize_with = "de_token")]
+        private_token: Option<TokenSource>,
+
+        #[serde(rename = "private-repo")]
+        private_repo: Option<bool>,
     },
     /// Local downstream host
     Local {
@@ -530,6 +543,7 @@ pub struct Configuration {
     /// e.g. `127.0.0.1:9999`
     pub hostname: Option<String>,
 
+    #[serde(default = "default_downstream")]
     pub downstream: Downstream,
 
     /// Visibility of Git repository
@@ -663,6 +677,15 @@ fn httpv1() -> HttpVersion {
     HttpVersion::V1
 }
 
+fn default_downstream() -> Downstream {
+    Downstream::Gitlab {
+        hostname: String::from("localhost"),
+        username: None,
+        insecure: Downstream::insecure(),
+        private_token: None,
+    }
+}
+
 /// Validate logging
 ///
 /// Logging is required before the raw_config is validated so it is
@@ -697,6 +720,11 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             match &cfg.downstream {
                 Downstream::Gitlab { hostname, .. } => {
                     smtp_config.base_url = Some(format!("http://{hostname}"))
+                }
+                #[cfg(feature = "github")]
+                Downstream::GitHub { .. } => {
+                    smtp_config.base_url =
+                        Some(format!("http://{}", crate::downstream::github::BASE_URL))
                 }
                 Downstream::Local { base_dir: _ } => {
                     smtp_config.base_url = Some(format!("http://127.0.0.1:{0}", cfg.port))
@@ -757,6 +785,8 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             }
         }
         Downstream::Local { .. } => {}
+        #[cfg(feature = "github")]
+        Downstream::GitHub { .. } => {}
     };
 
     Ok(cfg)
@@ -773,7 +803,7 @@ fn deprecations(cfg: &mut Configuration) -> Result<(), Error> {
             hostname,
             username,
             insecure,
-            gitlab_private_token,
+            private_token,
         } => Downstream::Gitlab {
             hostname: {
                 if let Some(hostname) = &cfg.hostname {
@@ -799,7 +829,7 @@ fn deprecations(cfg: &mut Configuration) -> Result<(), Error> {
                     *insecure
                 }
             },
-            gitlab_private_token: {
+            private_token: {
                 if let Some(gitlab_private_token) = &cfg.gitlab_private_token {
                     tracing::warn!("gitlab-private-token is deprecated, use downstream instead");
                     Some(TokenSource::Token(gitlab_private_token.to_owned()))
@@ -811,9 +841,31 @@ fn deprecations(cfg: &mut Configuration) -> Result<(), Error> {
                         gitlab_private_token_file,
                     )?))
                 } else {
-                    gitlab_private_token.to_owned()
+                    private_token.to_owned()
                 }
             },
+        },
+
+        #[cfg(feature = "github")]
+        Downstream::GitHub {
+            username,
+            private_token,
+            private_repo,
+        } => Downstream::GitHub {
+            username: {
+                if let Some(dep_username) = &cfg.username {
+                    tracing::warn!("username is deprecated, use downstream instead");
+                    dep_username.to_string()
+                } else {
+                    username.to_owned()
+                }
+            },
+            private_token: {
+                // TODO Prefer env github private token
+                // TODO obsolute path, if a file
+                private_token.to_owned()
+            },
+            private_repo: *private_repo,
         },
         Downstream::Local { base_dir } => {
             // deprecated local downstream checks
@@ -978,17 +1030,20 @@ mod tests {
                 hostname,
                 username,
                 insecure,
-                gitlab_private_token,
+                private_token,
             } => {
                 assert_eq!(hostname, "http://localhost:9999");
                 assert!(!insecure);
                 assert_eq!(username, Some("oauth2".to_string()));
                 assert_eq!(
-                    gitlab_private_token,
+                    private_token,
                     Some(TokenSource::Token("super-secret-token".to_string()))
                 );
             }
             Downstream::Local { .. } => panic!("Wrong downstream"),
+
+            #[cfg(feature = "github")]
+            Downstream::GitHub { .. } => panic!("Wrong downstream"),
         }
     }
 

@@ -104,10 +104,10 @@ impl UrlBuilder {
 
     /// Build an HTTP Url
     fn build_http(&self, token: &str, hostname: &str) -> Result<Url, Error> {
-        tracing::debug!("UrlBuilder is using HTTP");
         let mut url = Url::parse(&format!(
             "{}://{}",
             if self.insecure.is_some_and(|enabled| enabled) {
+                tracing::debug!("UrlBuilder is using HTTP");
                 "http"
             } else {
                 "https"
