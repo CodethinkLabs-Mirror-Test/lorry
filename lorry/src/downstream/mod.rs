@@ -12,9 +12,6 @@ use local::PrepareLocalRepoError;
 /// Metadata about the mirrored repo. Should be reasonably lowest common denominator
 #[derive(Debug, Clone)]
 pub struct RepoMetadata {
-    /// The branch to use as the default branch of the repo
-    pub head: Option<String>,
-
     /// Repo description to display to viewers
     pub description: Option<String>,
 }

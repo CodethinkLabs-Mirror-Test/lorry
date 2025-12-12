@@ -38,11 +38,10 @@ mod types {
     pub struct Project {
         pub id: u64,
         pub description: Option<String>,
+        #[serde(default)]
+        #[allow(unused)]
         pub default_branch: Option<String>,
     }
-
-    #[derive(Deserialize)]
-    pub struct RepoBranch {}
 }
 
 /// Errors that can arise when trying to prepare a downstream GitLab repo
@@ -206,62 +205,6 @@ impl GitLabDownstream {
         }
     }
 
-    /// Create new branch on Gitlab project
-    async fn create_branch(
-        &self,
-        repo_path: &comms::LorryPath,
-        new_head: &str,
-        gitlab_instance: &AsyncGitlab,
-    ) -> Result<(), PrepareRepoError> {
-        match gitlab::api::projects::repository::branches::CreateBranch::builder()
-            .project(repo_path)
-            .branch(new_head)
-            .build()
-            .report(format!("building createbranch {repo_path}:{new_head}"))
-        {
-            Ok(q) => {
-                let _branch: Option<types::RepoBranch> = q
-                    .query_async(gitlab_instance)
-                    .await
-                    .report(format!("running createbranch {repo_path}:{new_head}"))
-                    .ok();
-            }
-            Err(e) => tracing::warn!(
-                "Failed to create query to create a branch for {}: {e}",
-                repo_path
-            ),
-        };
-        Ok(())
-    }
-
-    /// Edit project and set default branch
-    async fn edit_project(
-        &self,
-        repo_path: &comms::LorryPath,
-        new_head: String,
-        gitlab_instance: &AsyncGitlab,
-    ) -> Result<(), PrepareRepoError> {
-        match gitlab::api::projects::EditProject::builder()
-            .project(repo_path)
-            .default_branch(&new_head)
-            .build()
-            .report(format!("building editproject {repo_path}:{new_head}"))
-        {
-            Ok(q) => {
-                let _proj: Option<types::Project> = q
-                    .query_async(gitlab_instance)
-                    .await
-                    .report(format!("running editproject {repo_path}:{new_head}"))
-                    .ok();
-            }
-            Err(e) => tracing::warn!(
-                "Failed to create query to set default branch for {}: {e}",
-                repo_path
-            ),
-        };
-        Ok(())
-    }
-
     /// Finalise creating project
     async fn create_project(
         &self,
@@ -293,14 +236,6 @@ impl GitLabDownstream {
                         .visibility(self.downstream_visibility)
                         .namespace_id(namespace_id);
                     b.path(*(path_components.last().unwrap()));
-
-                    // TODO perhaps supply worker::DEFAULT_BRANCH_NAME if metadata.head is None? But that would not line up with the upstream...
-                    if let Some(head) = metadata.head {
-                        // Create the branch before we set it as default, or we'll get an error
-                        self.create_branch(repo_path, &head, gitlab_instance)
-                            .await?;
-                        b.default_branch(head);
-                    }
 
                     metadata
                         .description
@@ -371,32 +306,7 @@ impl GitLabDownstream {
                     self.update_description(repo_path, &metadata, &gitlab_instance)
                         .await?;
                 }
-
-                // Set if default branch exists
-                if project.default_branch.is_some() {
-                    if metadata.head != project.default_branch && metadata.head.is_some() {
-                        let new_head = metadata.head.unwrap();
-                        // Create the branch in case it does not already exist
-                        self.create_branch(repo_path, &new_head, &gitlab_instance)
-                            .await?;
-
-                        // Edit existing project
-                        self.edit_project(repo_path, new_head, &gitlab_instance)
-                            .await?;
-                        Ok(())
-                    } else {
-                        // Either the downstream and upstream default branches
-                        // agree, which is good - or, the upstream default
-                        // branch is not set.
-                        // TODO: Seriously what would that case mean? Is it even possible?
-                        Ok(())
-                    }
-                } else {
-                    // The downstream has no default branch. That's OK, this means we
-                    // haven't pulled from upstream yet. Once we do we'll get a default branch.
-                    // return OK on the basis that we're about to pull to the downstream,
-                    Ok(())
-                }
+                Ok(())
             }
 
             Err(e) => {
@@ -576,7 +486,6 @@ mod tests {
             .prepare_repo(
                 &comms::LorryPath::new(String::from("/fuu/bar")),
                 downstream::RepoMetadata {
-                    head: Some(String::from("main")),
                     description: Some(String::from("some really great repo")),
                 },
                 false,
@@ -621,13 +530,6 @@ mod tests {
             .create_async()
             .await;
 
-        let branch_create_main = server
-            .mock("POST", "/api/v4/projects/fuu%2Fbar/repository/branches?")
-            .with_status(200)
-            .with_body(r#"{"branch": "main"}"#)
-            .create_async()
-            .await;
-
         let project_create = server
             .mock("POST", "/api/v4/projects?")
             .with_status(200)
@@ -653,7 +555,6 @@ mod tests {
             .prepare_repo(
                 &comms::LorryPath::new(String::from("fuu/bar")),
                 downstream::RepoMetadata {
-                    head: Some(String::from("main")),
                     description: Some(String::from("some really great repo")),
                 },
                 false,
@@ -665,7 +566,6 @@ mod tests {
         project.assert();
         group_get.assert();
         group_create.assert();
-        branch_create_main.assert();
         project_create.assert();
         project_edit.assert();
     }
@@ -709,16 +609,6 @@ mod tests {
             .create_async()
             .await;
 
-        let branch_create_main = server
-            .mock(
-                "POST",
-                "/api/v4/projects/alice%2Fbob%2Ffuu/repository/branches?",
-            )
-            .with_status(200)
-            .with_body(r#"{"branch": "main"}"#)
-            .create_async()
-            .await;
-
         let project_create = server
             .mock("POST", "/api/v4/projects?")
             .with_status(200)
@@ -744,7 +634,6 @@ mod tests {
             .prepare_repo(
                 &comms::LorryPath::new(String::from("alice/bob/fuu")),
                 downstream::RepoMetadata {
-                    head: Some(String::from("main")),
                     description: Some(String::from("some really great repo")),
                 },
                 false,
@@ -757,7 +646,6 @@ mod tests {
         group_get_alice.assert();
         group_get_alice_bob.assert();
         group_create.assert();
-        branch_create_main.assert();
         project_create.assert();
         project_edit.assert();
     }

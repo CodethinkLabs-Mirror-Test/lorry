@@ -152,7 +152,6 @@ impl JobAllocator for DBJobAllocator {
                 .prepare_repo(
                     &lorry.path,
                     downstream::RepoMetadata {
-                        head: None,
                         description: Some(format!("Mirror: {}", lorry.name)),
                     },
                     matches!(lorry.spec, workerlib::LorrySpec::RawFiles(_)),
