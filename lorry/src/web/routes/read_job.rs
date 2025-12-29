@@ -63,7 +63,7 @@ pub(crate) async fn handle_get_job_by_id(
         exit_code: job.exit_code,
         started: job.started,
         ended: job.ended,
-        path: job.path.clone(),
+        path: job.path.into(),
         status: job.status,
         stylesheet: include_str!("../../../assets/pico.min.css"),
         logo: include_str!("../../../assets/codethink-logo.svg"),

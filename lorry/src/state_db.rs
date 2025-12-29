@@ -43,6 +43,8 @@ pub mod models {
     use std::time::{SystemTime, UNIX_EPOCH};
     use workerlib::{PushRefs, RefStatus};
 
+    use crate::comms::LorryPath;
+
     /// Wrapper for time since unix epoch
     pub struct UnixTime(pub i64);
 
@@ -217,7 +219,7 @@ pub mod models {
     #[derive(Debug, Clone)]
     pub struct Job {
         pub id: i64,
-        pub path: String,
+        pub path: LorryPath,
         pub started: i64,
         pub ended: Option<i64>,
         pub exit_code: Option<i64>,
@@ -230,7 +232,7 @@ pub mod models {
     #[derive(Debug, Clone)]
     #[allow(dead_code)]
     pub struct Lorry {
-        pub path: String, // LorryPath?
+        pub path: LorryPath,
         pub interval: i64,
         pub timeout: i64,
         pub status: Status,
@@ -285,7 +287,7 @@ pub async fn init_and_migrate(db_url: &str) -> Result<(), sqlx::Error> {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LorryEntry {
-    pub path: comms::LorryPath, // Possibly same as name
+    pub path: LorryPath, // Possibly same as name
     pub name: String,
     pub spec: workerlib::LorrySpec,
 
@@ -387,7 +389,7 @@ OFFSET ?
             offset
         )
         .map(|l| models::Lorry {
-            path: l.path,
+            path: LorryPath::new(l.path),
             interval: l.interval,
             timeout: l.lorry_timeout,
             last_run: l.last_run,
@@ -454,7 +456,7 @@ OFFSET ?
         )
         .map(|r| models::Job {
             id: r.id,
-            path: r.path,
+            path: LorryPath::new(r.path),
             started: r.started,
             ended: r.ended,
             exit_code: r.exit,
@@ -514,7 +516,7 @@ OFFSET ?
             offset
         )
         .map(|l| models::Lorry {
-            path: l.path,
+            path: LorryPath::new(l.path),
             interval: l.interval,
             timeout: l.lorry_timeout,
             last_run: l.last_run,
@@ -596,7 +598,7 @@ ORDER BY (max(last_run.ended, last_attempted) + interval)"
                     .next()
                     .unwrap(); // Lorry entry should only ever hold ONE lorry spec
             LorryEntry {
-                path: comms::LorryPath::new(l.path),
+                path: LorryPath::new(l.path),
                 name,
                 spec,
                 running_job: l.running_job,
@@ -651,7 +653,7 @@ ORDER BY
 "#,
         )
         .map(|l| models::Lorry {
-            path: l.path,
+            path: LorryPath::new(l.path),
             interval: l.interval,
             timeout: l.lorry_timeout,
             last_run: l.last_run,
@@ -804,7 +806,7 @@ LIMIT 1
                     .next()
                     .unwrap(); // Lorry entry should only ever hold ONE lorry spec
             let ret = LorryEntry {
-                path: comms::LorryPath::new(l.path),
+                path: LorryPath::new(l.path),
                 name,
                 spec,
                 running_job: l.running_job,
@@ -987,7 +989,7 @@ GROUP BY jobs.id
         .map(|r| {
             Some(models::Job {
                 id: r.id,
-                path: r.path,
+                path: LorryPath::new(r.path),
                 started: r.started,
                 ended: r.ended,
                 exit_code: r.exit,
@@ -1002,7 +1004,7 @@ GROUP BY jobs.id
     /// Toggle the priority column on the given lorry so that it will
     pub(crate) async fn toggle_priority_run(
         &self,
-        path: &comms::LorryPath,
+        path: &LorryPath,
         state: bool,
     ) -> Result<(), sqlx::Error> {
         sqlx::query!(
