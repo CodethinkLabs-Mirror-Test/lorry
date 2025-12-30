@@ -681,13 +681,7 @@ pub fn validate_logging(mut cfg: Configuration) -> Result<Configuration, Error> 
 ///
 /// Tokens specified in Lorry's environment are prioritised over tokens
 /// specified in the configuration.
-#[allow(deprecated)]
 pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
-    // Set the absolute path to the credentials file
-    if let Some(credential_configuration) = cfg.git_credentials_file {
-        cfg.git_credentials_file = Some(std::path::absolute(credential_configuration.as_path())?);
-    }
-
     if let Some(smtp_config) = cfg.smtp.as_mut() {
         if smtp_config.username.is_some() {
             if let Ok(env_password) = std::env::var("LORRY_SMTP_PASSWORD") {
@@ -742,8 +736,39 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         },
     )?;
 
-    // Populate downstream enum with deprecated fields
-    cfg.downstream = match cfg.downstream {
+    deprecations(&mut cfg)?;
+
+    // Read from path first, otherwise take it from the working directory
+    if let Some(program) = get_program(cfg.git_config.askpass_program.as_path()) {
+        cfg.git_config.askpass_program = program
+    } else {
+        cfg.git_config.askpass_program =
+            std::path::absolute(cfg.git_config.askpass_program.as_path())?;
+    }
+
+    // Resolve the absolute path of the global git config file
+    cfg.git_config.path = std::path::absolute(cfg.git_config.path.as_path())?;
+    // downstream enum token checks
+    match &cfg.downstream {
+        Downstream::Gitlab { username, .. } => {
+            // You cannot specify a private token without a username
+            if username.is_none() {
+                return Err(Error::RequiredValue("username".to_string()));
+            }
+        }
+        Downstream::Local { .. } => {}
+    };
+
+    Ok(cfg)
+}
+#[allow(deprecated)]
+fn deprecations(cfg: &mut Configuration) -> Result<(), Error> {
+    // Set the absolute path to the credentials file
+    if let Some(credential_configuration) = &cfg.git_credentials_file {
+        cfg.git_credentials_file = Some(std::path::absolute(credential_configuration.as_path())?);
+    }
+
+    cfg.downstream = match &cfg.downstream {
         Downstream::Gitlab {
             hostname,
             username,
@@ -771,7 +796,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                     tracing::warn!("insecure is deprecated, use downstream instead");
                     insecure
                 } else {
-                    insecure
+                    *insecure
                 }
             },
             gitlab_private_token: {
@@ -813,28 +838,15 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             }
         }
     };
-
-    // deprecated GitConfig checks
     if let Some(askpass_program) = &cfg.askpass_program {
         tracing::warn!("askpass-program is deprecated, use git-config instead");
         cfg.git_config.askpass_program = askpass_program.to_path_buf();
-    }
-
-    // Read from path first, otherwise take it from the working directory
-    if let Some(program) = get_program(cfg.git_config.askpass_program.as_path()) {
-        cfg.git_config.askpass_program = program
-    } else {
-        cfg.git_config.askpass_program =
-            std::path::absolute(cfg.git_config.askpass_program.as_path())?;
     }
 
     if let Some(git_config_path) = &cfg.git_config_path {
         tracing::warn!("git-config-path is deprecated, use git-config instead");
         cfg.git_config.path = git_config_path.to_path_buf();
     }
-
-    // Resolve the absolute path of the global git config file
-    cfg.git_config.path = std::path::absolute(cfg.git_config.path.as_path())?;
 
     if let Some(git_credentials_file) = &cfg.git_credentials_file {
         tracing::warn!("git-credentials-file is deprecated, use git-config instead");
@@ -846,18 +858,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         cfg.git_config.email = email.to_string();
     }
 
-    // downstream enum token checks
-    match &cfg.downstream {
-        Downstream::Gitlab { username, .. } => {
-            // You cannot specify a private token without a username
-            if username.is_none() {
-                return Err(Error::RequiredValue("username".to_string()));
-            }
-        }
-        Downstream::Local { .. } => {}
-    };
-
-    Ok(cfg)
+    Ok(())
 }
 
 fn deserialize_raw(input: &str) -> Result<Configuration, Error> {
