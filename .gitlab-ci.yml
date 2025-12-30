@@ -85,9 +85,9 @@ cargo-test:
 cargo-build:
   stage: test
   image: $CI_IMAGE
-  before_script:
-    - "$(hermes shell)"
-    - hermes serve --daemonize --remote
+  # before_script:
+  #   - "$(hermes shell)"
+  #   - hermes serve --daemonize --remote
   script:
     - cargo build --release
   needs: ["cargo-test"]
