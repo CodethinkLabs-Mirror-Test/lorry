@@ -674,8 +674,10 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     }
 
     if let Some(smtp_config) = cfg.smtp.as_mut() {
-        if smtp_config.username.is_some() && smtp_config.password.is_none() {
-            smtp_config.password = var("LORRY_SMTP_PASSWORD").ok();
+        if smtp_config.username.is_some() {
+            if let Ok(env_password) = var("LORRY_SMTP_PASSWORD") {
+                smtp_config.password = Some(env_password);
+            }
         }
         if smtp_config.username.is_some() && smtp_config.password.is_none() {
             return Err(Error::RequiredValue(
@@ -702,26 +704,23 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                 branch: _,
                 connection_timeout: _,
                 ref mut confgit_token,
-                confgit_token_file,
+                ..
             } => {
-                if confgit_token.is_none() && confgit_token_file.is_none() {
-                    let env_name = if idx == 0 {
-                        String::from("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN")
-                    } else {
-                        format!("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN_{idx}")
-                    };
-                    match std::env::var(&env_name) {
-                        Ok(token) => {
-                            *confgit_token = Some(token);
-                            Ok(())
-                        }
-                        Err(_) => {
-                            // Assume confgit source is public, continue on.
-                            Ok(())
-                        }
-                    }
+                let env_name = if idx == 0 {
+                    String::from("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN")
                 } else {
-                    Ok(())
+                    format!("LORRY_GITLAB_PRIVATE_CONFGIT_TOKEN_{idx}")
+                };
+
+                match std::env::var(&env_name) {
+                    Ok(token) => {
+                        *confgit_token = Some(token);
+                        Ok(())
+                    }
+                    Err(_) => {
+                        // Assume confgit source is public or has been supplied by config, continue on.
+                        Ok(())
+                    }
                 }
             }
             _ => Ok::<(), Error>(()),
