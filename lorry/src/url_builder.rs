@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use url::Url;
 use workerlib::redact;
 
+use crate::config::TokenSource;
+
 /// URLBuilder Errors
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -20,19 +22,18 @@ pub enum Error {
 /// Prioritises private token over token file.
 #[derive(Clone, Debug, Default)]
 pub struct TokenBuilder {
-    private_token: Option<String>,
-    token_file: Option<PathBuf>,
+    private_token: Option<TokenSource>,
 }
 
 impl TokenBuilder {
     fn build(&self) -> Result<Option<String>, Error> {
-        if let Some(private_token) = &self.private_token {
-            Ok(Some(private_token.clone()))
-        } else if let Some(private_token_path) = &self.token_file {
-            let contents = std::fs::read_to_string(private_token_path)?;
-            Ok(Some(contents.trim().to_string()))
-        } else {
-            Ok(None)
+        match &self.private_token {
+            Some(TokenSource::Token(t)) => Ok(Some(t.to_string())),
+            Some(TokenSource::File(f)) => {
+                let contents = std::fs::read_to_string(std::path::absolute(f)?.canonicalize()?)?;
+                Ok(Some(contents.trim().to_string()))
+            }
+            None => Ok(None), // TODO WTF? Why not return an error??
         }
     }
 }
@@ -83,15 +84,9 @@ impl UrlBuilder {
         self
     }
 
-    /// Gitlab private token
-    pub fn private_token(mut self, private_token: Option<String>) -> Self {
+    /// Gitlab private token, whether from file or a literal
+    pub fn private_token(mut self, private_token: Option<TokenSource>) -> Self {
         self.token_builder.private_token = private_token;
-        self
-    }
-
-    /// Gitlab token from a token file
-    pub fn token_file(mut self, token_file: Option<PathBuf>) -> Self {
-        self.token_builder.token_file = token_file;
         self
     }
 
@@ -207,7 +202,7 @@ mod tests {
     fn url_builder_token() {
         let mut builder = UrlBuilder::default()
             .hostname("localhost")
-            .private_token(Some("super-secret-token".to_string()))
+            .private_token(Some(TokenSource::Token("super-secret-token".to_string())))
             .port(Some(8080));
         let target = builder.build("rsc/hello").unwrap();
         assert!(
@@ -248,7 +243,7 @@ mod tests {
         let builder = UrlBuilder::default()
             .hostname("localhost")
             .insecure(true)
-            .token_file(Some(tempfile_path))
+            .private_token(Some(TokenSource::File(tempfile_path)))
             .port(Some(8080));
         let target = builder.build("rsc/hello").unwrap();
         assert!(target.to_string() == "http://oauth2:token@localhost:8080/rsc/hello.git");

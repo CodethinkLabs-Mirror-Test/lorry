@@ -3,6 +3,7 @@
 //!
 
 use crate::comms;
+use crate::config::TokenSource;
 use crate::downstream;
 use downstream::Visibility;
 use futures::StreamExt;
@@ -19,7 +20,6 @@ use gitlab::api::AsyncQuery;
 use gitlab::AsyncGitlab;
 use gitlab::GitlabError;
 use gitlab::RestError;
-use std::path::PathBuf;
 use tokio::fs;
 use types::Group;
 use url::Url;
@@ -100,12 +100,6 @@ where
     }
 }
 
-#[derive(Debug, Clone)]
-pub enum TokenSource {
-    Token(String),
-    Path(PathBuf),
-}
-
 /// Information about the downstream GitLab
 #[derive(Clone, Debug)]
 pub struct GitLabDownstream {
@@ -120,20 +114,13 @@ impl GitLabDownstream {
     pub fn new(
         hostname: Url,
         downstream_visibility: Visibility,
-        private_token: Option<String>,
-        token_file: Option<PathBuf>,
+        private_token: TokenSource,
         insecure: bool,
     ) -> Self {
         Self {
             downstream_visibility: downstream_visibility.into(),
             git_url: hostname,
-            token_source: if let Some(t) = private_token {
-                TokenSource::Token(t)
-            } else if let Some(f) = token_file {
-                TokenSource::Path(f)
-            } else {
-                panic!("No token source given")
-            },
+            token_source: private_token,
             insecure,
         }
     }
@@ -142,7 +129,7 @@ impl GitLabDownstream {
     async fn get_current_client(&self) -> Result<AsyncGitlab, PrepareRepoError> {
         let token = match &self.token_source {
             TokenSource::Token(t) => t.to_owned(),
-            TokenSource::Path(p) => fs::read_to_string(p)
+            TokenSource::File(p) => fs::read_to_string(p)
                 .await
                 .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?
                 .trim()

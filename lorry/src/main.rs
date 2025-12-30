@@ -91,7 +91,7 @@ mod validator;
 mod web;
 mod worker;
 
-use crate::config::make_workspace_name;
+use crate::config::{make_workspace_name, TokenSource};
 use crate::executor::DefaultExecutor;
 use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::read_config::DBConfigReader;
@@ -235,7 +235,6 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                 branch,
                 connection_timeout,
                 confgit_token,
-                confgit_token_file,
             } => {
                 let hostname = url.host_str().unwrap();
                 let mut confgit_username = None;
@@ -243,13 +242,13 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                 let workspace =
                     Workspace::new(config.working_area.as_path(), &make_workspace_name(url));
                 workspace.init_if_missing(false, false)?;
-                let mut private_token = confgit_token;
-                let mut token_file = confgit_token_file;
+                let mut private_token = confgit_token
+                    .as_ref()
+                    .map(|c| std::convert::Into::<TokenSource>::into(c.clone()));
 
                 match &config.downstream {
                     DownstreamConfig::Gitlab {
                         gitlab_private_token,
-                        gitlab_private_token_file,
                         insecure,
                         username,
                         ..
@@ -257,10 +256,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                         // Look for confgit specific token then fall back to
                         // general private token if unspecified
                         if private_token.is_none() {
-                            private_token = gitlab_private_token;
-                        }
-                        if token_file.is_none() {
-                            token_file = gitlab_private_token_file;
+                            private_token = gitlab_private_token.clone();
                         }
                         confgit_username = username.clone();
                         confgit_insecure = *insecure;
@@ -276,8 +272,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                         .username(confgit_username)
                         .port(url.port())
                         .insecure(confgit_insecure)
-                        .private_token(private_token.clone())
-                        .token_file(token_file.clone()),
+                        .private_token(private_token.clone()),
                     global_git_config: config.git_config.path.clone(),
                     branch_name: branch.to_string(),
                     connection_timeout: (*connection_timeout).into(),
@@ -441,7 +436,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             hostname,
             insecure,
             gitlab_private_token,
-            gitlab_private_token_file,
             ..
         } => {
             // Get the hostname (and optional port) of the downstream mirror host
@@ -449,11 +443,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 Ok(hostname) => hostname,
                 Err(err) => panic!("failed to load controller config:\n{err}"),
             };
+
+            let private_token = {
+                // Prefer env gitlab private token to explicitly set one
+                let env_gitlab_private_token = std::env::var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
+                if let Some(token) = env_gitlab_private_token {
+                    TokenSource::Token(token)
+                } else if let Some(t) = gitlab_private_token {
+                    t.clone()
+                } else {
+                    panic!("No gitlab private token supplied though env or config")
+                }
+            };
             Downstream::GitLab(GitLabDownstream::new(
                 hostname,
                 config.visibility,
-                gitlab_private_token.clone(),
-                gitlab_private_token_file.clone(),
+                private_token,
                 *insecure,
             ))
         }
@@ -530,13 +535,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 username,
                 insecure,
                 gitlab_private_token,
-                gitlab_private_token_file,
             } => UrlBuilder::default()
                 .hostname(&hostname)
                 .username(username)
                 .insecure(insecure)
-                .private_token(gitlab_private_token)
-                .token_file(gitlab_private_token_file),
+                .private_token(gitlab_private_token),
             DownstreamConfig::Local { base_dir } => {
                 UrlBuilder::default().base_dir(base_dir.to_str().unwrap())
             }
