@@ -18,7 +18,7 @@ supported container platform for running Lorry.
 This example uses Gitlab which is the primary [software forge](https://en.wikipedia.org/wiki/Forge_(software)) supported by Lorry.
 
 ```sh
-# In a seperate terminal pane you can launch Gitlab. This will take a few minutes.
+# In a separate terminal pane you can launch Gitlab. This will take a few minutes.
 scripts/run_gitlab.sh
 
 # Request an authentication token from Gitlab. Note that you need to wait about
@@ -36,7 +36,7 @@ Once GitLab is running it will be available at  [http://localhost:9999](http://l
 
 ## Writing Documentation
 
-Documentation is managaed with [mdbook](https://rust-lang.github.io/mdBook/).
+Documentation is managed with [mdbook](https://rust-lang.github.io/mdBook/).
 
 Ensure you have that installed and then run `scripts/gen_book.sh` to launch the
 server. Documentation content is located under `docs/content/`.
@@ -49,7 +49,7 @@ documentation can be found [here](/api/workerlib/index.html).
 
 ## Development Containers
 
-Lorry uses several containers during it's CI process. To update the version
+Lorry uses several containers during its CI process. To update the version
 of Rust for example that is used to compile Lorry you should modify the
 appropriate variable in `scripts/setup_build_containers.sh` and then execute
 that script (assuming you have appropriate permissions to access Lorry's
@@ -77,14 +77,14 @@ git tag
 git push --tags
 ```
 
-CI will automatically pickup the tag and a new version of the Lorry contrainer
+CI will automatically pickup the tag and a new version of the Lorry container
 should be available in several minutes in the container registry.
 
 ## Running e2e tests
 
-The lorry repository contains e2e tests. They run on ever merge request, commit to default branch and release in CI.
+The lorry repository contains e2e tests. They run on every merge request, commit to default branch and release in CI.
 
-To run the locally ensure that your repository is clean, there are no residual `.gitlab-container`, `lorry/db` or `lorry/workd` directories and no container named `lorry-gitlab-integration-test` is running in podman.
+To run them locally ensure that your repository is clean, there are no residual `.gitlab-container`, `lorry/db` or `lorry/workd` directories and no container named `lorry-gitlab-integration-test` is running in podman.
 
 To run e2e tests, simply run
 
@@ -92,4 +92,4 @@ To run e2e tests, simply run
 ./scripts/run_e2e.sh
 ```
 
-This will deploy gitlab using podman, run request a token from gitlab, run the tests and remove the gitlab container.
+This will deploy gitlab using podman, request a token from gitlab, run the tests and remove the gitlab container.

@@ -8,7 +8,7 @@ contents of each configured mirror and raw file remote.
 
 ### Runtime Dependencies
 
-Note that only the Git binary need to be installed on your system, the other
+Note that only the Git binary needs to be installed on your system, the other
 components are embedded in Lorry's crate dependencies.
 
 | Dependency                         | Description
@@ -29,9 +29,9 @@ Currently lorry is packaged using an out of tree flake, hosted in [this](https:/
 
 ### Other Operating Systems
 
-If you're Linux distribution doesn't have a system package please consider
+If your Linux distribution doesn't have a system package please consider
 creating one, merge requests are most welcome in this regard. Please open up
-an issue to track your distributions progress 
+an issue to track your distribution's progress 
 [here](https://gitlab.com/CodethinkLabs/lorry/lorry2/-/issues/).
 
 ## From Source

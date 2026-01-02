@@ -22,22 +22,22 @@ options have changed. You may also need to change/drop certain mirror files them
 
 3. Convert mirror files to be lorry2 compatible by running:
 
-  * The `git` type is supported as the same usage
-  * The `raw-file` type is supported as the same usage
+  * The `git` type is supported for the same usage
+  * The `raw-file` type is supported for the same usage
   * The `tarball` type is no longer supported, so repos with `type: tarball` need to be dropped.
   * Mercurial upstream is no longer supported so you may need to drop mirrors with
-    `type: hg` or find a `git` host of them.
+    `type: hg` or find a `git` host for them.
   * Bazaar upstream is no longer supported so you may need to drop mirrors with
-    `type: bzr` or find a `git` host of them.
+    `type: bzr` or find a `git` host for them.
   * Subversion upstream is no longer supported so you may need to drop mirrors with
-    `type: svn` or find a `git` host of them.
+    `type: svn` or find a `git` host for them.
   * CVS upstream is no longer supported so you may need to drop mirrors with
-    `type: cvs` or find a `git` host of them.
+    `type: cvs` or find a `git` host for them.
   * ZIP upstream is no longer supported so you may need to drop mirrors with `type: zip`
   * GZIP upstream is no longer supported so you may need to drop mirrors with `type: gzip`
 
 For `type: tarball`, `type: zip` and `type: gzip`, it might be possible
-to use `type: raw-file` instead for these purpose. But bear in mind that
+to use `type: raw-file` instead for these purposes. But bear in mind that
 `type: tarball`, `type: zip` and `type: gzip` used to first expand the
 compressed file and then commit the extracted content while `raw-file` just
 simply pushes the compressed file.

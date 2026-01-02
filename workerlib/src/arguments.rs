@@ -24,7 +24,7 @@ pub struct Arguments {
 
     /// Number of threads to use for cloning.
     ///
-    /// This setting only effects the operation when using the git binary
+    /// This setting only affects the operation when using the git binary
     pub pack_threads: Option<usize>,
 
     /// Path to the global git configuration for use with git commands, must

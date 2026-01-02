@@ -36,7 +36,7 @@ url = "http://localhost:9999/root/mirror-cfg-2"
 In the example above the last configuration `mirror-cfg-2` will take precedence
 if there are duplicate lorries in both repositories. For example if
 `mirror-cfg-1` contains a configuration for `lorry/example/mirror` and
-`mirror-cfg-2` also contains configuration for `lorry/example/mirror` then the
+`mirror-cfg-2` also contains a configuration for `lorry/example/mirror`, then the
 last configuration will be used.
 
 #### Credentials
@@ -68,7 +68,7 @@ operations onto each available thread the server has configured. By default
 the server will spawn as many clone operations as it has cores available which
 is a reasonable default. Note that when using the Git binary for fetch and push
 operations that it has its own concept of concurrency. If 8 threads are 
-available on a Lorry host it is recommend to configure the git binary to use
+available on a Lorry host it is recommended to configure the git binary to use
 only a single thread.
 
 For example:
@@ -188,11 +188,11 @@ askpass-program = "./contrib/lorry-askpass"
 # An optional path to the gitconfig configuration file to use during commands
 # where Lorry shells out to the git binary such as fetch operations when
 # engine = GitBinary. Lorry will dynamically modify this file changing settings
-# that are required for it's normal operation but will not clobber it.
+# that are required for its normal operation but will not clobber it.
 # config-path = "/etc/lorry/.gitconfig"
 # A path to the git [credential file](https://git-scm.com/docs/git-credential-store)
 # that stores passwords in plaintext. This defaults to not having a credential helper
-# Example of use GitLab access token through https without additional settings:
+# Example of using GitLab access token through https without additional settings:
 # https://oauth2:glpat-<CHANGE_TO_PAT>@<HOST_NAME>
 # credentials-file = "./.gitcredentials"
 
@@ -278,7 +278,7 @@ insecure-http = true
 engine = "GitBinary"
 
 # The number of threads to use for cloning remote repositories. NOTE that this
-# settings only effects cloning when the GitBinary is in use. Libgit2 does not
+# settings only affect cloning when the GitBinary is in use. Libgit2 does not
 # support multi-threaded operations. Due to Lorry being multi-threaded "1" is
 # typically a good setting here because several concurrent clone operations
 # can degrade performance considerably.
@@ -302,7 +302,7 @@ n-threads = 1
 # # SMTP Password, if not specified LORRY_SMTP_PASSWORD will be loaded from the
 # # environment of the Lorry process.
 # # password = "supersecure11!"
-# # Base URL used to construct links to a Lorry instance which might be runnning
+# # Base URL used to construct links to a Lorry instance which might be running
 # # from behind a reverse proxy. E.g.
 # # https://lorry.production.example.com/jobs/<jobid>
 # # If not specified it will default to:
@@ -331,7 +331,7 @@ n-threads = 1
 
 # Mirror Configuration
 
-The mirror configuration is where the link between upstream repositories and downstream mirrors are defined. There are
+The mirror configuration is where the link between upstream repositories and downstream mirrors is defined. There are
 some basic requirements for this:
 
 * Must be a git repository

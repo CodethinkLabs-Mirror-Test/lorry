@@ -7,7 +7,7 @@ executable for benchmarking.
 ## Running `git-server`
 
 By default `git-server` will serve any bare repositories found in a directory
-called `repos`. You can start the server with it's default settings:
+called `repos`. You can start the server with its default settings:
 
 ```sh
 # With default settings

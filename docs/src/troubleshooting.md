@@ -86,8 +86,8 @@ updates.
 Stop the Lorry process and delete the mirrored repository from your downstream
 and then delete the working directory as described in Step 5.
 
-Start Lorry again and monitor it's logs to confirm the subsequent clone and
-initialization was successful.
+Start Lorry again and monitor its logs to confirm the subsequent clone and
+initialization were successful.
 
 ## List-lorries Endpoint Analysis Tool
 

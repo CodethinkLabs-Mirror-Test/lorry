@@ -232,7 +232,7 @@ pub struct Clone {
     /// the native git binary. Each option has different performance and
     /// security implications.
     pub engine: CloneEngine,
-    /// Number of threads to use for cloning, this setting only effects
+    /// Number of threads to use for cloning, this setting only affects
     /// the operation when using the git binary
     pub n_threads: usize,
 }
