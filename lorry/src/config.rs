@@ -84,6 +84,18 @@ impl From<ConfgitTokenSource> for TokenSource {
     }
 }
 
+impl TokenSource {
+    // Get the actual token this `TokenSource` represents.
+    pub async fn extract_async(self) -> Result<String, tokio::io::Error> {
+        match self {
+            TokenSource::Token(t) => Ok(t),
+            TokenSource::File(p) => tokio::fs::read_to_string(p)
+                .await
+                .map(|s| s.trim().to_owned()),
+        }
+    }
+}
+
 /// Configuration for a Lorry downstream host
 ///
 /// Note that we currently support Gitlab and local downstreams only.

@@ -1,6 +1,5 @@
 use octocrab::Octocrab;
 use serde::Serialize;
-use tokio::fs;
 use url::Url;
 
 use crate::{comms::LorryPath, config::TokenSource, downstream};
@@ -83,15 +82,12 @@ impl GitHubDownstream {
     }
 
     async fn get_current_client(&self) -> Result<Octocrab, PrepareRepoError> {
-        // TODO the same logic exists in gitlab.rs it should probably be a method on TokenSource.
-        let token = match &self.token_source {
-            TokenSource::Token(t) => t.to_owned(),
-            TokenSource::File(p) => fs::read_to_string(p)
-                .await
-                .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?
-                .trim()
-                .to_string(),
-        };
+        let token = self
+            .token_source
+            .clone()
+            .extract_async()
+            .await
+            .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?;
 
         // TODO timeouts and retry can be set up here, with the correct crate features
         Octocrab::builder()

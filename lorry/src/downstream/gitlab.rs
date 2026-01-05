@@ -20,7 +20,6 @@ use gitlab::api::AsyncQuery;
 use gitlab::AsyncGitlab;
 use gitlab::GitlabError;
 use gitlab::RestError;
-use tokio::fs;
 use types::Group;
 use url::Url;
 
@@ -127,14 +126,13 @@ impl GitLabDownstream {
 
     /// Creates a new gitlab API client
     async fn get_current_client(&self) -> Result<AsyncGitlab, PrepareRepoError> {
-        let token = match &self.token_source {
-            TokenSource::Token(t) => t.to_owned(),
-            TokenSource::File(p) => fs::read_to_string(p)
-                .await
-                .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?
-                .trim()
-                .to_string(),
-        };
+        let token = self
+            .token_source
+            .clone()
+            .extract_async()
+            .await
+            .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?;
+
         if self.insecure {
             tracing::debug!("url: {}", self.git_url.authority());
             Ok(gitlab::GitlabBuilder::new(self.git_url.authority(), token)
