@@ -8,12 +8,17 @@ use std::sync::OnceLock;
 
 fn get_expressions() -> &'static Vec<Regex> {
     static EXPRESSIONS: OnceLock<Vec<Regex>> = OnceLock::new();
-    // List of token patterns referenced from https://docs.gitlab.com/18.7/security/tokens/#token-prefixes
     EXPRESSIONS.get_or_init(|| {
-        vec![Regex::new(
-            r##"gl(pat|oas|dt|rt|rtr|cbt|ptt|ft|imt|agent|wt|soat|ffct)-[0-9a-zA-Z\-_]*"##,
-        )
-        .unwrap()]
+        vec![
+            // List of token patterns referenced from https://docs.gitlab.com/18.7/security/tokens/#token-prefixes
+            Regex::new(
+                r##"gl(pat|oas|dt|rt|rtr|cbt|ptt|ft|imt|agent|wt|soat|ffct)-[0-9a-zA-Z\-_]*"##,
+            )
+            .unwrap(),
+            // List of token patterns referenced from
+            // https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats
+            Regex::new(r##"g(hp|ithub_pat|ho|hu|hs|hr)_[0-9a-zA-Z\-_]*"##).unwrap(),
+        ]
     })
 }
 
