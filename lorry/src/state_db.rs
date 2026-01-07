@@ -672,45 +672,6 @@ ORDER BY
             e
         })
     }
-    // NOTE the use of nullability
-    // [overrides](https://docs.rs/sqlx/latest/sqlx/macro.query.html#overrides-cheatsheet)
-    /// Get the latest [models::Job]
-    #[tracing::instrument(skip_all)]
-    pub async fn get_latest_job(&self, path: &str) -> Result<models::Job, sqlx::Error> {
-        sqlx::query!(
-            r#"
-SELECT 
-    jobs.id AS "id!: i64", 
-    jobs.path, 
-    jobs.started, 
-    jobs.ended, 
-    jobs.exit, 
-    jobs.status,
-    jobs.output,
-    jobs.kind,
-    COUNT(warnings.id) as "warnings: i64"
-FROM jobs LEFT JOIN warnings on jobs.id = warnings.job_id
-WHERE path = ? 
-GROUP BY jobs.id
-ORDER BY jobs.id 
-DESC LIMIT 1
-"#,
-            path
-        )
-        .fetch_one(&self.0)
-        .await
-        .map(|r| models::Job {
-            id: r.id,
-            path: r.path.clone(),
-            started: r.started,
-            exit_code: r.exit,
-            ended: r.ended,
-            output: r.output.clone(),
-            warnings: r.warnings.unwrap_or(0),
-            status: models::JobStatus::from(r.status),
-            kind: models::JobKind::from(r.kind),
-        })
-    }
 
     /// Get a jobs refs by its ID from the DB
     #[tracing::instrument(skip_all)]

@@ -27,7 +27,6 @@ impl LocalDownstream {
         metadata: crate::downstream::RepoMetadata,
     ) -> Result<(), PrepareLocalRepoError> {
         LocalRepositoryBuilder::new(&self.base_dir)
-            .head(metadata.head)
             .description(metadata.description)
             .build(&repo_path.to_string())
             .map_err(|e| PrepareLocalRepoError::InitalizeRepo(e.to_string()))?;
