@@ -8,7 +8,13 @@ use std::sync::OnceLock;
 
 fn get_expressions() -> &'static Vec<Regex> {
     static EXPRESSIONS: OnceLock<Vec<Regex>> = OnceLock::new();
-    EXPRESSIONS.get_or_init(|| vec![Regex::new(r##"glpat-[0-9a-zA-Z\-_]*"##).unwrap()])
+    // List of token patterns referenced from https://docs.gitlab.com/18.7/security/tokens/#token-prefixes
+    EXPRESSIONS.get_or_init(|| {
+        vec![Regex::new(
+            r##"gl(pat|oas|dt|rt|rtr|cbt|ptt|ft|imt|agent|wt|soat|ffct)-[0-9a-zA-Z\-_]*"##,
+        )
+        .unwrap()]
+    })
 }
 
 /// Removes any known sensitive strings from the input and replaces them
