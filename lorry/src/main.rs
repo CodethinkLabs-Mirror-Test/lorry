@@ -431,15 +431,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
     tracing::info!("Database initialized");
 
     // Initialize downstream
-    let downstream = match &config.downstream {
+    let (downstream, url_builder) = match config.downstream {
         DownstreamConfig::Gitlab {
             hostname,
             insecure,
             gitlab_private_token,
-            ..
+            username,
         } => {
             // Get the hostname (and optional port) of the downstream mirror host
-            let hostname = match parse_hostname(hostname, *insecure) {
+            let host_url = match parse_hostname(&hostname, insecure) {
                 Ok(hostname) => hostname,
                 Err(err) => panic!("failed to load controller config:\n{err}"),
             };
@@ -455,16 +455,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     panic!("No gitlab private token supplied though env or config")
                 }
             };
-            Downstream::GitLab(GitLabDownstream::new(
-                hostname,
-                config.visibility,
-                private_token,
-                *insecure,
-            ))
+            let downstream =
+                GitLabDownstream::new(host_url, config.visibility, private_token.clone(), insecure);
+
+            let url = UrlBuilder::default()
+                .hostname(&hostname)
+                .username(username)
+                .insecure(insecure)
+                .private_token(Some(private_token));
+
+            (Downstream::GitLab(downstream), url)
         }
-        DownstreamConfig::Local { base_dir } => Downstream::Local(LocalDownstream {
-            base_dir: base_dir.into(),
-        }),
+        DownstreamConfig::Local { base_dir } => {
+            let d = Downstream::Local(LocalDownstream {
+                base_dir: base_dir.clone(),
+            });
+
+            let u = UrlBuilder::default().base_dir(base_dir.to_str().unwrap());
+
+            (d, u)
+        }
     };
 
     // Lookup the hostname of this system
@@ -529,21 +539,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             tracing::info!("Launching standalone multi-threaded worker");
         };
 
-        let url_builder = match config.downstream {
-            DownstreamConfig::Gitlab {
-                hostname,
-                username,
-                insecure,
-                gitlab_private_token,
-            } => UrlBuilder::default()
-                .hostname(&hostname)
-                .username(username)
-                .insecure(insecure)
-                .private_token(gitlab_private_token),
-            DownstreamConfig::Local { base_dir } => {
-                UrlBuilder::default().base_dir(base_dir.to_str().unwrap())
-            }
-        };
         // Build the scheduler
         let scheduler = scheduler::SchedulerBuilder::default()
             .url_builder(url_builder)
