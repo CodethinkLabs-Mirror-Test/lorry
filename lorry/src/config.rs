@@ -113,6 +113,8 @@ pub enum Downstream {
     /// GitHub downstream host
     #[serde(rename = "github")]
     GitHub {
+        /// The username of the bot account. currently, all mirrors will be
+        /// placed in the personal namespace.
         username: String,
         #[serde(flatten)]
         #[serde(deserialize_with = "de_token")]

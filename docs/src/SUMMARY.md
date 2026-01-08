@@ -12,4 +12,5 @@ repository which will be periodically updated.
 - [Development](./development.md)
 - [Troubleshooting](./troubleshooting.md)
 - [Migrate From Lorry 1](./lorry-1-migration.md)
+- [Mirroring to GitHub](./github.md)
 - [License](./license.md)

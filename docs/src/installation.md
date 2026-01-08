@@ -63,4 +63,12 @@ target/release/lorry --help
 ```
 
 From this point you can modify the lorry.example.toml file to your liking
-pointing it at your gitlab instance.
+pointing it at your gitlab instance
+
+### Feature Flags
+
+Since you probably only intend to mirror to one downstream, `lorry` feature-gates
+downstream implementations. If you want to [mirror to GitHub](github.md), you will have to enable
+the `github` feature flag when compiling.
+
+Currently, the Gitlab downstream is compiled in by default and cannot be disabled.

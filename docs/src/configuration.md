@@ -1,20 +1,25 @@
 # Server Configuration
 
 Server configuration is specified by a TOML file from the file system. It can
-be specified via `lorry --config <PATH>`. 
+be specified via `lorry --config <PATH>`.
 
 ## Private Token
 
-The private token used for basic authentication in Git pushes can be specified
-either in the configuration file as `gitlab-private-token = gplat-ABC` or as an
-environment variable by setting `LORRY_GITLAB_PRIVATE_TOKEN=gplat-ABC`. If both
+The private token used for basic authentication in Git pushes and forge API
+calls can be specified either in the configuration file as `private-token =
+gplat-ABC` under the `downstream` stanza, or as an environment variable. If both
 the configuration file and environment are set the environment variable will
-take preference.
+take preference. In addition, one can use the `private-token-file` option to
+specify a filepath from which to read a token.
+
+The name of the overriding environment variable depends on what downstream you are
+mirroring to. If you are mirroring to a Gitlab instance, it is called `LORRY_GITLAB_PRIVATE_TOKEN`,
+while if you are mirroring to GitHub, it is called `LORRY_GITHUB_PRIVATE_TOKEN`.
 
 ### Configuration Sources
 
 Lorry supports loading mirror configuration from one or more sources. A
-configuration source may be either a directory on disk or a remote Git 
+configuration source may be either a directory on disk or a remote Git
 repository. Below is an example of loading two sources from different
 Git repositories.
 
@@ -81,8 +86,9 @@ The table below describes features available to each Lorry Downstream type:
 
 | Downstream | Git                  | Raw Files  | Remote Confgit      | SMTP                  |
 |------------|----------------------|------------|---------------------|-----------------------|
-| Local      | ✅                   | ❌         | ✅ Secure HTTP only | ✅                    | 
-| Gitlab     | ✅ LFS unsupported   | ✅         | ✅                  | ✅                    | 
+| Local      | ✅                   | ❌         | ✅ Secure HTTP only | ✅                    |
+| Gitlab     | ✅ LFS unsupported   | ✅         | ✅                  | ✅                    |
+| GitHub     | ✅ LFS unsupported   | ❌ (untested) | ✅               | ❌ (untested)         |
 
 Downstream settings are configurable from the lorry controller.
 
@@ -100,6 +106,15 @@ hostname = "127.0.0.1:9999"
 insecure-http = true
 private-token = "GPLAT..."
 private-token-file = ".token"
+```
+
+```toml - GitHub
+[downstream]
+kind = "gitlab"
+username = "my_bot"
+private-token = "GPLAT..."
+private-token-file = ".token"
+private = false
 ```
 
 ## Annotated Example
