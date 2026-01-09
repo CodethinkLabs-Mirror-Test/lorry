@@ -29,10 +29,11 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
-sqlx = { version = "0.8.5", features = [
+sqlx = { version = "0.8.6", default-features = false, features = [
     "runtime-tokio-native-tls",
     "sqlite",
     "macros",
+    "migrate"
 ] }
 workerlib = { path = "../workerlib" }
 gitlab = "0.1801.0"
