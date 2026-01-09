@@ -2,6 +2,8 @@
 //! Manage GitLab downstreams.
 //!
 
+use std::ops::Deref;
+
 use crate::comms;
 use crate::config::TokenSource;
 use crate::downstream;
@@ -434,6 +436,22 @@ impl GitLabDownstream {
             .await?
             .id;
         Ok(id)
+    }
+}
+
+impl From<Visibility> for gitlab::api::common::VisibilityLevel {
+    fn from(value: Visibility) -> Self {
+        match value {
+            Visibility::Public => gitlab::api::common::VisibilityLevel::Public,
+            Visibility::Internal => gitlab::api::common::VisibilityLevel::Internal,
+            Visibility::Private => gitlab::api::common::VisibilityLevel::Private,
+        }
+    }
+}
+
+impl<'a> From<&'a comms::LorryPath> for gitlab::api::common::NameOrId<'a> {
+    fn from(value: &'a comms::LorryPath) -> Self {
+        value.deref().into()
     }
 }
 

@@ -90,13 +90,3 @@ pub enum Visibility {
     #[serde(rename = "private")]
     Private,
 }
-
-impl From<Visibility> for ::gitlab::api::common::VisibilityLevel {
-    fn from(value: Visibility) -> Self {
-        match value {
-            Visibility::Public => ::gitlab::api::common::VisibilityLevel::Public,
-            Visibility::Internal => ::gitlab::api::common::VisibilityLevel::Internal,
-            Visibility::Private => ::gitlab::api::common::VisibilityLevel::Private,
-        }
-    }
-}

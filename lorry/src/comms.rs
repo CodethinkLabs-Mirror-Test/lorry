@@ -83,12 +83,6 @@ impl LorryPath {
     }
 }
 
-impl<'a> From<&'a LorryPath> for gitlab::api::common::NameOrId<'a> {
-    fn from(value: &'a LorryPath) -> Self {
-        value.0.as_str().into()
-    }
-}
-
 impl Deref for LorryPath {
     type Target = str;
 
