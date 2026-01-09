@@ -57,6 +57,7 @@ use config::{
     load_raw, Downstream as DownstreamConfig, DEFAULT_ALERT_THRESHOLD, DEFAULT_INSECURE_HTTP,
 };
 use config::{verify_cfg, Configuration};
+#[cfg(feature = "gitlab")]
 use downstream::gitlab::GitLabDownstream;
 use downstream::local::LocalDownstream;
 use downstream::Downstream;
@@ -247,6 +248,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                     .map(|c| std::convert::Into::<TokenSource>::into(c.clone()));
 
                 match &config.downstream {
+                    #[cfg(feature = "gitlab")]
                     DownstreamConfig::Gitlab {
                         private_token: gitlab_private_token,
                         insecure,
@@ -425,11 +427,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // Gitlab insecure is defaulted to false to be safe despite no calls being
     // made to gitlab for a local downstream
-    let insecure = if let DownstreamConfig::Gitlab { insecure, .. } = config.downstream {
-        insecure
+    let insecure = DEFAULT_INSECURE_HTTP;
+    #[cfg(feature = "gitlab")]
+    let insecure = if let DownstreamConfig::Gitlab {
+        insecure: actual_insecure,
+        ..
+    } = config.downstream
+    {
+        actual_insecure
     } else {
-        DEFAULT_INSECURE_HTTP
+        insecure
     };
+
     // Initialize the global git config
     workerlib::git_config::Config(config.git_config.path.clone()).setup(
         (&config.git_config.username, &config.git_config.email),
@@ -447,6 +456,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // Initialize downstream
     let (downstream, url_builder) = match config.downstream {
+        #[cfg(feature = "gitlab")]
         DownstreamConfig::Gitlab {
             hostname,
             insecure,

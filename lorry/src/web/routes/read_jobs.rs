@@ -41,6 +41,7 @@ pub(crate) async fn handle_get_job_by_name(
     // downstream URL so we can only do our best here.
     let downstream_url = match jobs.last() {
         Some(last_job) => match state.app_settings.downstream {
+            #[cfg(feature = "gitlab")]
             crate::downstream::Downstream::GitLab(git_lab_downstream) => {
                 git_lab_downstream.git_url.join(&last_job.path).ok()
             }

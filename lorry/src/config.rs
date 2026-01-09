@@ -128,6 +128,7 @@ impl TokenSource {
 #[serde(tag = "kind")]
 #[serde(rename_all = "kebab-case")]
 pub enum Downstream {
+    #[cfg(feature = "gitlab")]
     /// Gitlab downstream host
     Gitlab {
         hostname: String,
@@ -751,6 +752,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         };
         if smtp_config.base_url.is_none() {
             match &cfg.downstream {
+                #[cfg(feature = "gitlab")]
                 Downstream::Gitlab { hostname, .. } => {
                     smtp_config.base_url = Some(format!("http://{hostname}"))
                 }
@@ -811,6 +813,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     cfg.git_config.path = std::path::absolute(cfg.git_config.path.as_path())?;
     // downstream enum token checks
     match &cfg.downstream {
+        #[cfg(feature = "gitlab")]
         Downstream::Gitlab { username, .. } => {
             // You cannot specify a private token without a username
             if username.is_none() {
@@ -832,6 +835,7 @@ fn deprecations(cfg: &mut Configuration) -> Result<(), Error> {
     }
 
     cfg.downstream = match &cfg.downstream {
+        #[cfg(feature = "gitlab")]
         Downstream::Gitlab {
             hostname,
             username,
@@ -1059,6 +1063,7 @@ mod tests {
         assert_eq!(config.logging.level, Level::DEBUG);
         assert_eq!(config.http_version, HttpVersion::V1);
         match config.downstream {
+            #[cfg(feature = "gitlab")]
             Downstream::Gitlab {
                 hostname,
                 username,

@@ -4,6 +4,7 @@
 //!
 #[cfg(feature = "github")]
 pub mod github;
+#[cfg(feature = "gitlab")]
 pub mod gitlab;
 pub mod local;
 
@@ -24,6 +25,7 @@ pub struct RepoMetadata {
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub enum Downstream {
+    #[cfg(feature = "gitlab")]
     /// Prepare a Gitlab downstream repository
     GitLab(gitlab::GitLabDownstream),
 
@@ -38,6 +40,7 @@ pub enum Downstream {
 /// Error when preparing a repository
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum DownstreamError {
+    #[cfg(feature = "gitlab")]
     #[error("Failure preparing Gitlab repo: {0}")]
     PrepareGitlabRepo(#[from] gitlab::PrepareRepoError),
 
@@ -58,6 +61,7 @@ impl Downstream {
         is_raw_file_mirror: bool,
     ) -> Result<(), DownstreamError> {
         match self {
+            #[cfg(feature = "gitlab")]
             Downstream::GitLab(g) => {
                 g.prepare_repo(repo_path, metadata, is_raw_file_mirror)
                     .await?

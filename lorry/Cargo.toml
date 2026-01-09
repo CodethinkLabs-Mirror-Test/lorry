@@ -9,6 +9,7 @@ edition = "2021"
 name = "lorry"
 
 [features]
+gitlab = ["dep:gitlab"]
 github = ["dep:octocrab"]
 
 [dependencies]
@@ -33,9 +34,10 @@ sqlx = { version = "0.8.5", features = [
     "runtime-tokio-native-tls",
     "sqlite",
     "macros",
+    "migrate",
 ] }
 workerlib = { path = "../workerlib" }
-gitlab = "0.1801.0"
+gitlab = { version = "0.1801.0", optional = true }
 iso8601 = { version = "0.6.1", features = ["serde"] }
 toml = "0.8.20"
 prometheus-client = "0.23.1"
