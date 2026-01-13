@@ -58,6 +58,25 @@ where
     Ok(TokenSource::deserialize(d).ok())
 }
 
+// Gets around the orphan rule so we can implement `prefer` on Option<TokenSource>
+pub(crate) trait Prefer {
+    fn prefer(self, env_var: &str) -> Result<TokenSource, ()>;
+}
+
+impl Prefer for Option<TokenSource> {
+    /// Prefer an environment variable to the value in this TokenSource, if any.
+    fn prefer(self, env_var: &str) -> Result<TokenSource, ()> {
+        let env_private_token = std::env::var(env_var).ok();
+        if let Some(token) = env_private_token {
+            Ok(TokenSource::Token(token))
+        } else if let Some(t) = self {
+            Ok(t)
+        } else {
+            Err(())
+        }
+    }
+}
+
 // Exists to allow for the slightly different names used in confgit
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub enum ConfgitTokenSource {

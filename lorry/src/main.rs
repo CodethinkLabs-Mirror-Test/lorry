@@ -91,7 +91,7 @@ mod validator;
 mod web;
 mod worker;
 
-use crate::config::{make_workspace_name, TokenSource};
+use crate::config::{make_workspace_name, Prefer, TokenSource};
 use crate::executor::DefaultExecutor;
 use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::read_config::DBConfigReader;
@@ -459,17 +459,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 Err(err) => panic!("failed to load controller config:\n{err}"),
             };
 
-            let private_token = {
-                // Prefer env gitlab private token to explicitly set one
-                let env_gitlab_private_token = std::env::var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
-                if let Some(token) = env_gitlab_private_token {
-                    TokenSource::Token(token)
-                } else if let Some(t) = private_token {
-                    t.clone()
-                } else {
-                    panic!("No gitlab private token supplied though env or config")
-                }
-            };
+            let private_token = private_token
+                .prefer("LORRY_GITLAB_PRIVATE_TOKEN")
+                .expect("No gitlab private token supplied though env or config");
+
             let downstream =
                 GitLabDownstream::new(host_url, config.visibility, private_token.clone(), insecure);
 
@@ -496,27 +489,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
             private_token,
             private_repo,
         } => {
-            // Prefer env private token to explicitly set one
-            let env_github_private_token = std::env::var("LORRY_GITHUB_PRIVATE_TOKEN").ok();
-            let final_private_token = if let Some(token) = env_github_private_token {
-                TokenSource::Token(token)
-            } else if let Some(t) = private_token {
-                t.clone()
-            } else {
-                panic!("No github private token supplied though env or config")
-            };
+            let private_token = private_token
+                .prefer("LORRY_GITHUB_PRIVATE_TOKEN")
+                .expect("No github private token supplied though env or config");
 
             let downstream = downstream::github::GitHubDownstream {
                 private_downstream: private_repo,
                 user_name: username.clone(),
-                token_source: final_private_token.clone(),
+                token_source: private_token.clone(),
             };
 
             let url_builder: UrlBuilder = UrlBuilder::default()
                 .hostname(downstream::github::BASE_URL)
                 .username(Some(username))
                 .insecure(insecure)
-                .private_token(Some(final_private_token));
+                .private_token(Some(private_token));
 
             (Downstream::GitHub(downstream), url_builder)
         }
