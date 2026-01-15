@@ -25,7 +25,7 @@ pub(crate) enum JobGivingError {
     #[error("Database error occured for lorry {1} while issuing a job: {0}")]
     DBOperationErrorDuringIssue(sqlx::Error, comms::LorryPath),
 
-    #[error("Failed to prepare downstream repo")]
+    #[error("Failed to prepare downstream repo for {1}: {0}")]
     PreparingDownstreamError(DownstreamError, comms::LorryPath),
 }
 

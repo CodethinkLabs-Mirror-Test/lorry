@@ -7,12 +7,10 @@ use iso8601::{duration, Duration};
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use serde::Deserialize;
 use serde_with::{serde_as, DisplayFromStr};
-use std::env::var;
 use std::fmt;
 use std::fs::read_to_string;
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
-use std::thread::available_parallelism;
 use thiserror::Error;
 use toml::de::Error as SerializationError;
 use tracing::Level;
@@ -44,6 +42,79 @@ pub enum Error {
     ConflictingValue(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub enum TokenSource {
+    #[serde(rename = "private-token")]
+    Token(String),
+    #[serde(rename = "private-token-file")]
+    File(PathBuf),
+}
+
+fn de_token<'de, D>(d: D) -> Result<Option<TokenSource>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    // if we failed to find any of the variants, then none were set, so return None
+    Ok(TokenSource::deserialize(d).ok())
+}
+
+// Gets around the orphan rule so we can implement `prefer` on Option<TokenSource>
+pub(crate) trait Prefer {
+    fn prefer(self, env_var: &str) -> Result<TokenSource, ()>;
+}
+
+impl Prefer for Option<TokenSource> {
+    /// Prefer an environment variable to the value in this TokenSource, if any.
+    fn prefer(self, env_var: &str) -> Result<TokenSource, ()> {
+        let env_private_token = std::env::var(env_var).ok();
+        if let Some(token) = env_private_token {
+            Ok(TokenSource::Token(token))
+        } else if let Some(t) = self {
+            Ok(t)
+        } else {
+            Err(())
+        }
+    }
+}
+
+// Exists to allow for the slightly different names used in confgit
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub enum ConfgitTokenSource {
+    #[serde(rename = "confgit-token")]
+    Token(String),
+    #[serde(rename = "confgit-token-file")]
+    File(PathBuf),
+}
+
+fn de_confgit_token<'de, D>(d: D) -> Result<Option<ConfgitTokenSource>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    // if we failed to find any of the variants, then none were set, so return None
+    Ok(ConfgitTokenSource::deserialize(d).ok())
+}
+
+impl From<ConfgitTokenSource> for TokenSource {
+    fn from(value: ConfgitTokenSource) -> Self {
+        match value {
+            ConfgitTokenSource::Token(t) => TokenSource::Token(t),
+            ConfgitTokenSource::File(path_buf) => TokenSource::File(path_buf),
+        }
+    }
+}
+
+impl TokenSource {
+    // Get the actual token this `TokenSource` represents.
+    pub async fn extract_async(self) -> Result<String, tokio::io::Error> {
+        match self {
+            TokenSource::Token(t) => Ok(t),
+            TokenSource::File(p) => tokio::fs::read_to_string(p)
+                .await
+                .map(|s| s.trim().to_owned()),
+        }
+    }
+}
+
 /// Configuration for a Lorry downstream host
 ///
 /// Note that we currently support Gitlab and local downstreams only.
@@ -64,10 +135,24 @@ pub enum Downstream {
         #[serde(rename = "insecure-http")]
         #[serde(default = "Downstream::insecure")]
         insecure: bool,
-        #[serde(rename = "private-token")]
-        gitlab_private_token: Option<String>,
-        #[serde(rename = "private-token-file")]
-        gitlab_private_token_file: Option<PathBuf>,
+        #[serde(flatten)]
+        #[serde(deserialize_with = "de_token")]
+        private_token: Option<TokenSource>,
+    },
+
+    #[cfg(feature = "github")]
+    /// GitHub downstream host
+    #[serde(rename = "github")]
+    GitHub {
+        /// The username of the bot account. currently, all mirrors will be
+        /// placed in the personal namespace.
+        username: String,
+        #[serde(flatten)]
+        #[serde(deserialize_with = "de_token")]
+        private_token: Option<TokenSource>,
+
+        #[serde(rename = "private-repo")]
+        private_repo: Option<bool>,
     },
     /// Local downstream host
     Local {
@@ -83,17 +168,6 @@ impl Downstream {
     }
 }
 
-impl Default for Downstream {
-    fn default() -> Self {
-        Self::Gitlab {
-            hostname: String::from("localhost"),
-            username: None,
-            insecure: Downstream::insecure(),
-            gitlab_private_token: None,
-            gitlab_private_token_file: None,
-        }
-    }
-}
 /// Mechanism to use for cloning, fetching and remote connections
 ///
 /// # Configuration
@@ -341,13 +415,12 @@ pub enum ConfigSource {
         #[serde(default = "ConfigSource::branch")]
         branch: String,
         /// The timeout period Lorry will attempt to connect to a remote
-        #[serde(rename = "connection-timeout")]
         #[serde(default = "ConfigSource::connection_timeout")]
         connection_timeout: Duration,
-        #[serde(rename = "confgit-token")]
-        confgit_token: Option<String>,
-        #[serde(rename = "confgit-token-file")]
-        confgit_token_file: Option<PathBuf>,
+
+        #[serde(flatten)]
+        #[serde(deserialize_with = "de_confgit_token")]
+        confgit_token: Option<ConfgitTokenSource>,
     },
 }
 
@@ -449,7 +522,7 @@ impl Default for GitConfig {
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[serde(default)]
+#[allow(dead_code)]
 pub struct Configuration {
     /// Local directory populated with configuration files. This will be
     /// populated when the `/read_config` endpoint is called. Initially, this
@@ -475,6 +548,7 @@ pub struct Configuration {
     ///
     /// Note, Lorry reads the confgit immediately at startup, regardless of the
     /// value set here.
+    #[serde(default = "duration_2_mins")]
     pub configuration_update_period: Duration,
 
     #[deprecated]
@@ -492,6 +566,7 @@ pub struct Configuration {
     pub log_level: Option<Level>,
 
     /// Settings for Lorry diagnostics
+    #[serde(default)]
     pub logging: Logging,
     /// Port to listen on for incoming HTTP connections
     pub port: u16,
@@ -501,9 +576,11 @@ pub struct Configuration {
     /// e.g. `127.0.0.1:9999`
     pub hostname: Option<String>,
 
+    #[serde(default = "default_downstream")]
     pub downstream: Downstream,
 
     /// Visibility of Git repository
+    #[serde(default)]
     pub visibility: Visibility,
 
     #[deprecated]
@@ -538,6 +615,7 @@ pub struct Configuration {
 
     /// Number of workers to spawn that a responsible for cloning repositories
     /// defaults to the number of CPUs that are available on your system.
+    #[serde(default = "n_threads_default")]
     pub n_threads: usize,
 
     #[deprecated]
@@ -551,12 +629,15 @@ pub struct Configuration {
     pub maximum_redirects: Option<u32>,
 
     /// Path to where Lorry's workspace is on disk
+    #[serde(default = "workd")]
     pub working_area: PathBuf,
 
     /// Clone/fetch/remote related options.
+    #[serde(default)]
     pub clone: Clone,
 
     /// Configure the user in automated commit messages
+    #[serde(default)]
     pub git_config: GitConfig,
 
     /// Configure the git commit email
@@ -582,6 +663,7 @@ pub struct Configuration {
     /// Metrics are exposed via prometheus to based on this value so that
     /// "mirror owners" can be alerted when failures or miss-configurations
     /// occur in mirrors that they are responsible for.
+    #[serde(default = "namespace_depth_default")]
     pub namespace_depth: usize,
 
     #[deprecated]
@@ -599,6 +681,7 @@ pub struct Configuration {
     pub alert_groups: Option<Vec<AlertGroup>>,
 
     /// Version of HTTP used for git binary operations.
+    #[serde(default = "httpv1")]
     pub http_version: HttpVersion,
 
     /// Source to load Lorry configuration from, either a directory or a git
@@ -607,44 +690,32 @@ pub struct Configuration {
     pub config_source: Vec<ConfigSource>,
 }
 
-impl Default for Configuration {
-    #[allow(deprecated)]
-    fn default() -> Self {
-        Configuration {
-            config_source: Vec::default(),
-            configuration_directory: None,
-            confgit_url: None,
-            confgit_branch: None,
-            configuration_update_period: duration("PT2M").unwrap(),
-            state_db: String::from("db"),
-            log_level: None,
-            logging: Logging::default(),
-            git_config: GitConfig::default(),
-            email: None,
-            downstream: Downstream::default(),
-            hostname: None,
-            username: None,
-            port: 3000,
-            insecure: None,
-            gitlab_private_token: None,
-            gitlab_private_token_file: None,
-            visibility: Visibility::default(),
-            gitlab_private_confgit_token: None,
-            gitlab_private_confgit_token_file: None,
-            n_threads: available_parallelism().unwrap().get(),
-            maximum_redirects: None,
-            working_area: PathBuf::from("workd"),
-            clone: Clone::default(),
-            git_config_path: None,
-            git_credentials_file: None,
-            askpass_program: None,
-            sha256sums_required: None,
-            namespace_depth: 4,
-            confgit_connection_timeout_secs: None,
-            smtp: None,
-            alert_groups: None,
-            http_version: HttpVersion::V1,
-        }
+fn duration_2_mins() -> Duration {
+    duration("PT2M").unwrap()
+}
+
+fn n_threads_default() -> usize {
+    std::thread::available_parallelism().unwrap().get()
+}
+
+fn workd() -> PathBuf {
+    PathBuf::from("workd")
+}
+
+fn namespace_depth_default() -> usize {
+    4
+}
+
+fn httpv1() -> HttpVersion {
+    HttpVersion::V1
+}
+
+fn default_downstream() -> Downstream {
+    Downstream::Gitlab {
+        hostname: String::from("localhost"),
+        username: None,
+        insecure: Downstream::insecure(),
+        private_token: None,
     }
 }
 
@@ -666,16 +737,10 @@ pub fn validate_logging(mut cfg: Configuration) -> Result<Configuration, Error> 
 ///
 /// Tokens specified in Lorry's environment are prioritised over tokens
 /// specified in the configuration.
-#[allow(deprecated)]
 pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
-    // Set the absolute path to the credentials file
-    if let Some(credential_configuration) = cfg.git_credentials_file {
-        cfg.git_credentials_file = Some(std::path::absolute(credential_configuration.as_path())?);
-    }
-
     if let Some(smtp_config) = cfg.smtp.as_mut() {
         if smtp_config.username.is_some() {
-            if let Ok(env_password) = var("LORRY_SMTP_PASSWORD") {
+            if let Ok(env_password) = std::env::var("LORRY_SMTP_PASSWORD") {
                 smtp_config.password = Some(env_password);
             }
         }
@@ -688,6 +753,11 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             match &cfg.downstream {
                 Downstream::Gitlab { hostname, .. } => {
                     smtp_config.base_url = Some(format!("http://{hostname}"))
+                }
+                #[cfg(feature = "github")]
+                Downstream::GitHub { .. } => {
+                    smtp_config.base_url =
+                        Some(format!("http://{}", crate::downstream::github::BASE_URL))
                 }
                 Downstream::Local { base_dir: _ } => {
                     smtp_config.base_url = Some(format!("http://127.0.0.1:{0}", cfg.port))
@@ -714,7 +784,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
 
                 match std::env::var(&env_name) {
                     Ok(token) => {
-                        *confgit_token = Some(token);
+                        *confgit_token = Some(ConfgitTokenSource::Token(token));
                         Ok(())
                     }
                     Err(_) => {
@@ -727,21 +797,53 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         },
     )?;
 
-    // Populate downstream enum with deprecated fields
-    cfg.downstream = match cfg.downstream {
+    deprecations(&mut cfg)?;
+
+    // Read from path first, otherwise take it from the working directory
+    if let Some(program) = get_program(cfg.git_config.askpass_program.as_path()) {
+        cfg.git_config.askpass_program = program
+    } else {
+        cfg.git_config.askpass_program =
+            std::path::absolute(cfg.git_config.askpass_program.as_path())?;
+    }
+
+    // Resolve the absolute path of the global git config file
+    cfg.git_config.path = std::path::absolute(cfg.git_config.path.as_path())?;
+    // downstream enum token checks
+    match &cfg.downstream {
+        Downstream::Gitlab { username, .. } => {
+            // You cannot specify a private token without a username
+            if username.is_none() {
+                return Err(Error::RequiredValue("username".to_string()));
+            }
+        }
+        Downstream::Local { .. } => {}
+        #[cfg(feature = "github")]
+        Downstream::GitHub { .. } => {}
+    };
+
+    Ok(cfg)
+}
+#[allow(deprecated)]
+fn deprecations(cfg: &mut Configuration) -> Result<(), Error> {
+    // Set the absolute path to the credentials file
+    if let Some(credential_configuration) = &cfg.git_credentials_file {
+        cfg.git_credentials_file = Some(std::path::absolute(credential_configuration.as_path())?);
+    }
+
+    cfg.downstream = match &cfg.downstream {
         Downstream::Gitlab {
             hostname,
             username,
             insecure,
-            gitlab_private_token,
-            gitlab_private_token_file,
+            private_token,
         } => Downstream::Gitlab {
             hostname: {
                 if let Some(hostname) = &cfg.hostname {
                     tracing::warn!("hostname is deprecated, use downstream instead");
                     hostname.to_string()
                 } else {
-                    hostname
+                    hostname.to_string()
                 }
             },
             username: {
@@ -749,7 +851,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                     tracing::warn!("username is deprecated, use downstream instead");
                     Some(username.to_string())
                 } else {
-                    username
+                    username.to_owned()
                 }
             },
             insecure: {
@@ -757,40 +859,46 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
                     tracing::warn!("insecure is deprecated, use downstream instead");
                     insecure
                 } else {
-                    insecure
+                    *insecure
                 }
             },
-            gitlab_private_token: {
+            private_token: {
                 if let Some(gitlab_private_token) = &cfg.gitlab_private_token {
                     tracing::warn!("gitlab-private-token is deprecated, use downstream instead");
-                    Some(gitlab_private_token.to_string())
-
-                // Prefer env gitlab private token
-                } else {
-                    let env_gitlab_private_token = var("LORRY_GITLAB_PRIVATE_TOKEN").ok();
-                    if let Some(token) = env_gitlab_private_token {
-                        Some(token)
-                    } else {
-                        gitlab_private_token
-                    }
-                }
-            },
-            gitlab_private_token_file: {
-                if let Some(gitlab_private_token_file) = &cfg.gitlab_private_token_file {
+                    Some(TokenSource::Token(gitlab_private_token.to_owned()))
+                } else if let Some(gitlab_private_token_file) = &cfg.gitlab_private_token_file {
                     tracing::warn!(
                         "gitlab-private-token-file is deprecated, use downstream instead"
                     );
-                    Some(std::path::absolute(gitlab_private_token_file.as_path())?)
+                    Some(TokenSource::File(std::path::absolute(
+                        gitlab_private_token_file,
+                    )?))
                 } else {
-                    // If token file is found, use as absolute path
-                    if let Some(token_file) = gitlab_private_token_file {
-                        Some(std::path::absolute(token_file.as_path())?)
-                    // None
-                    } else {
-                        gitlab_private_token_file
-                    }
+                    private_token.to_owned()
                 }
             },
+        },
+
+        #[cfg(feature = "github")]
+        Downstream::GitHub {
+            username,
+            private_token,
+            private_repo,
+        } => Downstream::GitHub {
+            username: {
+                if let Some(dep_username) = &cfg.username {
+                    tracing::warn!("username is deprecated, use downstream instead");
+                    dep_username.to_string()
+                } else {
+                    username.to_owned()
+                }
+            },
+            private_token: {
+                // TODO Prefer env github private token
+                // TODO obsolute path, if a file
+                private_token.to_owned()
+            },
+            private_repo: *private_repo,
         },
         Downstream::Local { base_dir } => {
             // deprecated local downstream checks
@@ -815,28 +923,15 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
             }
         }
     };
-
-    // deprecated GitConfig checks
     if let Some(askpass_program) = &cfg.askpass_program {
         tracing::warn!("askpass-program is deprecated, use git-config instead");
         cfg.git_config.askpass_program = askpass_program.to_path_buf();
-    }
-
-    // Read from path first, otherwise take it from the working directory
-    if let Some(program) = get_program(cfg.git_config.askpass_program.as_path()) {
-        cfg.git_config.askpass_program = program
-    } else {
-        cfg.git_config.askpass_program =
-            std::path::absolute(cfg.git_config.askpass_program.as_path())?;
     }
 
     if let Some(git_config_path) = &cfg.git_config_path {
         tracing::warn!("git-config-path is deprecated, use git-config instead");
         cfg.git_config.path = git_config_path.to_path_buf();
     }
-
-    // Resolve the absolute path of the global git config file
-    cfg.git_config.path = std::path::absolute(cfg.git_config.path.as_path())?;
 
     if let Some(git_credentials_file) = &cfg.git_credentials_file {
         tracing::warn!("git-credentials-file is deprecated, use git-config instead");
@@ -848,41 +943,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         cfg.git_config.email = email.to_string();
     }
 
-    // downstream enum token checks
-    match &cfg.downstream {
-        Downstream::Gitlab {
-            username,
-            gitlab_private_token,
-            gitlab_private_token_file,
-            ..
-        } => {
-            if gitlab_private_token.is_none() && gitlab_private_token_file.is_none() {
-                return Err(Error::RequiredValue(
-                    "gitlab-private-token or gitlab-private-token-file".to_string(),
-                ));
-            }
-
-            if gitlab_private_token.is_some() && gitlab_private_token_file.is_some() {
-                tracing::warn!("both token and token file are set!");
-            }
-
-            // You cannot specify a private token without a username
-            if gitlab_private_token
-                .as_ref()
-                .is_some_and(|_| username.is_none())
-                || gitlab_private_token_file
-                    .as_ref()
-                    .is_some_and(|_| username.is_none())
-            {
-                return Err(Error::RequiredValue(
-                    "missing username since private token is provided".to_string(),
-                ));
-            }
-        }
-        Downstream::Local { .. } => {}
-    };
-
-    Ok(cfg)
+    Ok(())
 }
 
 fn deserialize_raw(input: &str) -> Result<Configuration, Error> {
@@ -983,13 +1044,14 @@ mod tests {
                 branch,
                 connection_timeout,
                 confgit_token,
-                confgit_token_file,
             } => {
                 assert_eq!(*url.path(), "/come/git/your/config".to_string());
                 assert_eq!(*branch, "hi/im/a/branch".to_string());
                 assert_eq!(*connection_timeout, "PT5S".parse().unwrap());
-                assert_eq!(*confgit_token, Some("yet-another-token".to_string()));
-                assert_eq!(*confgit_token_file, None);
+                assert_eq!(
+                    *confgit_token,
+                    Some(ConfgitTokenSource::Token("yet-another-token".to_string()))
+                );
             }
         }
 
@@ -1001,13 +1063,20 @@ mod tests {
                 hostname,
                 username,
                 insecure,
-                ..
+                private_token,
             } => {
                 assert_eq!(hostname, "http://localhost:9999");
                 assert!(!insecure);
-                assert_eq!(username, Some("oauth2".to_string()))
+                assert_eq!(username, Some("oauth2".to_string()));
+                assert_eq!(
+                    private_token,
+                    Some(TokenSource::Token("super-secret-token".to_string()))
+                );
             }
             Downstream::Local { .. } => panic!("Wrong downstream"),
+
+            #[cfg(feature = "github")]
+            Downstream::GitHub { .. } => panic!("Wrong downstream"),
         }
     }
 

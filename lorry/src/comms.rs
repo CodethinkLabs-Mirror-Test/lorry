@@ -4,6 +4,8 @@
 //! Jobs are run by workers.
 //!
 
+use std::ops::Deref;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::state_db::models::JobKind;
@@ -84,6 +86,20 @@ impl LorryPath {
 impl<'a> From<&'a LorryPath> for gitlab::api::common::NameOrId<'a> {
     fn from(value: &'a LorryPath) -> Self {
         value.0.as_str().into()
+    }
+}
+
+impl Deref for LorryPath {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl From<LorryPath> for String {
+    fn from(value: LorryPath) -> Self {
+        value.0
     }
 }
 

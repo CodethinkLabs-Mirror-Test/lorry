@@ -47,9 +47,17 @@ pub(crate) async fn handle_get_job_by_name(
             crate::downstream::Downstream::Local(local_downstream) => {
                 let target = local_downstream
                     .base_dir
-                    .join(std::path::Path::new(&last_job.path));
+                    .join(std::path::Path::new::<str>(&*last_job.path));
                 let target = target.to_string_lossy();
                 Url::parse(&format!("file://{target}")).ok()
+            }
+
+            #[cfg(feature = "github")]
+            crate::downstream::Downstream::GitHub(_) => {
+                Url::parse(&format!("https://{}", crate::downstream::github::BASE_URL))
+                    .unwrap()
+                    .join(&last_job.path)
+                    .ok()
             }
         },
         None => None,

@@ -2,7 +2,8 @@
 //! Manages the dowstreams used by Lorry2.  This currently means managing the
 //! local GitLab server that mirrors are pushed to.
 //!
-
+#[cfg(feature = "github")]
+pub mod github;
 pub mod gitlab;
 pub mod local;
 
@@ -26,6 +27,10 @@ pub enum Downstream {
     /// Prepare a Gitlab downstream repository
     GitLab(gitlab::GitLabDownstream),
 
+    #[cfg(feature = "github")]
+    /// Prepare a GitHub downstream repository
+    GitHub(github::GitHubDownstream),
+
     /// Prepare a local downstream repository
     Local(local::LocalDownstream),
 }
@@ -35,6 +40,10 @@ pub enum Downstream {
 pub(crate) enum DownstreamError {
     #[error("Failure preparing Gitlab repo: {0}")]
     PrepareGitlabRepo(#[from] gitlab::PrepareRepoError),
+
+    #[cfg(feature = "github")]
+    #[error("Failure preparing GitHub repo: {0}")]
+    PrepareGitHubRepo(#[from] github::PrepareRepoError),
 
     #[error("Failure preparing local repo: {0}")]
     PrepareLocalRepo(#[from] PrepareLocalRepoError),
@@ -52,6 +61,11 @@ impl Downstream {
             Downstream::GitLab(g) => {
                 g.prepare_repo(repo_path, metadata, is_raw_file_mirror)
                     .await?
+            }
+            #[cfg(feature = "github")]
+            Downstream::GitHub(g) => {
+                // TODO need to drop the user name from the path?
+                g.prepare_repo(repo_path, metadata).await?
             }
             Downstream::Local(l) => l.prepare_repo(repo_path, metadata)?,
         }
