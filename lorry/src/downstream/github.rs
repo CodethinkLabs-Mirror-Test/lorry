@@ -6,14 +6,21 @@ use crate::{comms::LorryPath, config::TokenSource, downstream};
 
 pub const BASE_URL: &str = "github.com";
 
-/// Information about the downstream GitHub acces
+/// Information about the downstream GitHub access
 #[derive(Clone, Debug)]
 pub struct GitHubDownstream {
     // Indicates a request for a private repo. None means to let the forge choose.
     pub private_downstream: Option<bool>,
-    // TODO need to validate that this would be accepted by Gitlab
-    pub user_name: String,
-    pub token_source: TokenSource,
+    pub auth: GitHubAuthSource,
+}
+
+#[derive(Clone, Debug)]
+pub enum GitHubAuthSource {
+    Token(TokenSource),
+    App {
+        app_id: u64,
+        private_key: jsonwebtoken::EncodingKey, // TODO probably shouldn't be exposing a library type
+    },
 }
 
 /// Errors that can arise when trying to prepare a downstream GitHub repo
@@ -31,15 +38,21 @@ pub(crate) enum PrepareRepoError {
     BuildClient(octocrab::Error),
     #[error("Cannot find or create the mirror repository: {0:?}")]
     FindRepo(octocrab::Error),
+    #[error("Could not find the {0} namespace.")]
+    MissingNamespace(String),
+    #[error("{namespace} is not a valid user or organisation, claims to be a {type}")]
+    UnknownNamespaceType { namespace: String, r#type: String },
+    #[error("GitHub went away while authenticating as an app: {0:?}")]
+    GitHubUnreachable(octocrab::Error),
 }
 enum RepoPath<'a> {
-    User(&'a str),
+    User { user: &'a str, name: &'a str },
     Organisation { org: &'a str, name: &'a str },
 }
 impl RepoPath<'_> {
     fn repo_name(&self) -> &str {
         match self {
-            RepoPath::User(name) => name,
+            RepoPath::User { user: _, name } => name,
             RepoPath::Organisation { org: _, name } => name,
         }
     }
@@ -54,20 +67,7 @@ impl GitHubDownstream {
         repo_path: &LorryPath,
         metadata: downstream::RepoMetadata,
     ) -> Result<(), PrepareRepoError> {
-        let components = repo_path.components();
-        let path_components = components;
-        let target_path = if path_components.len() != 2 {
-            return Err(PrepareRepoError::InvalidPath(repo_path.clone()));
-        } else if path_components[0] == self.user_name {
-            RepoPath::User(path_components[1])
-        } else {
-            RepoPath::Organisation {
-                org: path_components[0],
-                name: path_components[1],
-            }
-        };
-
-        let github_instance = self.get_current_client().await?;
+        let (github_instance, target_path) = self.get_current_client(repo_path).await?;
 
         let existing_repo = self.get_repo(&target_path, &github_instance).await;
         match existing_repo {
@@ -95,20 +95,88 @@ impl GitHubDownstream {
         }
     }
 
-    async fn get_current_client(&self) -> Result<Octocrab, PrepareRepoError> {
-        let token = self
-            .token_source
-            .clone()
-            .extract_async()
-            .await
-            .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?;
+    #[tracing::instrument(parent = None, skip_all)]
+    async fn get_current_client<'a>(
+        &self,
+        repo_path: &'a LorryPath,
+    ) -> Result<(Octocrab, RepoPath<'a>), PrepareRepoError> {
+        let components = repo_path.components();
+        let path_components = components;
+        let &[namespace, repo_name] = path_components.as_slice() else {
+            return Err(PrepareRepoError::InvalidPath(repo_path.clone()));
+        };
 
-        // TODO timeouts and retry can be set up here, with the correct crate features
-        Octocrab::builder()
-            .personal_token(token)
-            .add_header(reqwest::header::ACCEPT, "application/json".to_string())
-            .build()
-            .map_err(PrepareRepoError::BuildClient)
+        let repo_path = |user_type| {
+            if user_type == "User" {
+                Ok(RepoPath::User {
+                    user: namespace,
+                    name: repo_name,
+                })
+            } else if user_type == "Organization" {
+                Ok(RepoPath::Organisation {
+                    org: namespace,
+                    name: repo_name,
+                })
+            } else {
+                Err(PrepareRepoError::UnknownNamespaceType {
+                    namespace: namespace.to_owned(),
+                    r#type: user_type,
+                })
+            }
+        };
+
+        match &self.auth {
+            GitHubAuthSource::Token(token) => {
+                let token = token
+                    .clone()
+                    .extract_async()
+                    .await
+                    .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?;
+                let github_instance = Octocrab::builder()
+                    .personal_token(token)
+                    .add_header(reqwest::header::ACCEPT, "application/json".to_string())
+                    .build()
+                    .map_err(PrepareRepoError::BuildClient)?;
+
+                let user_type = github_instance
+                    .users(namespace)
+                    .profile()
+                    .await
+                    .map_err(|_| PrepareRepoError::MissingNamespace(namespace.to_owned()))?
+                    .r#type;
+
+                Ok((github_instance, repo_path(user_type)?))
+            }
+            GitHubAuthSource::App {
+                app_id,
+                private_key,
+            } => {
+                // Authenticate as an app
+                let app_client = Octocrab::builder()
+                    .app((*app_id).into(), dbg!(private_key).clone())
+                    .add_header(reqwest::header::ACCEPT, "application/json".to_string())
+                    .build()
+                    .map_err(PrepareRepoError::BuildClient)?;
+                // Find the installation corresponding to the namespace we wish
+                // to mirror into and authenticate as it
+                let installation = app_client
+                    .apps()
+                    .installations()
+                    .send()
+                    .await
+                    .map_err(PrepareRepoError::GitHubUnreachable)?
+                    .into_iter()
+                    .find(|i| i.account.login == namespace)
+                    .ok_or_else(|| PrepareRepoError::MissingNamespace(namespace.to_owned()))?;
+
+                Ok((
+                    app_client
+                        .installation(installation.id)
+                        .map_err(PrepareRepoError::BuildClient)?,
+                    repo_path(installation.account.r#type)?,
+                ))
+            }
+        }
     }
 
     /// Make sure the project exists. if it does not, we create it.
@@ -143,11 +211,11 @@ impl GitHubDownstream {
                     has_issues: Some(false),
                 };
                 match target {
-                    RepoPath::User(_) => {
+                    RepoPath::User { user: _, name: _ } => {
                         // https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-a-repository-for-the-authenticated-user
                         // TODO turn into an extension method (https://docs.rs/octocrab/0.48.1/octocrab/#http-api)
                         github_instance
-                            .post::<_, std::collections::HashMap<(), ()>>(
+                            .post::<_, std::collections::HashMap<String, String>>(
                                 "/user/repos",
                                 Some(&body),
                             )
@@ -155,15 +223,28 @@ impl GitHubDownstream {
                             .map_err(PrepareRepoError::CreateRepo)?;
                     }
                     RepoPath::Organisation { org, name: _ } => {
-                        // TODO https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-an-organization-repository
-                        // TODO turn into an extension method (https://docs.rs/octocrab/0.48.1/octocrab/#http-api)
-                        github_instance
-                            .post::<_, std::collections::HashMap<String, String>>(
-                                format!("/orgs/{}/repos", org),
-                                Some(&body),
-                            )
-                            .await
-                            .map_err(PrepareRepoError::CreateRepo)?;
+                        // https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-an-organization-repository
+                        // TODO turn into an extension method
+                        // (https://docs.rs/octocrab/0.48.1/octocrab/#http-api)
+                        //
+                        // Dropping into lower-level methods (`__post` instead
+                        // of `post`) because octocrab tries to parse the
+                        // response body in `__post`, even thought we don't use
+                        // it, and then chokes because we don't supply the
+                        // response schema, and doesn't know it itself.
+                        {
+                            async move {
+                                let response = github_instance
+                                    ._post(format!("/orgs/{}/repos", org), Some(&body))
+                                    .await;
+                                match response {
+                                    Ok(t) => octocrab::map_github_error(t).await,
+                                    Err(e) => Err(e),
+                                }
+                            }
+                        }
+                        .await
+                        .map_err(PrepareRepoError::CreateRepo)?; // TODO need to check response was positive. AAAAAAA
                     }
                 };
                 // TODO: GitLab backend disables some features: pages
@@ -219,7 +300,7 @@ impl GitHubDownstream {
 
     fn owner<'a>(&'a self, target_path: &'a RepoPath<'_>) -> &'a str {
         match target_path {
-            RepoPath::User(_repo_name) => &self.user_name,
+            RepoPath::User { user, name: _ } => user,
             RepoPath::Organisation { org, name: _name } => org,
         }
     }
