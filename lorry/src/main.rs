@@ -242,7 +242,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                 let workspace =
                     Workspace::new(config.working_area.as_path(), &make_workspace_name(url));
                 workspace.init_if_missing(false, false)?;
-                let mut private_token = confgit_token
+                let mut confgit_token = confgit_token
                     .as_ref()
                     .map(|c| std::convert::Into::<TokenSource>::into(c.clone()));
 
@@ -255,8 +255,8 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                     } => {
                         // Look for confgit specific token then fall back to
                         // general private token if unspecified
-                        if private_token.is_none() {
-                            private_token = gitlab_private_token.to_owned();
+                        if confgit_token.is_none() {
+                            confgit_token = gitlab_private_token.to_owned();
                         }
                         confgit_username = username.clone();
                         confgit_insecure = *insecure;
@@ -269,8 +269,8 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                     } => {
                         // Look for confgit specific token then fall back to
                         // general private token if unspecified
-                        if private_token.is_none() {
-                            private_token = github_private_token.to_owned();
+                        if confgit_token.is_none() {
+                            confgit_token = github_private_token.to_owned();
                         }
                         confgit_username = Some(username.clone());
                         confgit_insecure = DEFAULT_INSECURE_HTTP;
@@ -287,7 +287,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                         .username(confgit_username)
                         .port(url.port())
                         .insecure(confgit_insecure)
-                        .private_token(private_token.clone()),
+                        .private_token(confgit_token.clone()),
                     global_git_config: config.git_config.path.clone(),
                     branch_name: branch.to_string(),
                     connection_timeout: (*connection_timeout).into(),
