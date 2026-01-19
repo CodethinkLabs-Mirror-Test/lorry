@@ -104,7 +104,7 @@ impl<'a> Linter<'a> {
     /// Check for duplicate Git mirrors or duplicate raw file mirrors specified
     /// in the Lorry config file
     ///
-    /// Return whether it's a git or raw file duplicate, along with it's URL.
+    /// Return whether it's a git or raw file duplicate, along with its URL.
     /// Do this for all duplicates in a single Vec()
     pub fn lint(&self) -> Result<(), Vec<LinterError>> {
         let mut git_mirrors_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();

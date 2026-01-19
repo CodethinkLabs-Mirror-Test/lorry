@@ -99,43 +99,43 @@ pub async fn app(
 
     metrics_registry.register(
         "lorry2_total_lorries",
-        "The total amount of lorries",
+        "The total number of lorries",
         total_lorries.clone(),
     );
 
     metrics_registry.register(
         "lorry2_total_lorries_degraded",
-        "The total amount of lorries partially failed",
+        "The total number of lorries partially failed",
         total_lorries_degraded.clone(),
     );
 
     metrics_registry.register(
         "lorry2_total_lorries_errors",
-        "The total amount of lorries in a failed state",
+        "The total number of lorries in a failed state",
         total_lorries_errors.clone(),
     );
 
     metrics_registry.register(
         "lorry2_total_lorries_successful",
-        "The total amount of successful mirrors",
+        "The total number of successful mirrors",
         total_lorries_successful.clone(),
     );
 
     metrics_registry.register(
         "lorry2_total_lorries_degraded_namespaced",
-        "The total amount of lorries partially failed",
+        "The total number of lorries partially failed",
         total_lorries_degraded_namespaced.clone(),
     );
 
     metrics_registry.register(
         "lorry2_total_lorries_errors_namespaced",
-        "The total amount of lorries in a failed state",
+        "The total number of lorries in a failed state",
         total_lorries_errors_namespaced.clone(),
     );
 
     metrics_registry.register(
         "lorry2_total_lorries_successful_namespaced",
-        "The total amount of successful mirrors",
+        "The total number of successful mirrors",
         total_lorries_successful_namespaced.clone(),
     );
 

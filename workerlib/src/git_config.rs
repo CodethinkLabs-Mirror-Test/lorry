@@ -8,7 +8,7 @@ use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
 
 /// The default branch to use when initializing and creating commits, this
-/// currently only effects LFS backed raw-file repositories.
+/// currently only affects LFS backed raw-file repositories.
 pub const DEFAULT_GIT_BRANCH: &str = "main";
 
 /// Default path used to setup Lorry's git configuration file.

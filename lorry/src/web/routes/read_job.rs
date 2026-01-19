@@ -1,5 +1,5 @@
 //!
-//! Get info about a specific job by it's ID.
+//! Get info about a specific job by its ID.
 //!
 
 use crate::state_db::models::JobStatus;

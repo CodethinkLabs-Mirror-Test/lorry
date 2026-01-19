@@ -84,29 +84,29 @@ Example Output:
 
 `GET /1.0/metrics`
 
-Returns information of jobs and lorries exported as metrics for 
+Returns information on jobs and lorries exported as metrics for 
 [Prometheus](https://prometheus.io):
 
 Example Output:
 
 ```text
-# HELP lorry2_total_lorries The total amount of lorries.
+# HELP lorry2_total_lorries The total number of lorries.
 # TYPE lorry2_total_lorries gauge
 lorry2_total_lorries 2
-# HELP lorry2_total_lorries_degraded The total amount of lorries partially failed.
+# HELP lorry2_total_lorries_degraded The total number of lorries partially failed.
 # TYPE lorry2_total_lorries_degraded gauge
 lorry2_total_lorries_degraded 0
-# HELP lorry2_total_lorries_errors The total amount of lorries in a failed state.
+# HELP lorry2_total_lorries_errors The total number of lorries in a failed state.
 # TYPE lorry2_total_lorries_errors gauge
 lorry2_total_lorries_errors 0
-# HELP lorry2_total_lorries_successful The total amount of successful mirrors.
+# HELP lorry2_total_lorries_successful The total number of successful mirrors.
 # TYPE lorry2_total_lorries_successful gauge
 lorry2_total_lorries_successful 2
-# HELP lorry2_total_lorries_degraded_namespaced The total amount of lorries partially failed.
+# HELP lorry2_total_lorries_degraded_namespaced The total number of lorries partially failed.
 # TYPE lorry2_total_lorries_degraded_namespaced gauge
-# HELP lorry2_total_lorries_errors_namespaced The total amount of lorries in a failed state.
+# HELP lorry2_total_lorries_errors_namespaced The total number of lorries in a failed state.
 # TYPE lorry2_total_lorries_errors_namespaced gauge
-# HELP lorry2_total_lorries_successful_namespaced The total amount of successful mirrors.
+# HELP lorry2_total_lorries_successful_namespaced The total number of successful mirrors.
 # TYPE lorry2_total_lorries_successful_namespaced gauge
 lorry2_total_lorries_successful_namespaced{namespace="lorry-mirrors/lorry"} 1
 lorry2_total_lorries_successful_namespaced{namespace="raw-assets/lorry-assets"} 1

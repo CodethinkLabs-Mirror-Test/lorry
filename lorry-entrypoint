@@ -27,7 +27,7 @@ unset LORRY_SSH_KEY
 # Note that this is not the most secure method, and providing your own customised
 # known_hosts file would be recommended.
 #
-# Supports a list of domains seperated by semicolon (;). Also supports a port, and
+# Supports a list of domains separated by semicolon (;). Also supports a port, and
 # extra options to pass to ssh-keyscan.
 #
 # Just Gitlab

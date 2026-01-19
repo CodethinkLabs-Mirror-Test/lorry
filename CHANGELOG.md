@@ -95,7 +95,7 @@ Some highlights include:
 Selective ref pulling
 
 	Previously Lorry would pull all sources from remotes and selectively track
-	refs into it's downstream repository. Now Lorry pulls exactly what is
+	refs into its downstream repository. Now Lorry pulls exactly what is
 	requested of it in the configuration.
 
 Maintenance jobs
