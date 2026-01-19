@@ -91,7 +91,7 @@ mod validator;
 mod web;
 mod worker;
 
-use crate::config::{make_workspace_name, Prefer, TokenSource};
+use crate::config::{make_workspace_name, ConfgitTokenSource, Prefer, TokenSource};
 use crate::executor::DefaultExecutor;
 use crate::give_job::{DBJobAllocator, DBRecorder};
 use crate::read_config::DBConfigReader;
@@ -242,9 +242,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                 let workspace =
                     Workspace::new(config.working_area.as_path(), &make_workspace_name(url));
                 workspace.init_if_missing(false, false)?;
-                let mut confgit_token = confgit_token
-                    .as_ref()
-                    .map(|c| std::convert::Into::<TokenSource>::into(c.clone()));
+                let mut confgit_token = confgit_token.to_owned();
 
                 match &config.downstream {
                     DownstreamConfig::Gitlab {
@@ -256,38 +254,47 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                         // Look for confgit specific token then fall back to
                         // general private token if unspecified
                         if confgit_token.is_none() {
-                            confgit_token = gitlab_private_token.to_owned();
+                            confgit_token =
+                                gitlab_private_token.as_ref().map(|t| t.to_owned().into());
                         }
                         confgit_username = username.clone();
                         confgit_insecure = *insecure;
                     }
                     #[cfg(feature = "github")]
-                    DownstreamConfig::GitHub {
-                        username,
-                        private_token: github_private_token,
-                        ..
-                    } => {
+                    DownstreamConfig::GitHub { auth_method, .. } => {
                         // Look for confgit specific token then fall back to
                         // general private token if unspecified
                         if confgit_token.is_none() {
-                            confgit_token = github_private_token.to_owned();
+                            confgit_token = Some(auth_method.to_owned().into())
                         }
-                        confgit_username = Some(username.clone());
                         confgit_insecure = DEFAULT_INSECURE_HTTP;
                     }
 
                     DownstreamConfig::Local { base_dir: _ } => {}
                 }
 
+                let pull_url = UrlBuilder::default()
+                    .hostname(hostname)
+                    .username(confgit_username)
+                    .port(url.port())
+                    .insecure(confgit_insecure);
+                let pull_url = match confgit_token {
+                    Some(ConfgitTokenSource::Token { confgit_token: t }) => {
+                        pull_url.private_token(Some(TokenSource::Token(t.clone())))
+                    }
+                    Some(ConfgitTokenSource::File {
+                        confgit_token_file: f,
+                    }) => pull_url.private_token(Some(TokenSource::File(f.clone()))),
+                    #[cfg(feature = "github")]
+                    Some(ConfgitTokenSource::GitHubAppAuth{inner:app}) => {
+                        pull_url.github_app_token(app.to_owned())
+                    }
+                    None => pull_url,
+                };
                 ConfigSource::Remote {
                     repository_path: url.path().to_string(),
                     workspace,
-                    builder: UrlBuilder::default()
-                        .hostname(hostname)
-                        .username(confgit_username)
-                        .port(url.port())
-                        .insecure(confgit_insecure)
-                        .private_token(confgit_token.clone()),
+                    builder: pull_url,
                     global_git_config: config.git_config.path.clone(),
                     branch_name: branch.to_string(),
                     connection_timeout: (*connection_timeout).into(),
@@ -483,25 +490,40 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         #[cfg(feature = "github")]
         DownstreamConfig::GitHub {
-            username,
-            private_token,
             private_repo,
+            auth_method,
         } => {
             use downstream::github;
-            let final_private_token = private_token
-                .prefer("LORRY_GITHUB_PRIVATE_TOKEN")
-                .expect("No github private token supplied though env or config");
+
+            let mut push_username = None;
+            let auth = match auth_method {
+                config::GitHubTokenSource::GitHubAppAuth(app_auth) => {
+                    github::GitHubAuthSource::App {
+                        app_id: app_auth.app_id,
+                        private_key: jsonwebtoken::EncodingKey::from_rsa_pem(
+                            &tokio::fs::read(app_auth.private_key_file).await?,
+                        )?,
+                    }
+                }
+                config::GitHubTokenSource::TokenSource { username, token } => {
+                    push_username = Some(username);
+                    github::GitHubAuthSource::Token(
+                        Some(token)
+                            .prefer("LORRY_GITHUB_PRIVATE_TOKEN")
+                            .expect("No github private token supplied though env or config"),
+                    )
+                }
+            };
 
             let downstream = github::GitHubDownstream {
                 private_downstream: private_repo,
-                auth: github::GitHubAuthSource::Token(final_private_token.clone()),
+                auth,
             };
 
             let url_builder: UrlBuilder = UrlBuilder::default()
                 .hostname(downstream::github::BASE_URL)
-                .username(Some(username))
-                .insecure(insecure)
-                .private_token(Some(final_private_token));
+                .username(push_username)
+                .insecure(insecure);
 
             (Downstream::GitHub(downstream), url_builder)
         }
