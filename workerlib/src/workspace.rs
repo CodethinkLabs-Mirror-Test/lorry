@@ -65,6 +65,16 @@ impl Workspace {
         Ok(())
     }
 
+    fn disable_lfs(&self) -> Result<(), Error> {
+        // NOTE: using the std command interface here since this package is
+        // not async
+        Command::new("git")
+            .args(["lfs", "uninstall", "--local"])
+            .current_dir(self.repository_path().as_path())
+            .output()?;
+        Ok(())
+    }
+
     /// Determine if LFS is already setup on this repository by looking at its
     /// git configuration file to see if was setup.
     fn lfs_enabled(&self) -> Result<bool, Error> {
@@ -143,7 +153,15 @@ impl Workspace {
         if enable_lfs {
             // Ensure LFS is setup
             if !self.lfs_enabled()? {
+                tracing::info!("Enabling LFS support for {:?}", self.0);
                 self.enable_lfs()?;
+            }
+        } else {
+            // If the user removed LFS support then disable it in the local
+            // mirror directory to prevent further LFS operations.
+            if self.lfs_enabled()? {
+                tracing::info!("Disabling LFS support for {:?}", self.0);
+                self.disable_lfs()?;
             }
         };
         tracing::info!("workspace initialized: {:?}", self.repository_path());

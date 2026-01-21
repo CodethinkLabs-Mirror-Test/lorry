@@ -5,6 +5,7 @@
 mod arguments;
 mod download;
 pub mod fetch;
+pub mod fetch_lfs;
 mod get_head;
 mod importer;
 pub mod local;
@@ -109,6 +110,10 @@ pub enum Error {
     /// The upstream was a git repo. There was an error pulling from the remote.
     #[error("Failed to fetch upstream: {0}")]
     Fetch(#[from] fetch::Error),
+
+    /// Errors related to git-lfs-fetch
+    #[error("Failed to fetch LFS content: {0}")]
+    FetchLfs(#[from] fetch_lfs::Error),
 
     /// Indicates that the job exceeded the time it was allocated in the
     /// Lorry configuration
@@ -501,10 +506,15 @@ async fn push_to_mirror_server(
 /// * Attempt to fetch repository data from the downstream into the working
 ///   directory of the local mirror.
 ///
+/// * If LFS is enabled fetch all files into the local mirror.
+///
 /// * Run git remote-ls on upstream to find a list of refs in the upstream.
 ///
 /// * Fetch the upstream repository on top of the working directory of the
 ///   local mirror applying new updates.
+///
+/// * If LFS is enabled fetch any LFS content from the enabled refs into the
+///   local mirror.
 ///
 /// * Push the local mirror back into the downstream updating it with new refs.
 ///
@@ -521,6 +531,7 @@ async fn push_to_mirror_server(
 /// case the upstream mirror will be re-imported from scratch.
 ///
 /// TODO: This code can be factored out better
+/// TODO: If LFS is toggled on the underlying workspace needs it enabled.
 pub async fn try_mirror(
     lorry_details: &LorrySpec,
     lorry_name: &str,
@@ -541,6 +552,16 @@ pub async fn try_mirror(
             }
             .fetch()
             .await?;
+            if lorry_details.lfs_required() {
+                crate::fetch_lfs::FetchLfs {
+                    git_repo: workspace,
+                    target_url: downstream_url,
+                    git_config_path: arguments.git_config_path.as_path(),
+                    refs: None,
+                }
+                .fetch()
+                .await?;
+            }
             let target_url = url::Url::parse(single_lorry.url.as_str()).unwrap(); // FIXME
             let remote = Remote {
                 workspace,
@@ -573,6 +594,16 @@ pub async fn try_mirror(
             }
             .fetch()
             .await?;
+            if lorry_details.lfs_required() {
+                crate::fetch_lfs::FetchLfs {
+                    git_repo: workspace,
+                    target_url: &target_url,
+                    git_config_path: arguments.git_config_path.as_path(),
+                    refs: Some(matches.as_slice()),
+                }
+                .fetch()
+                .await?;
+            }
             push_to_mirror_server(
                 single_lorry,
                 lorry_name,

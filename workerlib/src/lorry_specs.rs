@@ -19,6 +19,19 @@ pub enum LorrySpec {
     RawFiles(MultipleRawFiles),
 }
 
+impl LorrySpec {
+    /// Check if LFS is required on the underlying workspace repository. See
+    /// workspace.rs for more details. NOTE: Once
+    pub fn lfs_required(&self) -> bool {
+        match self {
+            LorrySpec::Git(single_lorry) => {
+                single_lorry.lfs.is_some_and(|lfs_required| lfs_required)
+            }
+            LorrySpec::RawFiles(_) => true,
+        }
+    }
+}
+
 /// Settings for git cleanup operations
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 pub struct GCOptions {

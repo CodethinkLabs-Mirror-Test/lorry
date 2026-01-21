@@ -88,6 +88,16 @@ impl Push<'_> {
                 if line.is_empty() {
                     return Ok(accm);
                 }
+
+                // ignore any known LFS output
+                // NOTE: See https://github.com/git-lfs/git-lfs/blob/main/tq/transfer.go#L24
+                if line.starts_with("Checking out LFS objects")
+                    || line.starts_with("Downloading LFS objects")
+                    || line.starts_with("Uploading LFS objects")
+                {
+                    return Ok(accm);
+                }
+
                 let refname = match get_match_regex().captures(line).ok() {
                     Some(Some(group)) => group.get(1).map(|matched| matched.as_str().to_string()),
                     Some(None) => None,

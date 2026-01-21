@@ -386,6 +386,7 @@ The mirror type currently can be either `git` or `raw-file`. This determines the
 When the mirror type is `git`, the extra configuration options are:
 
 * `url` **Required** - String of the git URL for the repository.
+* `lfs` Optional, Default: `false` - If toggled any LFS content will be mirrored from the upstream.
 * `check-certificates` Default: `true` - Boolean if the SSL/TLS certificate for the specific repository should be
   checked. If the worker level `check-certificates` option is set to false, this will not turn the checking of
   certificates back on, it can only disable the checking of certificates for the current mirror.
@@ -407,6 +408,7 @@ With the above, an example lorry mirror configuration could look like the follow
 ```yaml
 octocat/hello-world:
   type: git
+  lfs: false
   url: https://github.com/octocat/Hello-World.git
 
 raw-files:
