@@ -7,10 +7,10 @@ some differences in behaviour to the default Gitlab backend, due to GitHub not
 behaving the same way as Gitlab and thus being unable to support the same
 operations.
 
-The first of these is that GitHub does not support arbitrary namespacing. This makes
-the `prefix` field somewhat dangeous. Since currently the backend only supports
-mirroring into the lorry user's personal namespace, the `prefix` field should be
-set to the lorry user's username. Once the backend supports mirroring into Organisations,
+The first of these is that GitHub does not support arbitrary namespacing. This
+makes the `prefix` field somewhat dangeous. If you wish to mirror into the lorry
+user account's personal namespace, the `prefix` field should be set to the lorry
+user account's username. If you wish to mirror into an Organisation's namespace
 `prefix` should be set to the name of the organisation to mirror into.
 
 Also, GitHub scans commits for leaked secret tokens. This means that

@@ -489,21 +489,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
             private_token,
             private_repo,
         } => {
-            let private_token = private_token
+            let final_private_token = private_token
                 .prefer("LORRY_GITHUB_PRIVATE_TOKEN")
                 .expect("No github private token supplied though env or config");
 
             let downstream = downstream::github::GitHubDownstream {
                 private_downstream: private_repo,
                 user_name: username.clone(),
-                token_source: private_token.clone(),
+                token_source: final_private_token.clone(),
             };
 
             let url_builder: UrlBuilder = UrlBuilder::default()
                 .hostname(downstream::github::BASE_URL)
                 .username(Some(username))
                 .insecure(insecure)
-                .private_token(Some(private_token));
+                .private_token(Some(final_private_token));
 
             (Downstream::GitHub(downstream), url_builder)
         }

@@ -1,4 +1,4 @@
-use octocrab::Octocrab;
+use octocrab::{models::Repository, Octocrab};
 use serde::Serialize;
 use url::Url;
 
@@ -32,6 +32,18 @@ pub(crate) enum PrepareRepoError {
     #[error("Cannot find or create the mirror repository: {0:?}")]
     FindRepo(octocrab::Error),
 }
+enum RepoPath<'a> {
+    User(&'a str),
+    Organisation { org: &'a str, name: &'a str },
+}
+impl RepoPath<'_> {
+    fn repo_name(&self) -> &str {
+        match self {
+            RepoPath::User(name) => name,
+            RepoPath::Organisation { org: _, name } => name,
+        }
+    }
+}
 
 impl GitHubDownstream {
     /// Setup up downstream GitHub repos into which upstream Git repos and raw
@@ -42,26 +54,28 @@ impl GitHubDownstream {
         repo_path: &LorryPath,
         metadata: downstream::RepoMetadata,
     ) -> Result<(), PrepareRepoError> {
-        let repo_name = if repo_path.components().len() != 2 {
+        let components = repo_path.components();
+        let path_components = components;
+        let target_path = if path_components.len() != 2 {
             return Err(PrepareRepoError::InvalidPath(repo_path.clone()));
-        } else if repo_path.components()[0] != self.user_name {
-            return Err(PrepareRepoError::InvalidPath(repo_path.clone()));
+        } else if path_components[0] == self.user_name {
+            RepoPath::User(path_components[1])
         } else {
-            repo_path.components()[1]
+            RepoPath::Organisation {
+                org: path_components[0],
+                name: path_components[1],
+            }
         };
 
         let github_instance = self.get_current_client().await?;
 
-        let owner = &self.user_name;
-
-        let existing_repo = github_instance.repos(owner, repo_name).get().await;
-
+        let existing_repo = self.get_repo(&target_path, &github_instance).await;
         match existing_repo {
             Ok(project) => {
                 tracing::debug!("Project {repo_path} exists in GitHub already.");
                 //Update the description to match that from the upstream repo, if necessary
                 if metadata.description != project.description {
-                    self.set_description(owner, repo_path, &metadata, &github_instance)
+                    self.set_description(&target_path, &metadata, &github_instance)
                         .await?;
                 }
 
@@ -71,7 +85,7 @@ impl GitHubDownstream {
             Err(e) => {
                 tracing::info!("Need to create {repo_path} on GitHub due to err: {e:?}");
                 // TODO is there a max length to a repo name on GitHub?
-                self.create_project(repo_name, owner, metadata, &github_instance)
+                self.create_project(&target_path, metadata, &github_instance)
                     .await?;
 
                 tracing::info!("Created {} project in GitHub.", repo_path);
@@ -100,43 +114,58 @@ impl GitHubDownstream {
     /// Make sure the project exists. if it does not, we create it.
     async fn create_project(
         &self,
-        repo_name: &str,
-        owner: &str,
+        target: &RepoPath<'_>,
         metadata: downstream::RepoMetadata,
         github_instance: &Octocrab,
     ) -> Result<(), PrepareRepoError> {
-        match github_instance.repos(owner, repo_name).get().await {
+        #[derive(Debug, Serialize)]
+        struct CreationRequestBody<'a> {
+            name: &'a str,
+            description: Option<&'a String>,
+            homepage: Option<Url>,
+            private: Option<bool>,
+            team_id: Option<u64>,
+            has_issues: Option<bool>,
+        }
+
+        match self.get_repo(target, github_instance).await {
             Ok(_) => Ok(()),
             Err(octocrab::Error::GitHub {
                 source,
                 backtrace: _,
             }) if source.status_code == reqwest::StatusCode::NOT_FOUND => {
-                #[derive(Debug, Serialize)]
-                struct CreationRequestBody<'a> {
-                    name: &'a str,
-                    description: Option<&'a String>,
-                    homepage: Option<Url>,
-                    private: Option<bool>,
-                    team_id: Option<u64>,
-                    has_issues: Option<bool>,
-                }
-
                 let body = CreationRequestBody {
-                    name: repo_name,
+                    name: target.repo_name(),
                     description: metadata.description.as_ref(),
                     homepage: None,
                     private: self.private_downstream,
-                    team_id: None,
+                    team_id: None, // We assume noone wants to restrict access to the mirror beyond the orgs privacy
                     has_issues: Some(false),
                 };
-
-                // https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-a-repository-for-the-authenticated-user
-                // TODO turn into an extension method (https://docs.rs/octocrab/0.48.1/octocrab/#http-api)
-                github_instance
-                    .post::<_, std::collections::HashMap<(), ()>>("/user/repos", Some(&body))
-                    .await
-                    .map_err(PrepareRepoError::CreateRepo)?;
-
+                match target {
+                    RepoPath::User(_) => {
+                        // https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-a-repository-for-the-authenticated-user
+                        // TODO turn into an extension method (https://docs.rs/octocrab/0.48.1/octocrab/#http-api)
+                        github_instance
+                            .post::<_, std::collections::HashMap<(), ()>>(
+                                "/user/repos",
+                                Some(&body),
+                            )
+                            .await
+                            .map_err(PrepareRepoError::CreateRepo)?;
+                    }
+                    RepoPath::Organisation { org, name: _ } => {
+                        // TODO https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-an-organization-repository
+                        // TODO turn into an extension method (https://docs.rs/octocrab/0.48.1/octocrab/#http-api)
+                        github_instance
+                            .post::<_, std::collections::HashMap<String, String>>(
+                                format!("/orgs/{}/repos", org),
+                                Some(&body),
+                            )
+                            .await
+                            .map_err(PrepareRepoError::CreateRepo)?;
+                    }
+                };
                 // TODO: GitLab backend disables some features: pages
                 //  access, containers, autoclosing referenced issues,
                 //  "auto-devops", making MRs,  the wiki feature, "builds",
@@ -154,8 +183,7 @@ impl GitHubDownstream {
     /// Edit project description to match upstream repo
     async fn set_description(
         &self,
-        owner: &str,
-        repo_path: &str,
+        target: &RepoPath<'_>,
         metadata: &downstream::RepoMetadata,
         github_instance: &Octocrab,
     ) -> Result<(), PrepareRepoError> {
@@ -165,11 +193,34 @@ impl GitHubDownstream {
                 description: Some(new_description),
                 default_branch: None,
             };
-            edit_repo_request(owner, repo_path, github_instance, body)
-                .await
-                .map_err(PrepareRepoError::UpdateDescription)
+            edit_repo_request(
+                self.owner(target),
+                target.repo_name(),
+                github_instance,
+                body,
+            )
+            .await
+            .map_err(PrepareRepoError::UpdateDescription)
         } else {
             Ok(())
+        }
+    }
+
+    async fn get_repo(
+        &self,
+        target_path: &RepoPath<'_>,
+        github_instance: &Octocrab,
+    ) -> Result<Repository, octocrab::Error> {
+        github_instance
+            .repos(self.owner(target_path), target_path.repo_name())
+            .get()
+            .await
+    }
+
+    fn owner<'a>(&'a self, target_path: &'a RepoPath<'_>) -> &'a str {
+        match target_path {
+            RepoPath::User(_repo_name) => &self.user_name,
+            RepoPath::Organisation { org, name: _name } => org,
         }
     }
 }
