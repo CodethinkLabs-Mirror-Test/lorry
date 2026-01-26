@@ -146,6 +146,9 @@ impl JobAllocator for DBJobAllocator {
             // configure it here. Although the current use case is that of a single
             // process with full Gitlab access there are security considerations once
             // split between controllers and workers.
+
+            let lfs_required = lorry.spec.lfs_required();
+
             match self
                 .1
                 .downstream
@@ -154,7 +157,7 @@ impl JobAllocator for DBJobAllocator {
                     downstream::RepoMetadata {
                         description: Some(format!("Mirror: {}", lorry.name)),
                     },
-                    matches!(lorry.spec, workerlib::LorrySpec::RawFiles(_)),
+                    matches!(lorry.spec, workerlib::LorrySpec::RawFiles(_)) || lfs_required,
                 )
                 .await
                 .map_err(|e| JobGivingError::PreparingDownstreamError(e, lorry.path.clone()))

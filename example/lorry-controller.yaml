@@ -1,12 +1,19 @@
+# - type: lorries
+#   interval: PT1M
+#   timeout: PT1M
+#   prefix: lorry
+#   globs:
+#     - lorry.yaml
+# - type: lorries
+#   interval: PT1M
+#   timeout: PT1M
+#   prefix: raw-assets
+#   globs:
+#     - assets.yaml
 - type: lorries
   interval: PT1M
-  timeout: PT1M
-  prefix: lorry
+  timeout: PT3H
+  prefix: baaaah
   globs:
-    - lorry.yaml
-- type: lorries
-  interval: PT1M
-  timeout: PT1M
-  prefix: raw-assets
-  globs:
-    - assets.yaml
+    - mcap.yaml
+

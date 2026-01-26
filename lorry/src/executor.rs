@@ -46,14 +46,9 @@ impl Executor for DefaultExecutor {
         // Use the workerlib to setup a workspace
         let workspace =
             workerlib::workspace::Workspace::new(&absolute_working_area, &params.job.lorry_name);
-        let lfs_enabled = match &params.job.lorry_spec {
-            workerlib::LorrySpec::Git(single_lorry) => {
-                single_lorry.lfs.is_some_and(|lfs_enabled| lfs_enabled)
-            }
-            _ => false,
-        };
+        let lfs_required = params.job.lorry_spec.lfs_required();
         workspace.init_if_missing(
-            matches!(params.job.lorry_spec, workerlib::LorrySpec::RawFiles(_)) || lfs_enabled,
+            matches!(params.job.lorry_spec, workerlib::LorrySpec::RawFiles(_)) || lfs_required,
             true,
         )?;
         let lorry_name = &params.job.lorry_name;

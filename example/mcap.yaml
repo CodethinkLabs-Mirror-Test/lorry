@@ -1,0 +1,8 @@
+lfstest:
+  lfs: true
+  type: git
+  url: https://github.com/osrf/osrf_testing_tools_cpp.git
+  ref_patterns:
+    - '*'
+  ignore_patterns:
+    - 'refs/heads/ks/*'

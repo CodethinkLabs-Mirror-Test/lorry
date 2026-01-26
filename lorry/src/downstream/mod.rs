@@ -55,13 +55,10 @@ impl Downstream {
         &self,
         repo_path: &comms::LorryPath,
         metadata: RepoMetadata,
-        is_raw_file_mirror: bool,
+        lfs_required: bool,
     ) -> Result<(), DownstreamError> {
         match self {
-            Downstream::GitLab(g) => {
-                g.prepare_repo(repo_path, metadata, is_raw_file_mirror)
-                    .await?
-            }
+            Downstream::GitLab(g) => g.prepare_repo(repo_path, metadata, lfs_required).await?,
             #[cfg(feature = "github")]
             Downstream::GitHub(g) => {
                 // TODO need to drop the user name from the path?
