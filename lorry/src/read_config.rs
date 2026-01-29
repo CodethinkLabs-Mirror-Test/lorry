@@ -375,7 +375,7 @@ impl DBConfigReader {
                     };
                     backoff::future::retry(backoff.clone(), || async {
                         tracing::info!(
-                            "Read configuration for {:?} seconds",
+                            "Read configuration for {:?}",
                             backoff.get_elapsed_time()
                         );
                         update_confgit(
