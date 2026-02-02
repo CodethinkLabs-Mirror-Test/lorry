@@ -331,7 +331,7 @@ impl ConfigSource {
     }
 }
 
-/// ConfigPoller waits for new configuration to be loaded from the remote source
+/// DBConfigReader waits for new configuration to be loaded from the remote source
 /// and then populates the database accordingly.
 pub struct DBConfigReader {
     /// Interact with Lorry DB
