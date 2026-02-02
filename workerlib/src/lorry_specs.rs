@@ -5,6 +5,7 @@
 use relative_path::RelativePathBuf;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use url::Url;
 
 /// The contents of a single .lorry configuration file
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -33,10 +34,10 @@ pub struct GCOptions {
 ///
 /// Explicitly a single lorry as git mirrors can only target a single
 /// repository.
-#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct SingleLorry {
     /// Url of the target git repository
-    pub url: String,
+    pub url: Url,
     /// Verify SSL certificates default to true
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
@@ -53,6 +54,22 @@ pub struct SingleLorry {
     pub lfs: Option<bool>,
     /// Git cleanup settings
     pub gc: Option<GCOptions>,
+}
+
+#[cfg(any(test, feature = "test"))]
+impl SingleLorry {
+    pub fn dummy() -> Self {
+        Self {
+            url: Url::parse("https://example-forge.com/repo.git").unwrap(),
+            check_ssl_certificates: false,
+            #[allow(deprecated)]
+            refspecs: None,
+            ref_patterns: None,
+            ignore_patterns: None,
+            lfs: None,
+            gc: None,
+        }
+    }
 }
 
 /// Specification for a raw-file mirror
@@ -132,9 +149,16 @@ fn lorries_extract() {
     correct.insert(
         "lorry".to_string(),
         LorrySpec::Git(SingleLorry {
-            url: "https://gitlab.com/CodethinkLabs/lorry/lorry.git".to_string(),
+            url: "https://gitlab.com/CodethinkLabs/lorry/lorry.git"
+                .parse()
+                .unwrap(),
             check_ssl_certificates: true,
-            ..Default::default()
+            #[allow(deprecated)]
+            refspecs: None,
+            ref_patterns: None,
+            ignore_patterns: None,
+            lfs: None,
+            gc: None,
         }),
     );
     assert_eq!(extracted, correct);
