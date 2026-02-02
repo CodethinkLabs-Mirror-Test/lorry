@@ -40,6 +40,7 @@ pub enum Error {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum TokenSource {
     #[serde(rename = "private-token")]
     Token(String),
@@ -76,6 +77,7 @@ impl Prefer for Option<TokenSource> {
 
 // Exists to allow for the slightly different names used in confgit
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum ConfgitTokenSource {
     #[serde(rename = "confgit-token")]
     Token(String),
@@ -124,6 +126,7 @@ impl TokenSource {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind")]
 #[serde(rename_all = "kebab-case")]
+#[serde(deny_unknown_fields)]
 pub enum Downstream {
     /// Gitlab downstream host
     Gitlab {
@@ -223,7 +226,7 @@ impl fmt::Display for HttpVersion {
 /// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[serde(default)]
+#[serde(deny_unknown_fields)]
 pub struct Clone {
     /// Tool to use to accomplish mirroring the remote, can be libgit2 or
     /// the native git binary. Each option has different performance and
@@ -293,6 +296,7 @@ pub enum BatchingMode {
 /// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[serde(deny_unknown_fields)]
 pub struct Smtp {
     pub endpoint: String,
     pub port: Option<u16>,
@@ -343,6 +347,7 @@ impl Smtp {
 /// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[serde(deny_unknown_fields)]
 pub struct AlertGroup {
     /// fuu@example.org
     pub recipient: String,
@@ -397,14 +402,17 @@ impl Default for Logging {
 /// ```
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind")]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConfigSource {
     /// Pull configuration from disk
+    #[serde(rename_all = "kebab-case")]
     Local {
         /// Path to load configuration files from
         path: PathBuf,
     },
     /// Pull configuration from a remote Git repository
+    #[serde(rename_all = "kebab-case")]
     Repository {
         /// Remote URL to clone the remote Git repository from
         url: Url,
@@ -453,6 +461,7 @@ impl Default for ConfigSource {
 /// ```
 #[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "kebab-case")]
+#[serde(deny_unknown_fields)]
 pub struct GitConfig {
     /// Username displayed on Lorry Commits
     #[serde(default = "GitConfig::username")]
@@ -505,6 +514,7 @@ impl Default for GitConfig {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[allow(dead_code)]
+#[serde(deny_unknown_fields)]
 pub struct Configuration {
     /// The period between lorry's attempt to re-read the confgit
     ///
@@ -579,7 +589,6 @@ pub struct Configuration {
 
     /// Source to load Lorry configuration from, either a directory or a git
     /// repository.
-    #[serde(skip)]
     pub config_source: Vec<ConfigSource>,
 }
 
@@ -760,6 +769,7 @@ mod tests {
             statedb = "/db/go/here"
             sha256sums-required = true
             port = 20
+            configuration-update-period = "PT30H"
 
             [logging]
             level = "debug"
@@ -775,7 +785,6 @@ mod tests {
             kind = "repository"
             url = "http://localhost:9999/come/git/your/config"
             branch = "hi/im/a/branch"
-            update-period = "PT30H"
             connection-timeout = "PT5S"
             confgit-token = "yet-another-token"
         "#;
@@ -834,19 +843,21 @@ mod tests {
     fn config_controller_parse_local() {
         let config = r#"
             statedb = "/db/go/here"
-            log-level = "info"
-            gitlab-private-confgit-token = "the-best-token"
             port = 20
+            configuration-update-period = "PT30H"
+            
             [downstream]
             kind = "local"
             base-dir = "/foo/bar"
+
+            [logging]
+            level = "info"
 
             [[config-source]]
             kind = "repository"
             url = "http://localhost:9999/come/git/your/config"
             branch = "hi/im/a/branch"
             connection-timeout = "PT5S"
-            update-period = "PT30H"
             confgit-token = 'hahasosecure'
         "#;
 
@@ -905,6 +916,7 @@ mod tests {
         let config_with_none = r#"
             statedb = "/db/go/here"
             port = 20
+
             [downstream]
             kind = "gitlab"
             hostname = "localhost"
