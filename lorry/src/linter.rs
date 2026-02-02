@@ -16,6 +16,7 @@ use crate::read_config::ReadConfigError;
 use crate::validator;
 use crate::validator::Validator;
 use std::{collections::BTreeMap, fmt::Display, path::Path};
+use url::Url;
 use workerlib::LorrySpec;
 
 /// Error occured while linting specs or Lorry configuration files
@@ -27,11 +28,11 @@ pub enum LinterError {
 
     /// Indicates the configuration has a raw file specified twice
     #[error("Duplicate Raw Files: {0}:\n{1:?}")]
-    DuplicateRawFiles(String, LorrySpec),
+    DuplicateRawFiles(Url, LorrySpec),
 
     /// Indicates the configuration has a git mirror specified twice
     #[error("Duplicate Git Mirror: {0}:\n{1:?}")]
-    DuplicateGitMirrors(String, LorrySpec),
+    DuplicateGitMirrors(Url, LorrySpec),
 
     /// Indicates GitLab will reject the path
     #[error("GitLab Name Error: {0}")]
@@ -39,7 +40,7 @@ pub enum LinterError {
 
     /// No ref-patterns are specified for a git mirror
     #[error("No Ref-Patterns Specified {0}")]
-    RefPattern(String, LorrySpec),
+    RefPattern(Url, LorrySpec),
 }
 
 /// Configuration stats
@@ -107,8 +108,8 @@ impl<'a> Linter<'a> {
     /// Return whether it's a git or raw file duplicate, along with its URL.
     /// Do this for all duplicates in a single Vec()
     pub fn lint(&self) -> Result<(), Vec<LinterError>> {
-        let mut git_mirrors_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
-        let mut raw_files_by_url: BTreeMap<String, LorrySpec> = BTreeMap::new();
+        let mut git_mirrors_by_url: BTreeMap<Url, LorrySpec> = BTreeMap::new();
+        let mut raw_files_by_url: BTreeMap<Url, LorrySpec> = BTreeMap::new();
         let mut linter_errors: Vec<LinterError> = Vec::new();
         let resolved = crate::read_config::resolve(self.path).map_err(|e| vec![e.into()])?;
 
@@ -156,10 +157,10 @@ impl<'a> Linter<'a> {
                 workerlib::LorrySpec::RawFiles(raw_file_specs) => {
                     raw_file_specs.urls.iter().for_each(|raw_file_url| {
                         if let Some(other) =
-                            raw_files_by_url.insert(raw_file_url.url.to_string(), spec.clone())
+                            raw_files_by_url.insert(raw_file_url.url.clone(), spec.clone())
                         {
                             linter_errors.push(LinterError::DuplicateRawFiles(
-                                raw_file_url.url.to_string(),
+                                raw_file_url.url.clone(),
                                 other.clone(),
                             ))
                         }
@@ -278,7 +279,7 @@ git_mirror2:
         assert!(matches!(first_error, LinterError::DuplicateRawFiles(_, _)));
         match first_error {
             LinterError::DuplicateRawFiles(url, _) => {
-                assert!(url == "https://example.org/hello-1.0.tar.xz")
+                assert!(url.as_str() == "https://example.org/hello-1.0.tar.xz")
             }
             _ => unreachable!(),
         }
@@ -301,7 +302,7 @@ git_mirror2:
         ));
         match first_error {
             LinterError::DuplicateGitMirrors(url, _) => {
-                assert!(url == "https://some.url")
+                assert_eq!(url.as_str(), "https://some.url/")
             }
             _ => unreachable!(),
         }
@@ -321,7 +322,7 @@ git_mirror2:
         assert!(matches!(first_error, LinterError::RefPattern(_, _)));
         match first_error {
             LinterError::RefPattern(url, _) => {
-                assert!(url == "https://some.url")
+                assert_eq!(url.as_str(), "https://some.url/")
             }
             _ => unreachable!(),
         }
