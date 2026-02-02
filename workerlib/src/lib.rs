@@ -395,7 +395,6 @@ fn parse_refs(
 ///   then pushed to the Lorry mirror server.
 ///
 /// TODO: Add option to use libgit2 for push in addition to pull on git mirrors.
-#[allow(deprecated)]
 async fn push_to_mirror_server(
     lorry_spec: &SingleLorry,
     lorry_name: &str,
@@ -755,7 +754,6 @@ mod test {
             &LorrySpec::Git(SingleLorry {
                 url: upstream_repo.address(&upstream_address),
                 check_ssl_certificates: false,
-                refspecs: None,
                 ref_patterns: None,
                 ignore_patterns: None,
                 lfs: None,
@@ -808,7 +806,6 @@ mod test {
             &LorrySpec::Git(SingleLorry {
                 url: upstream_repo.address(&upstream_address),
                 check_ssl_certificates: false,
-                refspecs: None,
                 ref_patterns: None,
                 ignore_patterns: None,
                 lfs: None,

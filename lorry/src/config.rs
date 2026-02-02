@@ -37,9 +37,6 @@ pub enum Error {
 
     #[error("Required Value is Missing: {0}")]
     RequiredValue(String),
-
-    #[error("Conflicting Values: {0}")]
-    ConflictingValue(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -524,24 +521,6 @@ impl Default for GitConfig {
 #[serde(rename_all = "kebab-case")]
 #[allow(dead_code)]
 pub struct Configuration {
-    /// Local directory populated with configuration files. This will be
-    /// populated when the `/read_config` endpoint is called. Initially, this
-    /// is not read, and the endpoint must be called for controller to read in
-    /// the configuration. This includes information about what we want to mirror.
-    #[deprecated]
-    pub configuration_directory: Option<PathBuf>,
-
-    /// A URL representing a remote Lorry configuration in a Git repository.
-    ///
-    /// If the URL is not specified the configuration will be read directly
-    /// from configuration_directory.
-    #[deprecated]
-    pub confgit_url: Option<String>,
-
-    /// Branch to checkout in your working directory
-    #[deprecated]
-    pub confgit_branch: Option<String>,
-
     /// The period between lorry's attempt to re-read the confgit
     ///
     /// Defaults to 2 minutes.
@@ -551,30 +530,16 @@ pub struct Configuration {
     #[serde(default = "duration_2_mins")]
     pub configuration_update_period: Duration,
 
-    #[deprecated]
-    /// The timeout allocated for connecting to Gitlab when using a remote confgit.
-    pub confgit_connection_timeout_secs: Option<Duration>,
-
     /// Path to the state database. If there is no database at this path, one
     /// will be created.
     #[serde(rename = "statedb")]
     pub state_db: String,
-
-    /// Tracing logging level ERROR|WARN|INFO|DEBUG|TRACE
-    #[deprecated]
-    #[serde_as(as = "Option<DisplayFromStr>")]
-    pub log_level: Option<Level>,
 
     /// Settings for Lorry diagnostics
     #[serde(default)]
     pub logging: Logging,
     /// Port to listen on for incoming HTTP connections
     pub port: u16,
-
-    #[deprecated]
-    /// The hostname (and optional port number) of the downstream mirror
-    /// e.g. `127.0.0.1:9999`
-    pub hostname: Option<String>,
 
     #[serde(default = "default_downstream")]
     pub downstream: Downstream,
@@ -583,46 +548,10 @@ pub struct Configuration {
     #[serde(default)]
     pub visibility: Visibility,
 
-    #[deprecated]
-    /// Private token for use with Gitlab
-    ///
-    /// NOTE: if this value is not set Lorry will check for an environment
-    /// variable named LORRY_GITLAB_PRIVATE_TOKEN and if that is not specified
-    /// crash the server.
-    #[serde(rename = "gitlab-private-token")]
-    pub gitlab_private_token: Option<String>,
-
-    #[deprecated]
-    /// A file that contains a private token for Gitlab
-    #[serde(rename = "gitlab-private-token-file")]
-    pub gitlab_private_token_file: Option<PathBuf>,
-
-    #[deprecated]
-    /// Token for accessing a remote configuration
-    #[serde(rename = "gitlab-private-confgit-token")]
-    pub gitlab_private_confgit_token: Option<String>,
-
-    #[deprecated]
-    /// Token file for accessing a remote configuration
-    #[serde(rename = "gitlab-private-confgit-token-file")]
-    pub gitlab_private_confgit_token_file: Option<PathBuf>,
-
-    #[deprecated]
-    /// If enabled non-TLS communication will be prefered (useful for
-    /// development or testing purposes only)
-    #[serde(rename = "gitlab-insecure-http")]
-    pub insecure: Option<bool>,
-
     /// Number of workers to spawn that a responsible for cloning repositories
     /// defaults to the number of CPUs that are available on your system.
     #[serde(default = "n_threads_default")]
     pub n_threads: usize,
-
-    #[deprecated]
-    // Worker/thread settings below
-    /// Username for auth when pushing to git server
-    #[serde(rename = "username")]
-    pub username: Option<String>,
 
     /// Maximum number of HTTP redirections to follow when downloading raw-files
     #[serde(rename = "maximum-redirects")]
@@ -640,19 +569,6 @@ pub struct Configuration {
     #[serde(default)]
     pub git_config: GitConfig,
 
-    /// Configure the git commit email
-    #[deprecated]
-    pub email: Option<String>,
-
-    #[deprecated]
-    /// Path to the managed git configuration file
-    pub git_config_path: Option<PathBuf>,
-
-    #[deprecated]
-    /// Path to the program that returns the basic authentication password
-    /// when pushing updates via LFS
-    pub askpass_program: Option<PathBuf>,
-
     /// When enabled any raw-file mirror without a sha256sum will cause the
     /// mirror operation to fail with a Sha256sumNotSpecified error.
     #[serde(rename = "sha256sums-required")]
@@ -665,14 +581,6 @@ pub struct Configuration {
     /// occur in mirrors that they are responsible for.
     #[serde(default = "namespace_depth_default")]
     pub namespace_depth: usize,
-
-    #[deprecated]
-    /// The path to a credentials store that only works with the git binary.
-    /// More on the credentials store in the
-    /// [git documentation](https://git-scm.com/docs/git-credential-store)
-    /// Format your file according to this
-    /// [storage format](https://git-scm.com/docs/git-credential-store)
-    pub git_credentials_file: Option<PathBuf>,
 
     /// SMTP notification related options.
     pub smtp: Option<Smtp>,
@@ -717,20 +625,6 @@ fn default_downstream() -> Downstream {
         insecure: Downstream::insecure(),
         private_token: None,
     }
-}
-
-/// Validate logging
-///
-/// Logging is required before the raw_config is validated so it is
-/// handled separately.
-#[allow(deprecated)]
-pub fn validate_logging(mut cfg: Configuration) -> Result<Configuration, Error> {
-    if let Some(level) = cfg.log_level {
-        eprintln!("level is deprecated, use logging instead");
-        cfg.logging.level = level;
-    }
-
-    Ok(cfg)
 }
 
 /// Parse and validate a raw configuration
@@ -797,8 +691,6 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
         },
     )?;
 
-    deprecations(&mut cfg)?;
-
     // Read from path first, otherwise take it from the working directory
     if let Some(program) = get_program(cfg.git_config.askpass_program.as_path()) {
         cfg.git_config.askpass_program = program
@@ -823,127 +715,6 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
     };
 
     Ok(cfg)
-}
-#[allow(deprecated)]
-fn deprecations(cfg: &mut Configuration) -> Result<(), Error> {
-    // Set the absolute path to the credentials file
-    if let Some(credential_configuration) = &cfg.git_credentials_file {
-        cfg.git_credentials_file = Some(std::path::absolute(credential_configuration.as_path())?);
-    }
-
-    cfg.downstream = match &cfg.downstream {
-        Downstream::Gitlab {
-            hostname,
-            username,
-            insecure,
-            private_token,
-        } => Downstream::Gitlab {
-            hostname: {
-                if let Some(hostname) = &cfg.hostname {
-                    tracing::warn!("hostname is deprecated, use downstream instead");
-                    hostname.to_string()
-                } else {
-                    hostname.to_string()
-                }
-            },
-            username: {
-                if let Some(username) = &cfg.username {
-                    tracing::warn!("username is deprecated, use downstream instead");
-                    Some(username.to_string())
-                } else {
-                    username.to_owned()
-                }
-            },
-            insecure: {
-                if let Some(insecure) = cfg.insecure {
-                    tracing::warn!("insecure is deprecated, use downstream instead");
-                    insecure
-                } else {
-                    *insecure
-                }
-            },
-            private_token: {
-                if let Some(gitlab_private_token) = &cfg.gitlab_private_token {
-                    tracing::warn!("gitlab-private-token is deprecated, use downstream instead");
-                    Some(TokenSource::Token(gitlab_private_token.to_owned()))
-                } else if let Some(gitlab_private_token_file) = &cfg.gitlab_private_token_file {
-                    tracing::warn!(
-                        "gitlab-private-token-file is deprecated, use downstream instead"
-                    );
-                    Some(TokenSource::File(std::path::absolute(
-                        gitlab_private_token_file,
-                    )?))
-                } else {
-                    private_token.to_owned()
-                }
-            },
-        },
-
-        #[cfg(feature = "github")]
-        Downstream::GitHub {
-            username,
-            private_token,
-            private_repo,
-        } => Downstream::GitHub {
-            username: {
-                if let Some(dep_username) = &cfg.username {
-                    tracing::warn!("username is deprecated, use downstream instead");
-                    dep_username.to_string()
-                } else {
-                    username.to_owned()
-                }
-            },
-            private_token: {
-                // TODO Prefer env github private token
-                // TODO obsolute path, if a file
-                private_token.to_owned()
-            },
-            private_repo: *private_repo,
-        },
-        Downstream::Local { base_dir } => {
-            // deprecated local downstream checks
-            if cfg.maximum_redirects.is_some() {
-                tracing::warn!(
-                    "maximum-redirects: Raw files are not supported for local downstreams"
-                );
-            }
-            if cfg.sha256sums_required.is_some() {
-                tracing::warn!(
-                    "sha256sums-required: Raw files are not supported for local downstreams"
-                );
-            }
-            if cfg.hostname.is_some() {
-                return Err(Error::ConflictingValue(
-                    "both hostname and base-dir are set!".to_string(),
-                ));
-            }
-
-            Downstream::Local {
-                base_dir: std::path::absolute(base_dir.as_path())?,
-            }
-        }
-    };
-    if let Some(askpass_program) = &cfg.askpass_program {
-        tracing::warn!("askpass-program is deprecated, use git-config instead");
-        cfg.git_config.askpass_program = askpass_program.to_path_buf();
-    }
-
-    if let Some(git_config_path) = &cfg.git_config_path {
-        tracing::warn!("git-config-path is deprecated, use git-config instead");
-        cfg.git_config.path = git_config_path.to_path_buf();
-    }
-
-    if let Some(git_credentials_file) = &cfg.git_credentials_file {
-        tracing::warn!("git-credentials-file is deprecated, use git-config instead");
-        cfg.git_config.credentials_file = Some(git_credentials_file.to_path_buf());
-    }
-
-    if let Some(email) = &cfg.email {
-        tracing::warn!("gitconfig email is deprecated, use git-config instead");
-        cfg.git_config.email = email.to_string();
-    }
-
-    Ok(())
 }
 
 fn deserialize_raw(input: &str) -> Result<Configuration, Error> {
@@ -1012,9 +783,12 @@ mod tests {
     fn config_controller_parse() {
         let config = r#"
             statedb = "/db/go/here"
-            log-level = "debug"
             sha256sums-required = true
             port = 20
+
+            [logging]
+            level = "debug"
+
             [downstream]
             kind = "gitlab"
             hostname = "http://localhost:9999"
@@ -1031,8 +805,7 @@ mod tests {
             confgit-token = "yet-another-token"
         "#;
 
-        let mut raw_config = deserialize_raw(config).unwrap();
-        raw_config = validate_logging(raw_config).unwrap();
+        let raw_config = deserialize_raw(config).unwrap();
         let config = verify_cfg(raw_config).unwrap();
 
         assert_eq!(config.state_db, "/db/go/here".to_string());

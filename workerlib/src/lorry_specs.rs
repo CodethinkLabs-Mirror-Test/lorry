@@ -41,9 +41,6 @@ pub struct SingleLorry {
     /// Verify SSL certificates default to true
     #[serde(rename = "check-certificates", default = "trivially_true")]
     pub check_ssl_certificates: bool,
-    /// Deprecated refspec option
-    #[deprecated]
-    pub refspecs: Option<Vec<String>>,
     /// Patterns to match valid refs
     pub ref_patterns: Option<Vec<String>>,
     /// Refs to ignore
@@ -62,7 +59,6 @@ impl SingleLorry {
         Self {
             url: Url::parse("https://example-forge.com/repo.git").unwrap(),
             check_ssl_certificates: false,
-            refspecs: None,
             ref_patterns: None,
             ignore_patterns: None,
             lfs: None,
@@ -152,7 +148,6 @@ fn lorries_extract() {
                 .parse()
                 .unwrap(),
             check_ssl_certificates: true,
-            refspecs: None,
             ref_patterns: None,
             ignore_patterns: None,
             lfs: None,

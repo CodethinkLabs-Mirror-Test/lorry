@@ -400,14 +400,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let config_path = args.config_file.unwrap_or("controller.conf".into());
 
     // Load up the TOML config
-    let mut raw_config = match load_raw(config_path.as_path()) {
+    let raw_config = match load_raw(config_path.as_path()) {
         Ok(raw_config) => raw_config,
         Err(err) => {
             panic!("Failed to deserialize config:\n{err}");
         }
     };
-    // Initialize tracing
-    raw_config = config::validate_logging(raw_config)?;
 
     logging::init_logger(args.log_level.unwrap_or(raw_config.logging.level))?;
 
