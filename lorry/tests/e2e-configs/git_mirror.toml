@@ -1,13 +1,18 @@
 statedb = "./db/lorries_git.sqlite"
-username = "oauth2"
-hostname = "localhost:9999"
 working-area = "./workd_git"
 maximum-redirects = 1
-log-level = "INFO"
 port = 3000
-gitlab-insecure-http = true
 sha256sums-required = true
-namespace_depth = 4
+namespace-depth = 4
+
+[logging]
+level = "INFO"
+
+[downstream]
+kind = "gitlab"
+username = "oauth2"
+hostname = "localhost:9999"
+insecure-http = true
 
 [clone]
 engine = "GitBinary"

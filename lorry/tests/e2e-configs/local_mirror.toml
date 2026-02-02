@@ -1,8 +1,13 @@
 statedb = "./db/lorries_local.sqlite"
 working-area = "./workd_local_git"
-namespace_depth = 4
-log-level = "INFO"
+namespace-depth = 4
 port = 3000
+maximum-redirects = 1
+configuration-update-period = "PT1M"
+
+[logging]
+level = "INFO"
+
 [downstream]
 kind = "local"
 base-dir = "/tmp/mirrors"
@@ -10,9 +15,7 @@ base-dir = "/tmp/mirrors"
 [clone]
 engine = "GitBinary"
 n-threads = 1
-maximum-redirects = 1
 
 [[config-source]]
 kind = "local"
 path = "./tests/e2e-configs/git_mirror"
-update-period = "PT1M"
