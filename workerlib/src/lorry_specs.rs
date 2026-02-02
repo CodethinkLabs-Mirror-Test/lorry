@@ -26,7 +26,7 @@ pub struct GCOptions {
     /// Enable gc
     pub enabled: bool,
 
-    /// TODO
+    /// TODO nothing makes use of this
     pub window_size: Option<String>,
 }
 
