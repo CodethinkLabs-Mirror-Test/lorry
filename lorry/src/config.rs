@@ -439,21 +439,6 @@ impl Default for ConfigSource {
     }
 }
 
-// hacks to support old config map
-#[serde_as]
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-struct ConfigSourceArray {
-    pub config_source: Vec<ConfigSource>,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-struct ConfigSourceMap {
-    pub config_source: ConfigSource,
-}
-
 /// Settings for Lorry's Git config
 ///
 /// # Configuration
@@ -718,17 +703,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
 }
 
 fn deserialize_raw(input: &str) -> Result<Configuration, Error> {
-    // HACK: Try loading the config array first
-    let sources = match toml::from_str::<ConfigSourceArray>(input) {
-        Ok(new_cfg) => new_cfg.config_source,
-        Err(_) => {
-            // then fall back to a map
-            let old_source = toml::from_str::<ConfigSourceMap>(input)?;
-            vec![old_source.config_source]
-        }
-    };
-    let mut cfg_raw: Configuration = toml::from_str(input)?;
-    cfg_raw.config_source = sources;
+    let cfg_raw: Configuration = toml::from_str(input)?;
     Ok(cfg_raw)
 }
 
