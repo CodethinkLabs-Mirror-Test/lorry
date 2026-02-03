@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use url::Url;
 use workerlib::redact;
 
-use crate::config::TokenSource;
+#[cfg(feature = "github")]
+use crate::config::GitHubAppAuth;
+use crate::{comms::LorryPath, config::TokenSource};
 
 /// URLBuilder Errors
 #[derive(thiserror::Error, Debug)]
@@ -16,25 +18,57 @@ pub enum UrlBuilderError {
     CannotReadToken(#[from] std::io::Error),
     #[error("Url cannot be constructed for some reason: {0}")]
     CannotConstructUrl(String),
+    #[error("Could not generate ephermal token: {0}")]
+    NoEphermalToken(Box<dyn std::error::Error>),
 }
+
 /// Resolve a private token/token file
 ///
 /// Prioritises private token over token file.
 #[derive(Clone, Debug, Default)]
 pub struct TokenBuilder {
     private_token: Option<TokenSource>,
+    #[cfg(feature = "github")]
+    github_app: Option<GitHubAppAuth>,
 }
 
 impl TokenBuilder {
-    fn build(&self) -> Result<Option<String>, UrlBuilderError> {
+    fn build(&self, target_path: &LorryPath) -> Result<Option<String>, UrlBuilderError> {
         match &self.private_token {
-            Some(TokenSource::Token(t)) => Ok(Some(t.to_string())),
+            Some(TokenSource::Token(t)) => return Ok(Some(t.to_string())),
             Some(TokenSource::File(f)) => {
                 let contents = std::fs::read_to_string(std::path::absolute(f)?.canonicalize()?)?;
-                Ok(Some(contents.trim().to_string()))
+                return Ok(Some(contents.trim().to_string()));
             }
-            None => Ok(None), // TODO WTF? Why not return an error??
+            None => {}
         }
+
+        #[cfg(feature = "github")]
+        if let Some(app_creds) = &self.github_app {
+            let key = jsonwebtoken::EncodingKey::from_rsa_pem(
+                &std::path::absolute(&app_creds.private_key_file)
+                    .and_then(|x| x.canonicalize())
+                    .and_then(std::fs::read)
+                    .map_err(UrlBuilderError::CannotReadToken)?,
+            )
+            .map_err(|e| UrlBuilderError::NoEphermalToken(e.into()))?;
+
+            // just drive the asyncronous network request forwards to
+            // completion. Don't care that this blocks, I'm much more
+            // concerned about keeping this boundary sync.
+            let tok = futures::executor::block_on(crate::downstream::github::get_token(
+                &crate::downstream::github::GitHubAuthSource::App {
+                    app_id: app_creds.app_id,
+                    private_key: key,
+                },
+                target_path, // TODO: we are breaking on this, due to a leading slash I suspect
+                None,
+            ))
+            .map_err(|e| UrlBuilderError::NoEphermalToken(e.into()))?;
+            return Ok(Some(tok));
+        }
+
+        Ok(None) //TODO Maybe return an error? Looks like no auth was requested.,
     }
 }
 /// URLBuilder constructs URLs for downstreams and remote lorry configurations
@@ -87,6 +121,17 @@ impl UrlBuilder {
     /// Gitlab private token, whether from file or a literal
     pub fn private_token(mut self, private_token: Option<TokenSource>) -> Self {
         self.token_builder.private_token = private_token;
+        #[cfg(feature = "github")]
+        {
+            self.token_builder.github_app = None;
+        }
+        self
+    }
+
+    #[cfg(feature = "github")]
+    pub fn github_app_token(mut self, app_auth: GitHubAppAuth) -> Self {
+        self.token_builder.private_token = None;
+        self.token_builder.github_app = Some(app_auth);
         self
     }
 
@@ -156,24 +201,31 @@ impl UrlBuilder {
     #[tracing::instrument(name = "url", skip_all, fields(lorry = repository))]
     pub fn build(&self, repository: &str) -> Result<Url, UrlBuilderError> {
         tracing::info!("Building url for: {:?}", repository);
-        let token = self.token_builder.build()?;
         // if hostname is specified, build a url for a gitlab downstream
         if let Some(hostname) = &self.hostname {
-            // having a token specified implies HTTP/HTTPS authentication
-            let url = if let Some(ref token) = token {
-                self.build_http(token, hostname)?
-            } else {
-                self.build_ssh(hostname)?
-            };
-            let repository = if repository.ends_with(".git") {
+            let suffixed_repository = if repository.ends_with(".git") {
                 repository.to_string()
             } else {
                 let mut repository = repository.to_string();
                 repository.push_str(".git");
                 repository
             };
+
+            // TODO may ghave to drop the .git suffix from `repository` for app authentication
+            let token = self
+                .token_builder
+                // TODO the 1.. is to drop the leading slash, but this feels a bit like a hacky fix
+                .build(&LorryPath::new(suffixed_repository[1..].to_owned()))?;
+
+            // having a token specified implies HTTP/HTTPS authentication
+            let url = if let Some(ref token) = token {
+                self.build_http(token, hostname)?
+            } else {
+                self.build_ssh(hostname)?
+            };
+
             let url = url
-                .join(&repository)
+                .join(&suffixed_repository)
                 .map_err(|_| UrlBuilderError::CannotConstructUrl(redact::redact(&url)))?;
             tracing::debug!(url = redact::redact(&url));
             Ok(url)

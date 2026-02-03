@@ -67,8 +67,7 @@ impl GitHubDownstream {
         repo_path: &LorryPath,
         metadata: downstream::RepoMetadata,
     ) -> Result<(), PrepareRepoError> {
-        let (github_instance, target_path) = self.get_current_client(repo_path).await?;
-
+        let (github_instance, target_path) = create_client(&self.auth, repo_path).await?;
         let existing_repo = self.get_repo(&target_path, &github_instance).await;
         match existing_repo {
             Ok(project) => {
@@ -91,90 +90,6 @@ impl GitHubDownstream {
                 tracing::info!("Created {} project in GitHub.", repo_path);
 
                 Ok(())
-            }
-        }
-    }
-
-    #[tracing::instrument(parent = None, skip_all)]
-    async fn get_current_client<'a>(
-        &self,
-        repo_path: &'a LorryPath,
-    ) -> Result<(Octocrab, RepoPath<'a>), PrepareRepoError> {
-        let components = repo_path.components();
-        let path_components = components;
-        let &[namespace, repo_name] = path_components.as_slice() else {
-            return Err(PrepareRepoError::InvalidPath(repo_path.clone()));
-        };
-
-        let repo_path = |user_type| {
-            if user_type == "User" {
-                Ok(RepoPath::User {
-                    user: namespace,
-                    name: repo_name,
-                })
-            } else if user_type == "Organization" {
-                Ok(RepoPath::Organisation {
-                    org: namespace,
-                    name: repo_name,
-                })
-            } else {
-                Err(PrepareRepoError::UnknownNamespaceType {
-                    namespace: namespace.to_owned(),
-                    r#type: user_type,
-                })
-            }
-        };
-
-        match &self.auth {
-            GitHubAuthSource::Token(token) => {
-                let token = token
-                    .clone()
-                    .extract_async()
-                    .await
-                    .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?;
-                let github_instance = Octocrab::builder()
-                    .personal_token(token)
-                    .add_header(reqwest::header::ACCEPT, "application/json".to_string())
-                    .build()
-                    .map_err(PrepareRepoError::BuildClient)?;
-
-                let user_type = github_instance
-                    .users(namespace)
-                    .profile()
-                    .await
-                    .map_err(|_| PrepareRepoError::MissingNamespace(namespace.to_owned()))?
-                    .r#type;
-
-                Ok((github_instance, repo_path(user_type)?))
-            }
-            GitHubAuthSource::App {
-                app_id,
-                private_key,
-            } => {
-                // Authenticate as an app
-                let app_client = Octocrab::builder()
-                    .app((*app_id).into(), dbg!(private_key).clone())
-                    .add_header(reqwest::header::ACCEPT, "application/json".to_string())
-                    .build()
-                    .map_err(PrepareRepoError::BuildClient)?;
-                // Find the installation corresponding to the namespace we wish
-                // to mirror into and authenticate as it
-                let installation = app_client
-                    .apps()
-                    .installations()
-                    .send()
-                    .await
-                    .map_err(PrepareRepoError::GitHubUnreachable)?
-                    .into_iter()
-                    .find(|i| i.account.login == namespace)
-                    .ok_or_else(|| PrepareRepoError::MissingNamespace(namespace.to_owned()))?;
-
-                Ok((
-                    app_client
-                        .installation(installation.id)
-                        .map_err(PrepareRepoError::BuildClient)?,
-                    repo_path(installation.account.r#type)?,
-                ))
             }
         }
     }
@@ -326,4 +241,116 @@ async fn edit_repo_request(
 struct EditRequestBody<'a> {
     description: Option<&'a String>,
     default_branch: Option<&'a str>,
+}
+
+pub async fn get_token(
+    auth: &GitHubAuthSource,
+    work_path: &LorryPath,
+    client: Option<&Octocrab>,
+) -> Result<String, PrepareRepoError> {
+    use secrecy::ExposeSecret;
+    match auth {
+        GitHubAuthSource::Token(token_source) => token_source
+            .clone()
+            .extract_async()
+            .await
+            .map_err(PrepareRepoError::TokenFileCouldNotBeRead),
+        GitHubAuthSource::App { .. } => {
+            let client = if let Some(c) = client {
+                c
+            } else {
+                &create_client(auth, work_path).await?.0
+            };
+
+            client
+                .installation_token()
+                .await
+                .map_err(PrepareRepoError::BuildClient)
+                .map(|s| s.expose_secret().to_owned())
+        }
+    }
+}
+
+#[tracing::instrument(parent = None, skip_all)]
+async fn create_client<'a>(
+    auth: &GitHubAuthSource,
+    repo_path: &'a LorryPath,
+) -> Result<(Octocrab, RepoPath<'a>), PrepareRepoError> {
+    let components = repo_path.components();
+    let path_components = components;
+    let &[namespace, repo_name] = path_components.as_slice() else {
+        return Err(PrepareRepoError::InvalidPath(repo_path.clone()));
+    };
+
+    let repo_path = |user_type| {
+        if user_type == "User" {
+            Ok(RepoPath::User {
+                user: namespace,
+                name: repo_name,
+            })
+        } else if user_type == "Organization" {
+            Ok(RepoPath::Organisation {
+                org: namespace,
+                name: repo_name,
+            })
+        } else {
+            Err(PrepareRepoError::UnknownNamespaceType {
+                namespace: namespace.to_owned(),
+                r#type: user_type,
+            })
+        }
+    };
+
+    match &auth {
+        GitHubAuthSource::Token(token) => {
+            let token = token
+                .clone()
+                .extract_async()
+                .await
+                .map_err(PrepareRepoError::TokenFileCouldNotBeRead)?;
+            let github_instance = Octocrab::builder()
+                .personal_token(token)
+                .add_header(reqwest::header::ACCEPT, "application/json".to_string())
+                .build()
+                .map_err(PrepareRepoError::BuildClient)?;
+
+            let user_type = github_instance
+                .users(namespace)
+                .profile()
+                .await
+                .map_err(|_| PrepareRepoError::MissingNamespace(namespace.to_owned()))?
+                .r#type;
+
+            Ok((github_instance, repo_path(user_type)?))
+        }
+        GitHubAuthSource::App {
+            app_id,
+            private_key,
+        } => {
+            // Authenticate as an app
+            let app_client = Octocrab::builder()
+                .app((*app_id).into(), dbg!(private_key).clone())
+                .add_header(reqwest::header::ACCEPT, "application/json".to_string())
+                .build()
+                .map_err(PrepareRepoError::BuildClient)?;
+            // Find the installation corresponding to the namespace we wish
+            // to mirror into and authenticate as it
+            let installation = app_client
+                .apps()
+                .installations()
+                .send()
+                .await
+                .map_err(PrepareRepoError::GitHubUnreachable)?
+                .into_iter()
+                .find(|i| i.account.login == namespace)
+                .ok_or_else(|| PrepareRepoError::MissingNamespace(namespace.to_owned()))?;
+
+            Ok((
+                app_client
+                    .installation(installation.id)
+                    .map_err(PrepareRepoError::BuildClient)?,
+                repo_path(installation.account.r#type)?,
+            ))
+        }
+    }
 }
