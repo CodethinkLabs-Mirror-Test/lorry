@@ -78,7 +78,7 @@ cargo-test:
   stage: test
   image: $CI_IMAGE
   script:
-    - cargo test --workspace
+    - cargo test --workspace --all-targets --all-features
   needs: ["cargo-lint"]
   <<: *rules-all
 
