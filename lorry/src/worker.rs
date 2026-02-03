@@ -357,7 +357,7 @@ mod tests {
             LorryEntry {
                 path: LorryPath::new(String::new()),
                 name: String::new(),
-                spec: LorrySpec::Git(SingleLorry::default()),
+                spec: LorrySpec::Git(SingleLorry::dummy()),
                 running_job: None,
                 last_run: TimeStamp(0),
                 last_attempted: TimeStamp(0),
@@ -377,7 +377,7 @@ mod tests {
         start_ch
             .send(Job {
                 lorry_name: String::from("test lorry"),
-                lorry_spec: LorrySpec::Git(SingleLorry::default()),
+                lorry_spec: LorrySpec::Git(SingleLorry::dummy()),
                 id: JobId(0),
                 path: LorryPath::new(String::new()),
                 purge_cutoff: TimeStamp(0),

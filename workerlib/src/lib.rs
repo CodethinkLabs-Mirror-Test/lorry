@@ -541,7 +541,7 @@ pub async fn try_mirror(
             }
             .fetch()
             .await?;
-            let target_url = url::Url::parse(single_lorry.url.as_str()).unwrap(); // FIXME
+            let target_url = single_lorry.url.clone();
             let remote = Remote {
                 workspace,
                 use_git_binary: arguments.use_git_binary,
@@ -753,8 +753,14 @@ mod test {
 
         try_mirror(
             &LorrySpec::Git(SingleLorry {
-                url: upstream_repo.address(&upstream_address).to_string(),
-                ..Default::default()
+                url: upstream_repo.address(&upstream_address),
+                check_ssl_certificates: false,
+                #[allow(deprecated)]
+                refspecs: None,
+                ref_patterns: None,
+                ignore_patterns: None,
+                lfs: None,
+                gc: None,
             }),
             "test_lorry",
             &downstream_repo.address(&downstream_address),
@@ -801,8 +807,14 @@ mod test {
         // Expect to mirror ref/heads/<DEFAULT_GIT_BRANCH_NAME>
         try_mirror(
             &LorrySpec::Git(SingleLorry {
-                url: upstream_repo.address(&upstream_address).to_string(),
-                ..Default::default()
+                url: upstream_repo.address(&upstream_address),
+                check_ssl_certificates: false,
+                #[allow(deprecated)]
+                refspecs: None,
+                ref_patterns: None,
+                ignore_patterns: None,
+                lfs: None,
+                gc: None,
             }),
             "test_lorry",
             &Url::from_file_path(downstream_repo.join("test/git-repository")).unwrap(),

@@ -229,14 +229,9 @@ impl Builder {
     }
 }
 
-pub fn extract_forge_hostname(url: &str) -> Option<String> {
+pub fn extract_forge_hostname(url: &Url) -> Option<String> {
     tracing::debug!("extracting hostname from {url}");
-    let parsed_url = match Url::parse(url) {
-        Ok(url) => url,
-        Err(_) => return None,
-    };
-
-    parsed_url.host_str().map(|host| host.to_lowercase())
+    url.host_str().map(|host| host.to_lowercase())
 }
 
 /// Send e-mail notifications to the targeted recipients
@@ -466,7 +461,7 @@ impl DbNotifier {
         match workerlib::extract_lorry_specs(lorry_text) {
             Ok(specs) => specs.values().find_map(|spec| {
                 if let workerlib::LorrySpec::Git(git_spec) = spec {
-                    extract_forge_hostname(git_spec.url.as_str())
+                    extract_forge_hostname(&git_spec.url)
                 } else {
                     None
                 }
@@ -666,25 +661,24 @@ mod test {
     #[test]
     fn test_hostname_extraction() {
         assert_eq!(
-            extract_forge_hostname("https://github.com/user/repo.git"),
+            extract_forge_hostname(&"https://github.com/user/repo.git".parse().unwrap()),
             Some("github.com".to_string())
         );
         assert_eq!(
-            extract_forge_hostname("https://gitlab.example.com/user/repo.git"),
+            extract_forge_hostname(&"https://gitlab.example.com/user/repo.git".parse().unwrap()),
             Some("gitlab.example.com".to_string())
         );
         assert_eq!(
-            extract_forge_hostname("https://bitbucket.org/user/repo.git"),
+            extract_forge_hostname(&"https://bitbucket.org/user/repo.git".parse().unwrap()),
             Some("bitbucket.org".to_string())
         );
         assert_eq!(
-            extract_forge_hostname("https://codeberg.org/user/repo.git"),
+            extract_forge_hostname(&"https://codeberg.org/user/repo.git".parse().unwrap()),
             Some("codeberg.org".to_string())
         );
         assert_eq!(
-            extract_forge_hostname("https://git.example.com/user/repo.git"),
+            extract_forge_hostname(&"https://git.example.com/user/repo.git".parse().unwrap()),
             Some("git.example.com".to_string())
         );
-        assert_eq!(extract_forge_hostname("invalid-url"), None);
     }
 }
