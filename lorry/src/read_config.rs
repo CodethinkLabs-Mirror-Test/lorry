@@ -56,7 +56,7 @@ pub enum ReadConfigError {
     #[error("Failed to synchronize confgit: {0}")]
     Execute(#[from] workerlib::execute::Error),
     #[error("Failed to construct confgit url: {0}")]
-    UrlBuilder(#[from] crate::url_builder::Error),
+    UrlBuilder(#[from] crate::url_builder::UrlBuilderError),
     #[error("No valid configuration file found in {0}")]
     ConfigNotFound(PathBuf),
 }

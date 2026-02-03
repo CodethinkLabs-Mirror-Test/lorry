@@ -11,7 +11,7 @@ use crate::config::TokenSource;
 
 /// URLBuilder Errors
 #[derive(thiserror::Error, Debug)]
-pub enum Error {
+pub enum UrlBuilderError {
     #[error("Could not read token file: {0}")]
     CannotReadToken(#[from] std::io::Error),
     #[error("Url cannot be constructed for some reason: {0}")]
@@ -26,7 +26,7 @@ pub struct TokenBuilder {
 }
 
 impl TokenBuilder {
-    fn build(&self) -> Result<Option<String>, Error> {
+    fn build(&self) -> Result<Option<String>, UrlBuilderError> {
         match &self.private_token {
             Some(TokenSource::Token(t)) => Ok(Some(t.to_string())),
             Some(TokenSource::File(f)) => {
@@ -103,7 +103,7 @@ impl UrlBuilder {
     }
 
     /// Build an HTTP Url
-    fn build_http(&self, token: &str, hostname: &str) -> Result<Url, Error> {
+    fn build_http(&self, token: &str, hostname: &str) -> Result<Url, UrlBuilderError> {
         let mut url = Url::parse(&format!(
             "{}://{}",
             if self.insecure.is_some_and(|enabled| enabled) {
@@ -114,47 +114,47 @@ impl UrlBuilder {
             },
             hostname
         ))
-        .map_err(|e| Error::CannotConstructUrl(redact::redact(&e.to_string())))?;
+        .map_err(|e| UrlBuilderError::CannotConstructUrl(redact::redact(&e.to_string())))?;
         let username = self.username.clone().unwrap_or(String::from("oauth2"));
         url.set_username(&username)
-            .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            .map_err(|_| UrlBuilderError::CannotConstructUrl(redact::redact(&url)))?;
         url.set_password(Some(token))
-            .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+            .map_err(|_| UrlBuilderError::CannotConstructUrl(redact::redact(&url)))?;
         if let Some(port) = self.port {
             url.set_port(Some(port))
-                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+                .map_err(|_| UrlBuilderError::CannotConstructUrl(redact::redact(&url)))?;
         };
         Ok(url)
     }
 
     /// Build an SSH Url
-    fn build_ssh(&self, hostname: &str) -> Result<Url, Error> {
+    fn build_ssh(&self, hostname: &str) -> Result<Url, UrlBuilderError> {
         tracing::debug!("UrlBuilder is using SSH");
         let mut url = Url::parse(&format!("ssh://git@{hostname}"))
-            .map_err(|e| Error::CannotConstructUrl(redact::redact(&e)))?;
+            .map_err(|e| UrlBuilderError::CannotConstructUrl(redact::redact(&e)))?;
         if let Some(ref username) = self.username {
             url.set_username(username)
-                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+                .map_err(|_| UrlBuilderError::CannotConstructUrl(redact::redact(&url)))?;
         }
         if let Some(port) = self.port {
             url.set_port(Some(port))
-                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+                .map_err(|_| UrlBuilderError::CannotConstructUrl(redact::redact(&url)))?;
         };
         Ok(url)
     }
 
     /// Build a file Url for local downstream
-    fn build_file(&self, base_dir: &str, repository: &str) -> Result<Url, Error> {
+    fn build_file(&self, base_dir: &str, repository: &str) -> Result<Url, UrlBuilderError> {
         tracing::debug!("UrlBuilder is using FILE");
         let path = PathBuf::from(format!("{base_dir}/{repository}/git-repository"));
         let file_url = Url::from_file_path(&path)
-            .map_err(|_| Error::CannotConstructUrl(path.display().to_string()))?;
+            .map_err(|_| UrlBuilderError::CannotConstructUrl(path.display().to_string()))?;
         Ok(file_url)
     }
 
     /// Build a URL with needed authentication
     #[tracing::instrument(name = "url", skip_all, fields(lorry = repository))]
-    pub fn build(&self, repository: &str) -> Result<Url, Error> {
+    pub fn build(&self, repository: &str) -> Result<Url, UrlBuilderError> {
         tracing::info!("Building url for: {:?}", repository);
         let token = self.token_builder.build()?;
         // if hostname is specified, build a url for a gitlab downstream
@@ -174,7 +174,7 @@ impl UrlBuilder {
             };
             let url = url
                 .join(&repository)
-                .map_err(|_| Error::CannotConstructUrl(redact::redact(&url)))?;
+                .map_err(|_| UrlBuilderError::CannotConstructUrl(redact::redact(&url)))?;
             tracing::debug!(url = redact::redact(&url));
             Ok(url)
 
@@ -184,7 +184,7 @@ impl UrlBuilder {
             tracing::debug!(file = file.to_string());
             Ok(file)
         } else {
-            Err(Error::CannotConstructUrl(String::from(
+            Err(UrlBuilderError::CannotConstructUrl(String::from(
                 "Hostname or base_dir not specified",
             )))
         }
