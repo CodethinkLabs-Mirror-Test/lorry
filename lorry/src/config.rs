@@ -51,21 +51,19 @@ pub enum TokenSource {
 impl From<TokenSource> for ConfgitTokenSource {
     fn from(value: TokenSource) -> Self {
         match value {
-            TokenSource::Token(t) => ConfgitTokenSource::Token { confgit_token: t },
-            TokenSource::File(path_buf) => ConfgitTokenSource::File {
-                confgit_token_file: path_buf,
-            },
+            TokenSource::Token(t) => ConfgitTokenSource::Token(t),
+            TokenSource::File(path_buf) => ConfgitTokenSource::File(path_buf),
         }
     }
 }
 
 #[cfg(feature = "github")]
-impl From<GitHubTokenSource> for ConfgitTokenSource {
+impl From<GitHubTokenSource> for Option<ConfgitTokenSource> {
     fn from(value: GitHubTokenSource) -> Self {
         match value {
-            GitHubTokenSource::TokenSource { username: _, token } => token.into(),
-            GitHubTokenSource::GitHubAppAuth(app_auth) => {
-                ConfgitTokenSource::GitHubAppAuth { inner: app_auth }
+            GitHubTokenSource::TokenSource { username: _, token } => token.map(|a| a.into()),
+            GitHubTokenSource::GitHubAppAuth { inner } => {
+                Some(ConfgitTokenSource::GitHubAppAuth(inner))
             }
         }
     }
@@ -77,6 +75,14 @@ where
 {
     // if we failed to find any of the variants, then none were set, so return None
     Ok(TokenSource::deserialize(d).ok())
+}
+
+fn de_confgit_token<'de, D>(d: D) -> Result<Option<ConfgitTokenSource>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    // if we failed to find any of the variants, then none were set, so return None
+    Ok(ConfgitTokenSource::deserialize(d).ok())
 }
 
 // Gets around the orphan rule so we can implement `prefer` on Option<TokenSource>
@@ -104,22 +110,19 @@ impl Prefer for Option<TokenSource> {
 #[serde(untagged)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConfgitTokenSource {
-    #[serde(rename_all = "kebab-case")]
-    Token { confgit_token: String },
-    #[serde(rename_all = "kebab-case")]
-    File { confgit_token_file: PathBuf },
+    #[serde(rename = "confgit-token")]
+    Token(String),
+    #[serde(rename = "confgit-token-file")]
+    File(PathBuf),
 
     #[cfg(feature = "github")]
     #[serde(rename_all = "kebab-case")]
-    GitHubAppAuth {
-        #[serde(flatten)]
-        inner: GitHubAppAuth,
-    },
+    GitHubAppAuth(GitHubAppAuth),
 }
 #[cfg(feature = "github")]
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) struct GitHubAppAuth {
+pub struct GitHubAppAuth {
     pub app_id: u64,
     pub private_key_file: PathBuf,
 }
@@ -158,7 +161,6 @@ pub enum Downstream {
         #[serde(default = "Downstream::insecure")]
         insecure: bool,
         #[serde(flatten)]
-        #[serde(deserialize_with = "de_token")]
         private_token: Option<TokenSource>,
     },
 
@@ -183,14 +185,20 @@ pub enum Downstream {
 #[cfg(feature = "github")]
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
+#[serde(rename_all = "kebab-case")]
 pub enum GitHubTokenSource {
+    #[serde(rename = "kebab-case")]
     TokenSource {
         username: String,
 
         #[serde(flatten)]
-        token: TokenSource,
+        token: Option<TokenSource>,
     },
-    GitHubAppAuth(GitHubAppAuth),
+    #[serde(rename = "kebab-case")]
+    GitHubAppAuth {
+        #[serde(flatten)]
+        inner: GitHubAppAuth,
+    },
 }
 
 impl Downstream {
@@ -455,6 +463,7 @@ pub enum ConfigSource {
         connection_timeout: Duration,
 
         #[serde(flatten)]
+        #[serde(deserialize_with = "de_confgit_token")]
         confgit_token: Option<ConfgitTokenSource>,
     },
 }
@@ -700,9 +709,7 @@ pub fn verify_cfg(mut cfg: Configuration) -> Result<Configuration, Error> {
 
                 match std::env::var(&env_name) {
                     Ok(token) => {
-                        *confgit_token = Some(ConfgitTokenSource::Token {
-                            confgit_token: token,
-                        });
+                        *confgit_token = Some(ConfgitTokenSource::Token(token));
                         Ok(())
                     }
                     Err(_) => {
@@ -837,9 +844,7 @@ mod tests {
                 assert_eq!(*connection_timeout, "PT5S".parse().unwrap());
                 assert_eq!(
                     *confgit_token,
-                    Some(ConfgitTokenSource::Token {
-                        confgit_token: "yet-another-token".to_string()
-                    })
+                    Some(ConfgitTokenSource::Token("yet-another-token".to_string()))
                 );
             }
         }
@@ -982,9 +987,10 @@ mod tests {
     fn github_token() {
         let config = r#"
             statedb = "/db/go/here"
-            log-level = "info"
-            gitlab-private-confgit-token = "the-best-token"
             port = 20
+
+            [logging]
+            level = "info"
 
             [downstream]
             kind = "github"
@@ -1009,7 +1015,7 @@ mod tests {
                     app_auth,
                     (GitHubTokenSource::TokenSource {
                         username: "lorryapp".to_string(),
-                        token: TokenSource::Token("token".to_owned())
+                        token: Some(TokenSource::Token("token".to_owned()))
                     })
                 );
             }
@@ -1023,8 +1029,10 @@ mod tests {
     fn github_app_token() {
         let config = r#"
             statedb = "/db/go/here"
-            log-level = "info"
             port = 20
+
+            [logging]
+            level = "info"
 
             [downstream]
             kind = "github"
@@ -1054,13 +1062,15 @@ mod tests {
 
                 assert_eq!(
                     auth_method,
-                    (GitHubTokenSource::GitHubAppAuth(app_auth.clone()))
+                    (GitHubTokenSource::GitHubAppAuth {
+                        inner: app_auth.clone()
+                    })
                 );
                 assert_eq!(config.config_source.len(), 1);
                 if let ConfigSource::Repository { confgit_token, .. } = &config.config_source[0] {
                     assert_eq!(
                         confgit_token,
-                        &Some(ConfgitTokenSource::GitHubAppAuth { inner: app_auth })
+                        &Some(ConfgitTokenSource::GitHubAppAuth(app_auth))
                     )
                 } else {
                     panic!("Wrong config source")

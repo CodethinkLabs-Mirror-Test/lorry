@@ -265,7 +265,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                         // Look for confgit specific token then fall back to
                         // general private token if unspecified
                         if confgit_token.is_none() {
-                            confgit_token = Some(auth_method.to_owned().into())
+                            confgit_token = auth_method.to_owned().into()
                         }
                         confgit_insecure = DEFAULT_INSECURE_HTTP;
                     }
@@ -279,14 +279,14 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                     .port(url.port())
                     .insecure(confgit_insecure);
                 let pull_url = match confgit_token {
-                    Some(ConfgitTokenSource::Token { confgit_token: t }) => {
+                    Some(ConfgitTokenSource::Token(t)) => {
                         pull_url.private_token(Some(TokenSource::Token(t.clone())))
                     }
-                    Some(ConfgitTokenSource::File {
-                        confgit_token_file: f,
-                    }) => pull_url.private_token(Some(TokenSource::File(f.clone()))),
+                    Some(ConfgitTokenSource::File(f)) => {
+                        pull_url.private_token(Some(TokenSource::File(f.clone())))
+                    }
                     #[cfg(feature = "github")]
-                    Some(ConfgitTokenSource::GitHubAppAuth{inner:app}) => {
+                    Some(ConfgitTokenSource::GitHubAppAuth(app)) => {
                         pull_url.github_app_token(app.to_owned())
                     }
                     None => pull_url,
@@ -497,7 +497,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
             let mut push_username = None;
             let auth = match auth_method {
-                config::GitHubTokenSource::GitHubAppAuth(app_auth) => {
+                config::GitHubTokenSource::GitHubAppAuth { inner: app_auth } => {
                     github::GitHubAuthSource::App {
                         app_id: app_auth.app_id,
                         private_key: jsonwebtoken::EncodingKey::from_rsa_pem(
@@ -508,7 +508,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 config::GitHubTokenSource::TokenSource { username, token } => {
                     push_username = Some(username);
                     github::GitHubAuthSource::Token(
-                        Some(token)
+                        token
                             .prefer("LORRY_GITHUB_PRIVATE_TOKEN")
                             .expect("No github private token supplied though env or config"),
                     )
