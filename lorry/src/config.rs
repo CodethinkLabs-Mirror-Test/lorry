@@ -69,22 +69,6 @@ impl From<GitHubTokenSource> for Option<ConfgitTokenSource> {
     }
 }
 
-fn de_token<'de, D>(d: D) -> Result<Option<TokenSource>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    // if we failed to find any of the variants, then none were set, so return None
-    Ok(TokenSource::deserialize(d).ok())
-}
-
-fn de_confgit_token<'de, D>(d: D) -> Result<Option<ConfgitTokenSource>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    // if we failed to find any of the variants, then none were set, so return None
-    Ok(ConfgitTokenSource::deserialize(d).ok())
-}
-
 // Gets around the orphan rule so we can implement `prefer` on Option<TokenSource>
 pub(crate) trait Prefer {
     fn prefer(self, env_var: &str) -> Result<TokenSource, ()>;
@@ -107,8 +91,6 @@ impl Prefer for Option<TokenSource> {
 // Exists to allow for the slightly different names used in confgit
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[serde(untagged)]
-#[serde(rename_all = "kebab-case")]
 pub enum ConfgitTokenSource {
     #[serde(rename = "confgit-token")]
     Token(String),
@@ -116,7 +98,7 @@ pub enum ConfgitTokenSource {
     File(PathBuf),
 
     #[cfg(feature = "github")]
-    #[serde(rename_all = "kebab-case")]
+    #[serde(rename = "github-app")]
     GitHubAppAuth(GitHubAppAuth),
 }
 #[cfg(feature = "github")]
@@ -184,17 +166,15 @@ pub enum Downstream {
 
 #[cfg(feature = "github")]
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(untagged)]
-#[serde(rename_all = "kebab-case")]
 pub enum GitHubTokenSource {
-    #[serde(rename = "kebab-case")]
+    #[serde(rename = "token")]
     TokenSource {
         username: String,
 
         #[serde(flatten)]
         token: Option<TokenSource>,
     },
-    #[serde(rename = "kebab-case")]
+    #[serde(rename = "app")]
     GitHubAppAuth {
         #[serde(flatten)]
         inner: GitHubAppAuth,
@@ -408,6 +388,7 @@ pub struct AlertGroup {
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[serde(deny_unknown_fields)]
 pub struct Logging {
     /// Logging level
     #[serde_as(as = "DisplayFromStr")]
@@ -463,7 +444,6 @@ pub enum ConfigSource {
         connection_timeout: Duration,
 
         #[serde(flatten)]
-        #[serde(deserialize_with = "de_confgit_token")]
         confgit_token: Option<ConfgitTokenSource>,
     },
 }
@@ -994,8 +974,8 @@ mod tests {
 
             [downstream]
             kind = "github"
-            private-token = "token"
-            username = "lorryapp"
+            token = {username = "lorryapp", private-token = "token"}
+            
 
             [[config-source]]
             kind = "local"
@@ -1036,15 +1016,12 @@ mod tests {
 
             [downstream]
             kind = "github"
-            app-id = 12345
-            private-key-file = "do/re/mi/fa/so/la/ti/do"
+            app = { app-id = 12345, private-key-file = "do/re/mi/fa/so/la/ti/do" }
 
             [[config-source]]
             kind = "repository"
             url = "http://www.forge.url/confgit_repo"
-            app-id = 12345
-            private-key-file = "do/re/mi/fa/so/la/ti/do"
-
+            github-app = { app-id = 12345, private-key-file = "do/re/mi/fa/so/la/ti/do"}   
         "#;
 
         let raw_config = deserialize_raw(config).unwrap();
