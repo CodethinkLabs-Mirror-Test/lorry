@@ -61,14 +61,14 @@ impl TokenBuilder {
                     app_id: app_creds.app_id,
                     private_key: key,
                 },
-                target_path, // TODO: we are breaking on this, due to a leading slash I suspect
+                target_path, 
                 None,
             ))
             .map_err(|e| UrlBuilderError::NoEphermalToken(e.into()))?;
             return Ok(Some(tok));
         }
 
-        Ok(None) //TODO Maybe return an error? Looks like no auth was requested.,
+        Ok(None) 
     }
 }
 /// URLBuilder constructs URLs for downstreams and remote lorry configurations
@@ -211,13 +211,16 @@ impl UrlBuilder {
                 repository
             };
 
-            // TODO may ghave to drop the .git suffix from `repository` for app authentication
             let token = self
                 .token_builder
-                // TODO the 1.. is to drop the leading slash, but this feels a bit like a hacky fix
-                .build(&LorryPath::new(suffixed_repository[1..].to_owned()))?;
+                .build(&LorryPath::new(
+                    suffixed_repository
+                        .strip_prefix("/")
+                        .unwrap_or(&suffixed_repository)
+                        .to_owned(),
+                ))?;
 
-            // having a token specified implies HTTP/HTTPS authentication
+            // having a token specified implies HTTP/HTTPS authentication // TODO FUCK OFF NO IT DOESN'T
             let url = if let Some(ref token) = token {
                 self.build_http(token, hostname)?
             } else {
