@@ -42,9 +42,9 @@ impl TokenBuilder {
             }
             None => {}
         }
-
         #[cfg(feature = "github")]
         if let Some(app_creds) = &self.github_app {
+            tracing::debug!("Going to auth as an app for {}", target_path);
             let key = jsonwebtoken::EncodingKey::from_rsa_pem(
                 &std::path::absolute(&app_creds.private_key_file)
                     .and_then(|x| x.canonicalize())
@@ -53,6 +53,7 @@ impl TokenBuilder {
             )
             .map_err(|e| UrlBuilderError::NoEphermalToken(e.into()))?;
 
+            tracing::debug!("Driving {}", target_path);
             // just drive the asyncronous network request forwards to
             // completion. Don't care that this blocks, I'm much more
             // concerned about keeping this boundary sync.
@@ -61,14 +62,16 @@ impl TokenBuilder {
                     app_id: app_creds.app_id,
                     private_key: key,
                 },
-                target_path, 
+                target_path,
                 None,
             ))
             .map_err(|e| UrlBuilderError::NoEphermalToken(e.into()))?;
+            // Hmm this only works once. Maybe the fact that configt is authing while the pull/push is also authing breaks it?
+            tracing::debug!("Drove {}", target_path);
             return Ok(Some(tok));
         }
 
-        Ok(None) 
+        Ok(None)
     }
 }
 /// URLBuilder constructs URLs for downstreams and remote lorry configurations
@@ -211,14 +214,14 @@ impl UrlBuilder {
                 repository
             };
 
-            let token = self
-                .token_builder
-                .build(&LorryPath::new(
-                    suffixed_repository
-                        .strip_prefix("/")
-                        .unwrap_or(&suffixed_repository)
-                        .to_owned(),
-                ))?;
+            tracing::debug!("Getting token for: {:?}", repository);
+            let token = self.token_builder.build(&LorryPath::new(
+                suffixed_repository
+                    .strip_prefix("/")
+                    .unwrap_or(&suffixed_repository)
+                    .to_owned(),
+            ))?;
+            tracing::debug!("Got token for: {:?}", repository);
 
             // having a token specified implies HTTP/HTTPS authentication // TODO FUCK OFF NO IT DOESN'T
             let url = if let Some(ref token) = token {

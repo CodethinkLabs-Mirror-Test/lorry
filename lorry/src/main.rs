@@ -278,7 +278,7 @@ fn load_confgit_source(config: &Configuration) -> Result<Vec<ConfigSource>, Box<
                     .username(confgit_username)
                     .port(url.port())
                     .insecure(confgit_insecure);
-                let pull_url = match confgit_token {
+                let pull_url = match (confgit_token) {
                     Some(ConfgitTokenSource::Token(t)) => {
                         pull_url.private_token(Some(TokenSource::Token(t.clone())))
                     }
@@ -495,18 +495,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
         } => {
             use downstream::github;
 
-            let mut push_username = None;
+            let mut url_builder: UrlBuilder = UrlBuilder::default()
+                .hostname(downstream::github::BASE_URL)
+                .insecure(insecure);
             let auth = match auth_method {
                 config::GitHubTokenSource::GitHubAppAuth { inner: app_auth } => {
-                    github::GitHubAuthSource::App {
+                    let r = github::GitHubAuthSource::App {
                         app_id: app_auth.app_id,
                         private_key: jsonwebtoken::EncodingKey::from_rsa_pem(
-                            &tokio::fs::read(app_auth.private_key_file).await?,
+                            &tokio::fs::read(&app_auth.private_key_file).await?,
                         )?,
-                    }
+                    };
+                    url_builder = url_builder.github_app_token(app_auth);
+                    r
                 }
                 config::GitHubTokenSource::TokenSource { username, token } => {
-                    push_username = Some(username);
+                    url_builder = url_builder.username(Some(username)).private_token(token.clone());
                     github::GitHubAuthSource::Token(
                         token
                             .prefer("LORRY_GITHUB_PRIVATE_TOKEN")
@@ -519,11 +523,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 private_downstream: private_repo,
                 auth,
             };
-
-            let url_builder: UrlBuilder = UrlBuilder::default()
-                .hostname(downstream::github::BASE_URL)
-                .username(push_username)
-                .insecure(insecure);
 
             (Downstream::GitHub(downstream), url_builder)
         }
